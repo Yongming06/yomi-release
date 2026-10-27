@@ -1,0 +1,187 @@
+From ea5b192e6409a0d2139aa3896a159e653ab1e512 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 02:16:35 +0800
+Subject: [PATCH 079/150] feat(BA): jietou enable skills use dual-shell (owner
+ natively) + _trueMe operator control
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 112 ++++++++++++++++++++--
+ 1 file changed, 103 insertions(+), 9 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c4c5ce752..7ceafa10a 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3351,6 +3351,30 @@ const YOMI_SHIM_KEYS = [
+ 	"complexSelect",
+ ];
+ 
++/** 让「你」临时接管某个角色的选择：引擎原生的 `game.me._trueMe` 机制
++ * （player.js:13311 → isUnderControl 为真 → 引擎自己 swapPlayerAuto 把控制权切给他） */
++async function yomiJietouRunAs(owner, fn) {
++	const had = !!(game.me && game.me._trueMe);
++	const prev = had ? game.me._trueMe : null;
++	if (game.me) {
++		game.broadcastAll((ow) => {
++			if (game.me) game.me._trueMe = ow;
++		}, owner);
++		game.log("<span class='bluetext'>视为</span>", owner, "发动（由你操作）");
++	}
++	try {
++		return await fn();
++	} finally {
++		if (game.me) {
++			game.broadcastAll((pv) => {
++				if (!game.me) return;
++				if (pv) game.me._trueMe = pv;
++				else delete game.me._trueMe;
++			}, prev);
++		}
++	}
++}
++
+ /** 玩家代理：数据读原主，选择给你 */
+ function yomiJietouProxy(owner, operator) {
+ 	return new Proxy(owner, {
+@@ -3404,8 +3428,10 @@ function yomiJietouFilter(origFilter) {
+ 
+ /** 壳技能的 cost：用代理跑「被复制技能」的 cost（没有 cost 就由操作者确认是否发动） */
+ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+-	const copied = player.storage.yomi_ba_jietou_copied;
+-	const owner = player.storage.yomi_ba_jietou_owner;
++	// 壳可能挂在「原主」身上被使用（enable 类路径）→ 优先从壳自己的 info 取
++	const self = lib.skill[event.skill] || {};
++	const copied = self._yomiCopied || player.storage.yomi_ba_jietou_copied;
++	const owner = self._yomiOwner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
+ 	if (!info || !owner || !owner.isIn()) {
+ 		event.result = { bool: false };
+@@ -3432,10 +3458,27 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 
+ /** 壳技能的 content：用代理跑「被复制技能」的 content（数据＝原主，选择＝你） */
+ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+-	const copied = player.storage.yomi_ba_jietou_copied;
+-	const owner = player.storage.yomi_ba_jietou_owner;
++	const self = lib.skill[event.skill] || {};
++	const copied = self._yomiCopied || player.storage.yomi_ba_jietou_copied;
++	const owner = self._yomiOwner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
+-	if (!info || typeof info.content !== "function" || !owner || !owner.isIn()) return;
++	if (!info || !owner || !owner.isIn()) return;
++	// —— enable 类的「完整壳」由**原主本人**使用（持有者就是他）→ 直接按 player 跑原实现 ——
++	if (self._yomiEnablePath) {
++		if (typeof info.content !== "function") return;
++		game.log(player, `发动了【${get.translation(copied)}】`);
++		const nextSelf = game.createEvent(copied);
++		nextSelf.player = player;
++		nextSelf._trigger = trigger;
++		nextSelf.triggername = event.triggername;
++		nextSelf.setContent(info.content);
++		if (get.itemtype(event.targets) == "players") nextSelf.targets = event.targets.slice(0);
++		if (get.itemtype(event.cards) === "cards") nextSelf.cards = event.cards.slice(0);
++		if ("cost_data" in event) nextSelf.cost_data = event.cost_data;
++		await nextSelf;
++		return;
++	}
++	if (typeof info.content !== "function") return;
+ 	const proxy = yomiJietouProxy(owner, player);
+ 	game.log(player, "视为", owner, `发动了【${get.translation(copied)}】`);
+ 	const next = game.createEvent(copied);
+@@ -3449,6 +3492,19 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	await next;
+ };
+ 
++/** 按钮壳的 content：把控制权临时切给原主，让他原生发动「完整壳」，由你来点 */
++const yomiJietouEntryContent = async function (event, trigger, player) {
++	const self = lib.skill[event.skill] || {};
++	const copied = self._yomiCopied;
++	const owner = self._yomiOwner;
++	const useId = self._yomiUseId;
++	if (!copied || !owner || !owner.isIn() || !useId) return;
++	await yomiJietouRunAs(owner, async () => {
++		if (!owner.hasSkill(useId)) owner.addTempSkill(useId, { global: "phaseAfter" });
++		await owner.chooseToUse(`视为${get.translation(owner)}发动【${get.translation(copied)}】（由你操作）`);
++	});
++};
++
+ /**
+  * 把 copied 装配成一个**可用的壳技能**（动态 id），返回壳 id（失败返回 null）。
+  * 关键：壳必须是**正常技能**（不能带 sub / charlotte / nopop），否则引擎不会把它列进
+@@ -3472,13 +3528,43 @@ function yomiJietouArm(operator, owner, copied) {
+ 			shim.selectCard = [Math.max(0, sc[0] - 1), Math.max(0, sc[1] - 1)];
+ 		}
+ 	}
+-	if (typeof info.filter === "function") shim.filter = yomiJietouFilter(info.filter);
++	if (typeof info.filter === "function") {
++		// // filterOwnerWrap：「视为其发动」→ 触发/可用条件也按**原主**求值
++		const origFilter = info.filter;
++		shim.filter = function (event, player, ...rest) {
++			const ow = shim._yomiOwner;
++			const who = ow && ow.isIn() ? ow : player;
++			return yomiJietouFilter(origFilter).call(this, event, who, ...rest);
++		};
++	}
++	shim._yomiEnablePath = !!info.enable;
++	shim._yomiCopied = copied;
++	shim._yomiOwner = owner;
+ 	shim.cost = YOMI_JIETOU_COST;
+ 	if (typeof info.content === "function") shim.content = YOMI_JIETOU_CONTENT;
+ 	// 名字与描述沿用原技能（运行时写键，不污染 translate.js）
+ 	lib.skill[sid] = shim;
+ 	lib.translate[sid] = lib.translate[copied] || copied;
+ 	if (lib.translate[`${copied}_info`]) lib.translate[`${sid}_info`] = lib.translate[`${copied}_info`];
++	shim._yomiUseId = sid;
++	// enable 类：再生成一个「按钮壳」给莉音点（不带任何牌/目标要求）
++	if (info.enable) {
++		const bid = `${copied}_yomiJietou_entry`;
++		lib.skill[bid] = {
++			enable: "phaseUse",
++			direct: true,
++			filter: () => true,
++			_yomiCopied: copied,
++			_yomiOwner: owner,
++			_yomiUseId: sid,
++			_yomiEntry: true,
++			content: yomiJietouEntryContent,
++		};
++		lib.translate[bid] = lib.translate[copied] || copied;
++		if (lib.translate[`${copied}_info`]) lib.translate[`${bid}_info`] = lib.translate[`${copied}_info`];
++		shim._yomiEntryId = bid;
++		operator.storage.yomi_ba_jietou_entry = bid;
++	}
+ 	operator.storage.yomi_ba_jietou_shim = sid;
+ 	operator.storage.yomi_ba_jietou_copied = copied;
+ 	operator.storage.yomi_ba_jietou_owner = owner;
+@@ -4741,11 +4827,17 @@ const skillsBatch03 = {
+ 			if (copiedInfo && copiedInfo.viewAs) {
+ 				// 视为技：壳跑不出正确语义（会把原主的手牌当牌用）→ 退化为「原样挂到你自己身上」
+ 				player.addTempSkill(skill, { player: "phaseBegin" });
++			} else if (copiedInfo && copiedInfo.enable) {
++				// enable 类：莉音挂「按钮壳」（点了才把控制权切给原主，由原主原生发动完整壳）
++				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
++				const entryId = player.storage.yomi_ba_jietou_entry;
++				const useId = player.storage.yomi_ba_jietou_shim;
++				if (entryId) player.addTempSkill(entryId, { player: "phaseBegin" });
++				if (useId) target.addTempSkill(useId, { player: "phaseBegin" });
+ 			} else {
+-				// 其余技能：装配一个**正常技能**壳（数据主体＝原持有者、由你操作），再挂到身上
+-				let shimId = null;
++				// 触发类：装配一个**正常技能**壳（触发时机跟莉音、数据按原主），再挂到身上
+ 				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
+-				shimId = player.storage.yomi_ba_jietou_shim;
++				const shimId = player.storage.yomi_ba_jietou_shim;
+ 				if (shimId) player.addTempSkill(shimId, { player: "phaseBegin" });
+ 			}
+ 			// ⚠️ 运行时 addSkill **不会**展开 `group`（引擎在包加载期处理 lib.skill[x].group）→
+@@ -4796,9 +4888,11 @@ const skillsBatch03 = {
+ 			delete player.storage.yomi_ba_jietou_subs;
+ 			for (const g of subs) player.removeSkill(g);
+ 			if (player.storage.yomi_ba_jietou_shim) player.removeSkill(player.storage.yomi_ba_jietou_shim);
++			if (player.storage.yomi_ba_jietou_entry) player.removeSkill(player.storage.yomi_ba_jietou_entry);
+ 			player.removeSkill(copied);
+ 			player.removeSkill("yomi_ba_jietou_discount");
+ 			delete player.storage.yomi_ba_jietou_shim;
++			delete player.storage.yomi_ba_jietou_entry;
+ 			game.log(player, "的【姐头】复制的技能已结算，失去该技能");
+ 		},
+ 	},

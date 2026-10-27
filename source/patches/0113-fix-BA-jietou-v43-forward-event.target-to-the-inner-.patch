@@ -1,0 +1,28 @@
+From 12459ad1825aecaf5626d225c14fc58be188456b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:34:40 +0800
+Subject: [PATCH 113/150] fix(BA): jietou v43 - forward event.target to the
+ inner event
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c00fe6a6f..194a6aeb3 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3606,7 +3606,12 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		next._trigger = trigger;
+ 		next.triggername = event.triggername;
+ 		next.setContent(info.content);
+-		if (get.itemtype(event.targets) == "players") next.targets = event.targets.slice(0);
++		if (get.itemtype(event.targets) == "players") {
++			next.targets = event.targets.slice(0);
++			// yomiJietouV43：引擎原生流程会顺带设 `event.target`（单目标技能尤其依赖它），
++			//   我方手动建事件时漏了 → 实机崩溃：sb/skill.js:6456 Cannot read 'canUse' of undefined（离间）。
++			next.target = event.target || next.targets[0];
++		}
+ 		if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
+ 		if ("cost_data" in event) next.cost_data = event.cost_data;
+ 		if ("indexedData" in event) next.indexedData = event.indexedData; // v8

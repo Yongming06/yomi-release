@@ -1,0 +1,121 @@
+From dcc803e7cf88cdf7a8fc6d0ba34e85a228309419 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 26 Oct 2026 10:29:30 +0800
+Subject: [PATCH 136/150] =?UTF-8?q?chore(probe):=20=E9=AA=8C=E6=94=B6?=
+ =?UTF-8?q?=E9=80=9A=E8=BF=87=E5=90=8E=E5=88=A0=E9=99=A4=E4=B8=A4=E6=9E=9A?=
+ =?UTF-8?q?=E4=B8=80=E6=AC=A1=E6=80=A7=E8=AF=8A=E6=96=AD=E6=8E=A2=E9=92=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+创作者 2026-10-26 实机验收：道喜取消不再连环弹、奏乐被无懈后不再生效 ⇒ 按「判完即删」纪律摘除
+[探针-道喜-问] / [探针-奏乐-content]（连同 FIX_CAP / fixInstall / 状态字段）。
+_yomi_probe.js 回到「原始版 + 1 行 import { ui } 修复」（修好 [探针-主动技] evt:"click" 的那行）。
+---
+ apps/core/_yomi_probe.js | 69 ----------------------------------------
+ 1 file changed, 69 deletions(-)
+
+diff --git a/apps/core/_yomi_probe.js b/apps/core/_yomi_probe.js
+index 61c40f1d0..aa6f08f7a 100644
+--- a/apps/core/_yomi_probe.js
++++ b/apps/core/_yomi_probe.js
+@@ -314,13 +314,6 @@ import { lib, game, get, ui } from "noname";
+ 	let aliceProbeInstall = null;
+ 	let aliceProbeDone = false;
+ 	let aliceProbeLast = 0;
+-
+-	/* 2026-10-26 一次性诊断（判完即删）：道喜弹窗次数 / 奏乐被无懈后 content 是否仍跑 */
+-	const FIX_CAP = { ask: 60, content: 60 };
+-	const fixCount = { ask: 0, content: 0 };
+-	let fixInstall = null;
+-	let fixDone = false;
+-	let fixLast = 0;
+ 	let mirrorPending = ""; // 尚未镜像进 run.log 的行
+ 	/** run.log 只是「最近一批」的便捷入口 ⇒ 不必每次 flush 都整份重写 */
+ 	async function mirrorRun(force) {
+@@ -377,13 +370,6 @@ import { lib, game, get, ui } from "noname";
+ 					aliceProbeDone = !!aliceProbeInstall();
+ 				}
+ 			}
+-			if (!fixDone && fixInstall) {
+-				const nowFix = Date.now();
+-				if (nowFix - fixLast > 500) {
+-					fixLast = nowFix;
+-					fixDone = !!fixInstall();
+-				}
+-			}
+ 			buf.push(JSON.stringify(obj));
+ 			if (buf.length >= 40) flush();
+ 			else if (!timer) {
+@@ -631,63 +617,9 @@ import { lib, game, get, ui } from "noname";
+ 				} catch (e) {}
+ 				return installed >= ALICE_WATCH.length;
+ 			};
+-			/* ---------- 一次性诊断：道喜弹窗次数 / 奏乐无懈（2026-10-26，判完即删）---------- */
+-			const installFixProbes = () => {
+-				let n = 0;
+-				// (1) 道喜：每次「是否使用【给主公道喜】」的询问各记一行（期望：一次伤害只 1 行）
+-				try {
+-					const proto = lib.element && lib.element.Player && lib.element.Player.prototype;
+-					if (proto && typeof proto.chooseBool === "function") {
+-						if (proto.chooseBool.__yomiFix) {
+-							n++;
+-						} else {
+-							const orig = proto.chooseBool;
+-							proto.chooseBool = function () {
+-								try {
+-									const a0 = arguments[0];
+-									const title = typeof a0 === "string" ? a0 : a0 && typeof a0 === "object" && typeof a0.prompt === "string" ? a0.prompt : "";
+-									if (fixCount.ask < FIX_CAP.ask && title.indexOf("给主公道喜") >= 0) {
+-										fixCount.ask++;
+-										log({ tag: "[探针-道喜-问]", who: this && this.name, n: fixCount.ask });
+-									}
+-								} catch (e) {}
+-								return orig.apply(this, arguments);
+-							};
+-							proto.chooseBool.__yomiFix = true;
+-							n++;
+-						}
+-					}
+-				} catch (e) {}
+-				// (2) 奏乐：卡 content 是否真的跑了（被无懈 ⇒ 期望 0 行；没被无懈 ⇒ 1 行）
+-				try {
+-					const ci = lib.card && lib.card.yomi_jiezhe_zouyue;
+-					if (ci && typeof ci.content === "function") {
+-						if (ci.content.__yomiFix) {
+-							n++;
+-						} else {
+-							const orig = ci.content;
+-							const wrapped = async function (event, trigger, player) {
+-								try {
+-									if (fixCount.content < FIX_CAP.content) {
+-										fixCount.content++;
+-										log({ tag: "[探针-奏乐-content]", who: player && player.name, n: fixCount.content });
+-									}
+-								} catch (e) {}
+-								return await orig.apply(this, arguments);
+-							};
+-							wrapped.__yomiFix = true;
+-							ci.content = wrapped;
+-							n++;
+-						}
+-					}
+-				} catch (e) {}
+-				return n >= 2;
+-			};
+ 			try {
+ 				aliceProbeInstall = installAliceProbe;
+ 				aliceProbeDone = !!installAliceProbe();
+-				fixInstall = installFixProbes;
+-				fixDone = !!installFixProbes();
+ 			} catch (e) {}
+ 
+ 			try {
+@@ -741,7 +673,6 @@ import { lib, game, get, ui } from "noname";
+ 		enabled: enabled(),
+ 		booted,
+ 		tries,
+-		fix: { done: fixDone, cnt: fixCount, cap: FIX_CAP },
+ 		why: lastWhy,
+ 		dyn: dynamicFocus().slice(0, 12),
+ 	});

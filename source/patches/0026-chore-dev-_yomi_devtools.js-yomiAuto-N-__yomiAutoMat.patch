@@ -1,12 +1,12 @@
 From d6b99e08131de4e4b73951b532003159fd31ed91 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 20:03:58 +0800
-Subject: [PATCH 26/37] =?UTF-8?q?chore(dev):=20=E6=96=B0=E5=A2=9E=E8=87=AA?=
- =?UTF-8?q?=E5=8A=A8=E5=AF=B9=E5=B1=80=E5=9B=9E=E5=BD=92=E6=B5=8B=E8=AF=95?=
- =?UTF-8?q?=E8=84=9A=E6=9C=AC=20=5Fyomi=5Fdevtools.js=EF=BC=88=3FyomiAuto?=
- =?UTF-8?q?=3DN=20=E6=88=96=20=5F=5FyomiAutoMatch(N)=EF=BC=89=EF=BC=8C?=
- =?UTF-8?q?=E7=BB=93=E6=9E=9C=E5=86=99=E5=85=A5=20=5Fyomi=5Fauto=5Freport.?=
- =?UTF-8?q?txt?=
+Subject: [PATCH 026/150] =?UTF-8?q?chore(dev):=20=E6=96=B0=E5=A2=9E?=
+ =?UTF-8?q?=E8=87=AA=E5=8A=A8=E5=AF=B9=E5=B1=80=E5=9B=9E=E5=BD=92=E6=B5=8B?=
+ =?UTF-8?q?=E8=AF=95=E8=84=9A=E6=9C=AC=20=5Fyomi=5Fdevtools.js=EF=BC=88=3F?=
+ =?UTF-8?q?yomiAuto=3DN=20=E6=88=96=20=5F=5FyomiAutoMatch(N)=EF=BC=89?=
+ =?UTF-8?q?=EF=BC=8C=E7=BB=93=E6=9E=9C=E5=86=99=E5=85=A5=20=5Fyomi=5Fauto?=
+ =?UTF-8?q?=5Freport.txt?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -19,7 +19,7 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
 new file mode 100644
-index 0000000..7a64925
+index 000000000..7a6492584
 --- /dev/null
 +++ b/apps/core/_yomi_devtools.js
 @@ -0,0 +1,201 @@
@@ -225,7 +225,7 @@ index 0000000..7a64925
 +	}
 +})();
 diff --git a/apps/core/index.html b/apps/core/index.html
-index 883a9f3..35a3804 100644
+index 883a9f367..35a3804cf 100644
 --- a/apps/core/index.html
 +++ b/apps/core/index.html
 @@ -179,4 +179,6 @@

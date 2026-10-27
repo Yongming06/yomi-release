@@ -7,11 +7,11 @@
 ## 步骤
 
 ```bash
-# 1) 取上游（基底提交 7fcf23ed54d8）
+# 1) 取上游（基底提交 c2c9ae0be72e）
 git clone https://github.com/libnoname/noname.git yomi-noname
 cd yomi-noname
-git fetch --depth=1 origin 7fcf23ed54d8
-git checkout -b main 7fcf23ed54d8
+git fetch --depth=1 origin c2c9ae0be72e
+git checkout -b main c2c9ae0be72e
 
 # 2) 重放我们的全部补丁
 git am /path/to/source/patches/*.patch

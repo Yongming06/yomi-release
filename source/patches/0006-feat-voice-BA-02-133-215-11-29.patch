@@ -1,8 +1,8 @@
 From 02da1730517ca4f29beee274bf7e3b0e2b51de2a Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 00:23:42 +0800
-Subject: [PATCH 06/37] =?UTF-8?q?feat(voice):=20BA=20=E6=89=B9=E6=AC=A1=20?=
- =?UTF-8?q?02=20=E8=AF=AD=E9=9F=B3=E6=8E=A5=E5=85=A5=EF=BC=88133=20?=
+Subject: [PATCH 006/150] =?UTF-8?q?feat(voice):=20BA=20=E6=89=B9=E6=AC=A1?=
+ =?UTF-8?q?=2002=20=E8=AF=AD=E9=9F=B3=E6=8E=A5=E5=85=A5=EF=BC=88133=20?=
  =?UTF-8?q?=E9=9F=B3=E9=A2=91=20+=20215=20=E5=8F=B0=E8=AF=8D=E9=94=AE=20+?=
  =?UTF-8?q?=2011=20=E7=BB=84=E5=8F=97=E4=BC=A4/=E5=9B=9E=E5=A4=8D=E8=BD=BD?=
  =?UTF-8?q?=E4=BD=93=20+=20=E9=98=B5=E4=BA=A1=2029=EF=BC=9B=E6=96=B0?=
@@ -64981,7 +64981,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
-index 688490a..b8529cb 100644
+index 688490a81..b8529cb5d 100644
 --- a/apps/core/character/yomi_char_ba/character.js
 +++ b/apps/core/character/yomi_char_ba/character.js
 @@ -1,181 +1,192 @@
@@ -65359,7 +65359,7 @@ index 688490a..b8529cb 100644
 +
 +export default characters;
 diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
-index 4900ec3..a871936 100644
+index 4900ec35c..a871936e3 100644
 --- a/apps/core/character/yomi_char_ba/skill.js
 +++ b/apps/core/character/yomi_char_ba/skill.js
 @@ -1504,6 +1504,18 @@ const VOICE_TABLE = {
@@ -65468,7 +65468,7 @@ index 4900ec3..a871936 100644
  export default skills;
 \ No newline at end of file
 diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
-index 677b8b8..f520f02 100644
+index 677b8b832..f520f024d 100644
 --- a/apps/core/character/yomi_char_ba/translate.js
 +++ b/apps/core/character/yomi_char_ba/translate.js
 @@ -1,429 +1,559 @@

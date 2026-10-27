@@ -1,7 +1,7 @@
 From a762ce26440b15b040e02f2a207df606ea0d9fef Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 18:07:09 +0800
-Subject: [PATCH 08/37] =?UTF-8?q?feat(deploy):=20cloudflared-http2.bat?=
+Subject: [PATCH 008/150] =?UTF-8?q?feat(deploy):=20cloudflared-http2.bat?=
  =?UTF-8?q?=EF=BC=88HTTP/2=20=E5=9B=BA=E5=8C=96=E7=94=A8=EF=BC=9B=E7=BA=AF?=
  =?UTF-8?q?=20ASCII=E3=80=81token=20=E4=BB=8E=E7=8E=AF=E5=A2=83=E5=8F=98?=
  =?UTF-8?q?=E9=87=8F=E6=88=96=20.cloudflare-tunnel-token=20=E8=AF=BB?=
@@ -17,7 +17,7 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/deploy/cloudflared-http2.bat b/deploy/cloudflared-http2.bat
 new file mode 100644
-index 0000000..7c07411
+index 000000000..7c0741175
 --- /dev/null
 +++ b/deploy/cloudflared-http2.bat
 @@ -0,0 +1,28 @@

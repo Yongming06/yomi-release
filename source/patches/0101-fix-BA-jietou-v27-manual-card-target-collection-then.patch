@@ -1,0 +1,106 @@
+From bdafc30ac551e8e47fdd7fff0d5d82369bf24311 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 13:40:01 +0800
+Subject: [PATCH 101/150] fix(BA): jietou v27 - manual card/target collection
+ then useSkill
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 77 +++++++++++++++--------
+ 1 file changed, 52 insertions(+), 25 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 5c4403cfb..b96b597be 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3686,39 +3686,66 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 			} catch (e) {
+ 				console.error("[姐头·诊断] 清理前置态失败：", e);
+ 			}
++			// yomiJietouV27：不再用 chooseToUse（它在「原主非当前回合玩家」时给不出选牌/选目标界面，
++			//   挂上去的字段也不被消费）—— 改为按技能自身信息**手动收齐**，再交回引擎按该技能结算。
+ 			const shimInfo = lib.skill[useId] || {};
+-			// yomiJietouV26（复查 B 案）：事件级的 filterCard/filterTarget 会被无条件当函数调用
+-			//   （check.js:126 / :144），所以只能用真函数；而技能自己的约束要靠 useSkill→backup 生效。
+-			//   这里把「区域 + 选牌数」显式搬到事件上，保证选牌范围与数量跟技能语义一致。
+ 			const yomiPos = shimInfo.position || "he";
+ 			const yomiSelectCard = shimInfo.selectCard !== undefined ? shimInfo.selectCard : 1;
+-			const useArgs = {
+-				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】`,
+-				skill: useId,
+-				position: yomiPos,
+-				selectCard: yomiSelectCard,
+-				filterCard: function (card, player) {
++			// ① 选牌（从原主的区域里选，张数/过滤按技能）
++			const cardRes = await owner
++				.chooseCard({
++					prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择要弃置/给予的牌`,
++					position: yomiPos,
++					selectCard: yomiSelectCard,
++					filterCard: typeof shimInfo.filterCard === "function" ? shimInfo.filterCard : undefined,
++					ai: typeof shimInfo.check === "function" ? shimInfo.check : undefined,
++				})
++				.forResult();
++			if (!cardRes || !cardRes.bool || !cardRes.cards || !cardRes.cards.length) {
++				console.error("[姐头·诊断] 选牌阶段取消/未选到：", cardRes && cardRes.bool);
++				return;
++			}
++			const yomiCards = cardRes.cards.slice(0);
++			// ② 选目标（技能声明了 filterTarget/selectTarget 才问）
++			let yomiTargets = [];
++			if (shimInfo.filterTarget !== undefined || shimInfo.selectTarget !== undefined) {
++				try {
++					ui.selected.cards = yomiCards.slice(0); // 兼容 selectTarget = 已选牌数+1 这类联动
++				} catch (e) {}
++				let yomiSt = shimInfo.selectTarget;
++				if (typeof yomiSt === "function") {
+ 					try {
+-						if (!player.getCards(yomiPos).includes(card)) return false;
++						yomiSt = yomiSt();
+ 					} catch (e) {
+-						return false;
++						yomiSt = 1;
+ 					}
+-					const orig = shimInfo.filterCard;
+-					if (typeof orig === "function") return !!orig(card, player, _status.event);
+-					return true; // 壳里 filterCard === true：只需在该区域选牌
+-				},
+-			};
+-			if (shimInfo.selectTarget !== undefined) useArgs.selectTarget = shimInfo.selectTarget;
+-			if (typeof shimInfo.filterTarget === "function") useArgs.filterTarget = shimInfo.filterTarget;
+-			if (typeof shimInfo.filterOk === "function") useArgs.filterOk = shimInfo.filterOk;
++				}
++				const targetRes = await owner
++					.chooseTarget({
++						prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择目标`,
++						filterTarget:
++							typeof shimInfo.filterTarget === "function"
++								? (card, player, target) => !!shimInfo.filterTarget(card, owner, target)
++								: undefined,
++						selectTarget: yomiSt !== undefined ? yomiSt : 1,
++						forced: true,
++					})
++					.forResult();
++				yomiTargets = (targetRes && targetRes.targets) || [];
++				try {
++					ui.selected.cards = [];
++				} catch (e) {}
++			}
+ 			console.error(
+-				"[姐头·诊断] 指定技能调用：", useId,
+-				"position=", useArgs.position,
+-				"selectCard=", useArgs.selectCard,
+-				"selectTarget=", useArgs.selectTarget,
+-				"hasFilterTarget=", !!useArgs.filterTarget,
++				"[姐头·诊断] 手动收齐：", useId,
++				"position=", yomiPos,
++				"selectCard=", yomiSelectCard,
++				"cards=", yomiCards.length,
++				"targets=", yomiTargets.length,
+ 			);
+-			const res = await owner.chooseToUse(useArgs);
++			// ③ 交回引擎按该技能结算（cost 弃牌 + 跑 content + 之后由壳 content 摘除自己）
++			const res = await owner.useSkill(useId, yomiCards, yomiTargets);
++			console.error("[姐头·诊断] useSkill 返回：", res && res.bool);
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+ 		} finally {
+ 			if (granted && owner.hasSkill(useId) && lib.skill[useId]) {

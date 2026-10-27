@@ -1,0 +1,28 @@
+From ee1f4e62071aa6e3a870b8b6c41421df13a2ab47 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 20:27:07 +0800
+Subject: [PATCH 056/150] =?UTF-8?q?fix(skill):=20=E4=BF=AE=E5=A4=A9?=
+ =?UTF-8?q?=E6=98=9F=E5=9D=97=E6=9B=BF=E6=8D=A2=E5=90=8E=E6=AE=8B=E7=95=99?=
+ =?UTF-8?q?=E7=9A=84=E5=AD=A4=E7=AB=8B=E9=80=97=E5=8F=B7=EF=BC=88=E8=AF=AD?=
+ =?UTF-8?q?=E6=B3=95=E9=94=99=E8=AF=AF=EF=BC=8C=E6=88=91=E5=BC=95=E5=85=A5?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_genshin/skill.js | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_genshin/skill.js b/apps/core/character/yomi_char_genshin/skill.js
+index fee00f18c..259cb3995 100644
+--- a/apps/core/character/yomi_char_genshin/skill.js
++++ b/apps/core/character/yomi_char_genshin/skill.js
+@@ -396,7 +396,6 @@ const skills = {
+ 			player.storage.yomi_tianxing_banned = [];
+ 		},
+ 	},
+-,
+ 	yomi_tianxing_ban: {
+ 		sub: true,
+ 		mark: true,

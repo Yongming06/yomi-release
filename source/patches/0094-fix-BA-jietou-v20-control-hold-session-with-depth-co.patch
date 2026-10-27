@@ -1,0 +1,100 @@
+From ae55137f1ae90dfd2cc5a34f934fbd1b4b5f86de Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 12:22:59 +0800
+Subject: [PATCH 094/150] fix(BA): jietou v20 - control-hold session with depth
+ counter + shell diagnostics
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 58 ++++++++++++++++-------
+ 1 file changed, 41 insertions(+), 17 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index e06404208..278248bc6 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3399,22 +3399,35 @@ function yomiJietouLoseCopy(player) {
+ 	console.error("[姐头] 复制技能已失去（发动并结算后）");
+ }
+ 
+-async function yomiJietouRunAs(owner, fn) {
+-	// yomiJietouV9：用引擎原生的 game.swapPlayer 切操作权（game/index.js:7627 换 game.me 并重排 UI）。
+-	// 已核实：弹界面判据是 event.isMine() = (player == game.me && !_status.auto …)（player.js:13346）；
+-	// `_status.auto`（自动对局/托管）下 isMine() 恒否 → 只能走 AI，此时切视角毫无意义还有还原风险。
+-	// 另外把「切换前是谁」记到 _status，供全局兜底载体在流程被中止（如莉音中途阵亡）时还原。
+-	if (_status.auto || !game.swapPlayer || game.me === owner) return await fn();
+-	const prev = game.me;
+-	_status.yomiJietouSwapFrom = prev;
+-	game.swapPlayer(owner);
+-	try {
+-		return await fn();
+-	} finally {
+-		delete _status.yomiJietouSwapFrom;
+-		if (prev && game.me !== prev) game.swapPlayer(prev);
+-	}
+-}
++// yomiJietouV20：握权会话（带深度计数）。
++//   cost 阶段 enter(owner) 后**保持**握权（若 cost 被取消则 leave(true) 立即归位）；
++//   content 阶段再次 enter 时发现已在握权 → 不重复切换；结束时 leave(true) 归位。
++//   这样一次发动只切一次/归位一次（复查指出旧写法会切 4 次、画面抖动，且嵌套会互相抹记号）。
++async function yomiJietouRunAs(owner, fn, keep) {
++	if (_status.auto || !game.swapPlayer || game.me === owner) return await fn();
++	yomiJietouSwapDepth = (yomiJietouSwapDepth || 0) + 1;
++	const first = yomiJietouSwapDepth === 1;
++	if (first) {
++		yomiJietouSwapPrev = game.me;
++		_status.yomiJietouSwapFrom = game.me;
++		game.swapPlayer(owner);
++	}
++	try {
++		return await fn();
++	} finally {
++		yomiJietouSwapDepth--;
++		if (!keep && yomiJietouSwapDepth === 0) yomiJietouSwapRestore();
++	}
++}
++
++/** 归位（只由最外层会话或显式调用） */
++function yomiJietouSwapRestore() {
++	const prev = yomiJietouSwapPrev;
++	yomiJietouSwapPrev = null;
++	delete _status.yomiJietouSwapFrom;
++	if (prev && game.me !== prev && game.swapPlayer) game.swapPlayer(prev);
++}
++
+ 
+ /** 玩家代理：数据读原主，选择给你 */
+ function yomiJietouProxy(owner, operator) {
+@@ -3466,6 +3479,8 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 	if (typeof info.cost === "function") {
+ 		// yomiJietouV19：cost 也必须切操作权 —— 否则「是否发动/选谁」会交给原主的 AI 去答，
+ 		//   像【放逐】这种 cost 里带可选择 chooseTarget 的技能，AI 一取消就整条没了（玩家看不到任何提示）。
++		// v20：cost 阶段**保持**握权（keep=true），由 content 阶段结束时统一归位；
++		//   若 cost 结果是否（玩家取消/无目标），这里立刻归位，避免视角卡在原主身上。
+ 		event.result = await yomiJietouRunAs(owner, async () => {
+ 			const next = game.createEvent(`${copied}_cost`);
+ 			next.player = owner; // v6b：真 Player，避免引擎同一性判定静默失配
+@@ -3475,7 +3490,8 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 			if ("indexedData" in event) next.indexedData = event.indexedData; // v8
+ 			next.setContent(info.cost);
+ 			return await next.forResult();
+-		});
++		}, true);
++		if (!event.result || !event.result.bool) yomiJietouSwapRestore(); // cost 未通过 → 立即归位
+ 	} else {
+ 		const check = typeof info.check === "function" ? info.check : null;
+ 		const { bool } = await yomiJietouRunAs(owner, () =>
+@@ -3498,6 +3514,14 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 
+ 	const runContent = async who => {
+ 		game.log(who, "发动了", `【${get.translation(copied)}】`, "（由姐头复制而来）");
++		// yomiJietouV20（C）：壳诊断 —— 区分「引擎没派发（hookmap 未登记）」与「壳没挂上」
++		console.error(
++			"[姐头·壳诊断]", copied,
++			"hookmap=", !!lib.hookmap && !!lib.hookmap["damageEnd"],
++			"inSkills=", player.getSkills().includes(event.skill),
++			"inTemp=", event.skill in (player.tempSkills || {}),
++			"hasTrigger=", !!(lib.skill[event.skill] && lib.skill[event.skill].trigger),
++		);
+ 		// yomiJietouV13（P1）：把「谁触发/谁是结算主体/触发事件的两个角色」一次打全，才能证明「处理看原主」
+ 		console.error(
+ 			"[姐头·结算诊断] 复制技=", copied,

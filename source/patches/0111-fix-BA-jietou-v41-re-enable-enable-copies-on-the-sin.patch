@@ -1,0 +1,25 @@
+From 18f278dd3e4f4de8ece868cccd67f8cc9277afdb Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:21:17 +0800
+Subject: [PATCH 111/150] fix(BA): jietou v41 - re-enable enable copies on the
+ single native path
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 8023148f7..eedbc6475 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3331,7 +3331,9 @@ function yomiEnsureNeutralizeTarget(event) {
+ //   原因：引擎侧没有「让 A 用自己的主动技、由引擎收代价并按原主结算」的通用路径，
+ //   经 18 轮子代理复查与 15 版迭代仍有静默漏代价/错误主体的风险；为避免给出坏按钮或错误结算，
+ //   先只提供**已验证可用**的触发类复制。置 true 可重新启用实验路径。
+-const YOMI_JIETOU_ALLOW_ENABLE = false;
++const YOMI_JIETOU_ALLOW_ENABLE = true;
++// yomiJietouV41：打开主动技复制（v38 的「壳保留原生声明 + 引擎原生收代价 + content 只把处理交给原主」
++//   是历轮复查结论最收敛的一版）。若体验仍不成立，请把日志里那行 [姐头·诊断] enable 分支进入 发我。
+ 
+ const YOMI_SHIM_KEYS = [
+ 	"trigger",

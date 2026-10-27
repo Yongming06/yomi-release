@@ -1,14 +1,14 @@
 From 8bc4a95af37204066f0466563cfeff43b52c717d Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 18:35:54 +0800
-Subject: [PATCH 19/37] =?UTF-8?q?fix(card):=20=E5=85=A8=E5=B1=80=E6=8A=80?=
- =?UTF-8?q?=E8=83=BD=E6=B3=A8=E5=86=8C=E6=94=B9=E7=94=A8=20lib.arenaReady?=
- =?UTF-8?q?=EF=BC=88=E6=99=9A=E4=BA=8E=20loadCard=EF=BC=89=E2=80=94?=
- =?UTF-8?q?=E2=80=94=E4=BF=AE=E5=BA=94=E5=AF=B9/=E5=A5=A5=E7=A7=98?=
- =?UTF-8?q?=E5=85=A5=E5=8F=A3=E6=8C=89=E9=92=AE=E5=81=B6=E5=8F=91=E6=B6=88?=
- =?UTF-8?q?=E5=A4=B1=EF=BC=9BinjectDamageTag=20=E5=90=8C=E6=AD=A5=EF=BC=9B?=
- =?UTF-8?q?=E5=BA=94=E5=AF=B9=20filter=20=E6=B8=85=E7=90=86=E8=A1=A5?=
- =?UTF-8?q?=E5=BC=83=E7=89=8C+=E8=87=AA=E6=84=88?=
+Subject: [PATCH 019/150] =?UTF-8?q?fix(card):=20=E5=85=A8=E5=B1=80?=
+ =?UTF-8?q?=E6=8A=80=E8=83=BD=E6=B3=A8=E5=86=8C=E6=94=B9=E7=94=A8=20lib.ar?=
+ =?UTF-8?q?enaReady=EF=BC=88=E6=99=9A=E4=BA=8E=20loadCard=EF=BC=89?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=E4=BF=AE=E5=BA=94=E5=AF=B9/=E5=A5=A5?=
+ =?UTF-8?q?=E7=A7=98=E5=85=A5=E5=8F=A3=E6=8C=89=E9=92=AE=E5=81=B6=E5=8F=91?=
+ =?UTF-8?q?=E6=B6=88=E5=A4=B1=EF=BC=9BinjectDamageTag=20=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=EF=BC=9B=E5=BA=94=E5=AF=B9=20filter=20=E6=B8=85=E7=90=86?=
+ =?UTF-8?q?=E8=A1=A5=E5=BC=83=E7=89=8C+=E8=87=AA=E6=84=88?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -19,7 +19,7 @@ Content-Transfer-Encoding: 8bit
  2 files changed, 38 insertions(+), 10 deletions(-)
 
 diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
-index 01a6a9f..5a91ca1 100644
+index 01a6a9f3a..5a91ca1ee 100644
 --- a/apps/core/card/yomi_pack_core.js
 +++ b/apps/core/card/yomi_pack_core.js
 @@ -943,7 +943,14 @@ function registerWeizaoWatch() {
@@ -49,7 +49,7 @@ index 01a6a9f..5a91ca1 100644
 +	lib.arenaReady.push(injectDamageTag);
 +}
 diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
-index 27c1015..cdb03cd 100644
+index 27c101539..cdb03cd5f 100644
 --- a/apps/core/card/yomi_pack_reactive.js
 +++ b/apps/core/card/yomi_pack_reactive.js
 @@ -930,13 +930,12 @@ export default {

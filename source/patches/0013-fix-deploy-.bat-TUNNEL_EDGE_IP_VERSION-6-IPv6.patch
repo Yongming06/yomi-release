@@ -1,8 +1,8 @@
 From ba97350244624e0e3216b04ddf314959ad69b0c6 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 22:02:50 +0800
-Subject: [PATCH 13/37] =?UTF-8?q?fix(deploy):=20=E5=9B=9E=E6=BB=9A=20.bat?=
- =?UTF-8?q?=20=E7=9A=84=20TUNNEL=5FEDGE=5FIP=5FVERSION=3D6=EF=BC=88?=
+Subject: [PATCH 013/150] =?UTF-8?q?fix(deploy):=20=E5=9B=9E=E6=BB=9A=20.ba?=
+ =?UTF-8?q?t=20=E7=9A=84=20TUNNEL=5FEDGE=5FIP=5FVERSION=3D6=EF=BC=88?=
  =?UTF-8?q?=E6=9C=AC=E6=9C=BA=E6=97=A0=E5=85=A8=E5=B1=80=20IPv6=EF=BC=8C?=
  =?UTF-8?q?=E9=9A=A7=E9=81=93=E8=B5=B7=E4=B8=8D=E6=9D=A5=EF=BC=89=EF=BC=8C?=
  =?UTF-8?q?=E4=BF=9D=E7=95=99=E8=AF=B4=E6=98=8E=E6=B3=A8=E9=87=8A?=
@@ -15,7 +15,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 6 insertions(+), 4 deletions(-)
 
 diff --git a/deploy/cloudflared-http2.bat b/deploy/cloudflared-http2.bat
-index 9135d2c..3cdf0f2 100644
+index 9135d2cb9..3cdf0f28d 100644
 --- a/deploy/cloudflared-http2.bat
 +++ b/deploy/cloudflared-http2.bat
 @@ -20,10 +20,12 @@ rem ============================================================================

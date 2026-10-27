@@ -1,0 +1,31 @@
+From dd897e258fa032129780a7404ef49dc4b9873a36 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 17:14:00 +0800
+Subject: [PATCH 124/150] fix(BA): jietou v55 - delete cost fields only, keep
+ target fields
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 131160360..041ab3ece 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3983,7 +3983,15 @@ function yomiJietouArm(operator, owner, copied) {
+ 		 * ── 严禁 ──
+ 		 *  event.type = "card" → 实测崩（v48：会让出牌类触发器_如无懈可击_挂到技能事件上，standard.js:4231）
+ 		 */
+-		// 结论：**一个字段都不要删** —— 免代价由上面的 discard/lose=false 达成，删声明只会破坏选择/目标链。
++		// yomiJietouV55（关键组合，勿再改动）：
++		//   · **删「代价」类字段**（filterCard/selectCard/position）→ 引擎**不再向莉音要牌**（否则玩家会在
++		//     自己视角里选牌、却不弃、且视角不会切 —— 实机 2026-10-11）；
++		//   · **保留「目标」类字段**（filterTarget/selectTarget/filterOk）→ 引擎仍会问目标，
++		//     技能 content 读到的 event.target 才不是 undefined（实机崩过：离间 6456 / 宴诛 8010）；
++		//   · 代价改由壳的 content 切权到原主后向**原主**收；免代价另由上面的 discard/lose=false 兜底。
++		delete shim.filterCard;
++		delete shim.selectCard;
++		delete shim.position;
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",

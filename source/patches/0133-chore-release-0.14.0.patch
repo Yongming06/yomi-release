@@ -1,0 +1,1009 @@
+From 10f31672074fefbe99d64a552158867466200adc Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 18 Oct 2026 01:52:32 +0800
+Subject: [PATCH 133/150] =?UTF-8?q?chore(release):=200.14.0=20=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20=E7=BB=9F=E4=B8=80=E5=85=A8=E5=BA=93=E5=8D=A1?=
+ =?UTF-8?q?=E7=89=8C=E7=9B=AE=E6=A0=87=E5=86=99=E6=B3=95=E5=B9=B6=E5=BB=BA?=
+ =?UTF-8?q?=E7=AB=8B=E7=9B=AE=E6=A0=87=E5=A1=AB=E5=86=99=E8=A7=84=E8=8C=83?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+恐惧战马亡语修复：
+- 回合归属由「丢马者自己的回合末」改为「丢马当时进行中的那个回合末」
+  （trigger: player:phaseEnd → global:phaseEnd，并把结算体临时挂到本回合行动者身上）
+- 坐骑位被占用时强制顶掉原坐骑；四处静默 return 全部补玩家可读日志
+
+猎马风暴 / 换马风波：
+- 由 notarget 改为「全体角色逐个结算」，支持【无懈可击】逐个目标抵消
+- 猎马风暴弃置改由持有者本人执行，修复「弃不掉别人坐骑」的静默剔除
+
+目标写法全库统一：
+- 还魂仙药、欢愉＊笑点、贪婪、折射、守护者的力量、热身、奥秘、应对、
+  命苦啊、后发制人、吓退、泡沫幻影、冰雹、等价交换、暗突袭系列 → 只对自己
+- 桃园结义（改）：去掉 multitarget，改逐个结算；选人交互移到 contentBefore
+
+新增 apps/core/_yomi_card_target_spec.md：卡牌目标填写规范（六种形态 +
+自查清单 + 引擎依据索引），后续做卡必须逐条对照
+---
+ apps/core/_yomi_card_target_spec.md   | 256 ++++++++++++++++++++++++++
+ apps/core/card/yomi_pack_core.js      | 106 +++++++++--
+ apps/core/card/yomi_pack_crossover.js | 172 +++++++++++++++--
+ apps/core/card/yomi_pack_meme.js      | 116 ++++++++++--
+ apps/core/card/yomi_pack_reactive.js  |  44 +++--
+ apps/core/card/yomi_pack_sanguo.js    |  48 ++++-
+ 6 files changed, 675 insertions(+), 67 deletions(-)
+ create mode 100644 apps/core/_yomi_card_target_spec.md
+
+diff --git a/apps/core/_yomi_card_target_spec.md b/apps/core/_yomi_card_target_spec.md
+new file mode 100644
+index 000000000..9969b178f
+--- /dev/null
++++ b/apps/core/_yomi_card_target_spec.md
+@@ -0,0 +1,256 @@
++# 自制卡「目标」填写规范（V0.13.3 定稿）
++
++> 适用范围：`apps/core/card/yomi_pack_*.js` 全部自制卡。
++> 起因：2026-10-18 猎马风暴 / 换马风波 / 限一锁鸟 改为「全体角色逐个结算」后，
++> 发现目标写法五花八门、互相矛盾，容易埋坑。本文档统一口径。
++>
++> **所有引擎行为结论均已核实到 file:line，不是推测。**
++
++---
++
++## 一、先搞清楚：五种目标形态
++
++| 形态 | 写法 | 弹选目标窗？ | 能被【无懈可击】逐个抵消？ | 适用场景 |
++|---|---|---|---|---|
++| **① 全体逐个** | `selectTarget: -1` + `filterTarget` + **不写** `multitarget` | 否 | ✅ **能** | 效果作用于全场、且希望被逐个无懈 |
++| **② 全体整体** | `selectTarget: -1` + `multitarget: true` | 否 | ❌ 不能（只能整张无效） | 必须一次性看到全部目标才能算（极少） |
++| **③ 单体** | `selectTarget: 1` + `filterTarget` | 是 | ✅ 能 | 指定一名角色 |
++| **④ 只对自己** | `toself: true` + `selectTarget: 1` + `filterTarget: t => t === player` | 否（只有一个可选） | 无目标可无懈 | 效果只作用于使用者 |
++| **⑤ 无目标** | `notarget: true` | 否 | 整张牌可被无懈 | 效果不针对任何角色（如纯自我标记） |
++
++---
++
++## 二、逐形态写法模板（可直接抄）
++
++### ① 全体逐个（推荐用于"全场作用 + 希望逐个无懈"）
++
++```js
++yomi_xxx: {
++    type: "trick",
++    enable: true,
++    selectTarget: -1,
++    filterTarget(card, player, target) {
++        return target && target.isAlive;
++    },
++    async content(event, trigger, player) {
++        // ⚠️ content 会被**逐目标各跑一次**，只处理 event.target
++        const target = event.target;
++        if (!target || !target.isAlive) {
++            return;
++        }
++        // …只作用于 target 的效果…
++    },
++}
++```
++
++**为什么这样就支持逐个无懈**（机制链）：
++- 牌定义**不写** `multitarget` ⇒ 引擎按 `targets[num]` 逐个建事件、各跑一次 `content`，
++  并设 `next.target = targets[num]`（`content.ts:10298-10360` step 12）。
++- 被无懈的目标进 `event.excluded`，走 `useCardToExcluded` + `emptyEvent` 分支
++  （`content.ts:10332`），**根本不执行 content** ⇒ 该目标不受影响。
++- 无懈的写入点是 `standard.js:4034` `trigger.getParent()?.excluded.addArray(...)`。
++
++**✅ 现有合规卡**：猎马风暴、换马风波、限一锁鸟、桃园结义（改）。
++
++---
++
++### ② 全体整体（`multitarget: true`，慎用）
++
++```js
++multitarget: true, // content 只跑一次，用 event.targets 拿全部目标（content.ts:10401）
++async content(event, trigger, player) {
++    const all = event.targets.slice();  // ← 这是唯一拿到全部目标的方式
++    for (const target of all) { /* … */ }
++}
++```
++
++**代价**：整张牌是一个结算单位，【无懈可击】只能把它整个抵消，**无法只救其中一个人**。
++
++**⚠️ 曾经踩过的坑**：桃园结义（改）原本用这个写法，导致无法逐个无懈，已于 V0.13.3 改为形态①。
++
++**使用前必须回答**：这个效果真的需要"一次性看到全部目标"吗？如果不需要，一律用形态①。
++
++---
++
++### ③ 单体
++
++```js
++selectTarget: 1,
++filterTarget: lib.filter.notMe,          // 不能选自己
++// 或带范围限制：
++filterTarget(card, player, target) {
++    return target !== player && player.inRange(target);
++},
++```
++
++**✅ 现有合规卡**：彗星、狂战士之魂、风隐、蝙蝠、魔能爆、手牌抹杀、鸣沙陷阱、泥浆铠甲、当头棒喝、火攻（改）、火云车。
++
++---
++
++### ④ 只对自己（**本项目统一写法**）
++
++```js
++toself: true,
++selectTarget: 1,
++filterTarget(card, player, target) {
++    return target === player;
++},
++```
++
++**为什么不用 `selectTarget: -1` + `filterTarget: t === player`**：
++功能等价，但 `-1` 是「全体」语义，会让引擎**弹出选目标窗**（只有一个可选），
++而且容易被后续维护者误读成多目标牌（影响无懈与 AI 判定）。
++V0.13.3 已把还魂仙药、欢愉＊笑点、奥秘、应对 从这种写法统一改成本写法。
++
++**为什么不用 `notarget: true`**：
++`notarget` 的语义是"这张牌没有目标"，会**关掉目标相关的一切机制**；
++而"只对自己"在规则上是"有目标、目标是自己"。两者在无懈与 AI 上表现不同。
++
++**⚠️ 致命陷阱**：**既不给目标、也不给 `notarget`** ⇒ 引擎会在
++`content.ts:10329` `if (targets.length == 0 && !info.notarget) return;` 处直接跳过，
++整张牌"点了没反应"。这是本项目历史上多次踩的坑（守护者的力量曾因此完全无效果）。
++
++**✅ 现有合规卡**：还魂仙药、欢愉＊笑点、折射、守护者的力量、热身、奥秘、应对、贪婪、生日蛋糕、三军听令，自刎归天!、曹氏兵法：战无不胜。
++
++---
++
++### ⑤ 无目标（`notarget: true`）
++
++```js
++notarget: true,
++```
++
++**只在"效果确实不针对任何角色"时使用**。例如：
++- 灰流丽之笑：作用于"那个效果"，不是角色
++- 笑面虎：对"正在发生的某次用牌"追加结算
++- 这就不奇怪了：纯自我状态
++
++**判定口诀**：效果句子里如果出现"对……使用"，就不该是 `notarget`。
++
++---
++
++## 三、装备牌：不要写任何目标字段
++
++```js
++yomi_xxx: {
++    type: "equip",
++    subtype: "equip1",   // 武器
++    // ❌ 不要写 selectTarget / filterTarget / notarget
++}
++```
++
++装备牌的"目标"由引擎按装备槽语义处理（使用者自己 + 槽位）。
++**装备牌永远不会被【无懈可击】响应**，写目标字段是多余的，且容易误导。
++
++**✅ 现有装备牌**：索瑞森大帝之锤、埃辛诺斯壁垒、恐惧战马、世界之树的嫩枝、
++曹氏兵法：倾城而出、曹氏兵法：事不过三、隼鳞、光刃、不是我害了你，是这个乱世害了你呀!。
++
++> 📌 2026-10-18 曾误报"隼鳞/光刃/倾城而出 需要改目标"，实际它们**本来就是装备牌**，
++> 无需任何改动。教训：**改目标前先确认 `type`**。
++
++---
++
++## 四、观察器触发牌（`enable: false`）的目标怎么写
++
++这类牌不能被玩家主动使用，由观察器技能 `player.useCard()` 拉起。
++**仍然需要写目标字段**，因为 `enable: false` 只关掉"出牌阶段可用"，不关掉结算时的目标检查。
++
++```js
++enable: false,       // 不能主动使用
++toself: true,
++selectTarget: 1,
++filterTarget: (card, player, target) => target === player,
++```
++
++---
++
++## 五、`wuxieable` 字段说明
++
++| 值 | 含义 |
++|---|---|
++| 不写 | 默认允许无懈（引擎按牌类型判断） |
++| `true` | 强制允许无懈 |
++| `false` | **永远不弹无懈**（`standard.js:4239` 直接跳过） |
++
++**⚠️ 如果你想让一张牌"能被逐个目标无懈"，`wuxieable` 绝不能是 `false`。**
++桃园结义（改）原本就是 `wuxieable: false`，改逐个结算时必须一并去掉。
++
++---
++
++## 六、多目标牌的"选人交互"怎么写
++
++形态①（逐个结算）下，**每个目标都会各跑一次 content**，所以任何"一次性选若干人"的交互
++都会被弹 N 次。正确做法：把交互放到 `contentBefore`（它只在逐目标循环**之前**跑一次，
++`content.ts:10254-10260`），结果存到使用者身上供各目标读取。
++
++```js
++async contentBefore(event, trigger, player) {
++    const all = (event.targets || []).slice();
++    const result = await player.chooseTarget({ /* … */ }).forResult();
++    // ⚠️ 不能用 event.parent 传值：各目标的 content 跑在
++    //    game.createEvent(event.card.name) 创建的独立事件里（content.ts:10344），没有 parent 指向 useCard
++    player.storage.xxx_chosen = result.bool ? result.targets || [] : [];
++},
++async content(event, trigger, player) {
++    const chosen = player.storage.xxx_chosen || [];
++    // …用 chosen…
++    // ⚠️ 只能最后一个目标结算完才清空，否则第二个目标起读不到名单
++    const all = event.targets || [];
++    if (all[all.length - 1] === event.target) {
++        delete player.storage.xxx_chosen;
++    }
++},
++```
++
++**✅ 现有实现**：桃园结义（改）。
++
++---
++
++## 七、提交前自查清单
++
++写/改一张牌的目标时，逐条打勾：
++
++- [ ] 确认了 `type`：是 `equip` 吗？→ **装备牌不写目标字段**，到此为止
++- [ ] 效果是针对"角色"还是"效果/状态"？→ 角色用 ①②③④，效果/状态用 ⑤
++- [ ] 如果需要**逐个目标无懈** → 必须是形态①（`-1` 且**不写** `multitarget`）
++- [ ] 如果写了 `multitarget: true` → 能不能说清"为什么必须一次性看到全部目标"？
++- [ ] 如果是"只对自己" → 用 `toself` + `selectTarget: 1` + `t === player`
++- [ ] 检查有没有"既不给目标、也不给 `notarget`"的空档（会静默失效）
++- [ ] `wuxieable` 是不是 `false`？如果是，确认"这张牌本来就该完全不可无懈"
++- [ ] 多目标牌里有"选人"交互 → 交互放进 `contentBefore`，别放 `content`
++- [ ] `content` 里用的是 `event.target`（不是 `event.targets`），除非是 `multitarget`
++- [ ] `node --check` 通过（五包全跑）
++
++---
++
++## 八、快速对照：现有全部卡牌的目标形态
++
++| 形态 | 卡牌 |
++|---|---|
++| ① 全体逐个 | 猎马风暴 · 换马风波 · 限一锁鸟 · 桃园结义（改） |
++| ② 全体整体 | （V0.13.3 后**已无**） |
++| ③ 单体 | 彗星 · 狂战士之魂 · 风隐 · 蝙蝠 · 魔能爆 · 手牌抹杀 · 鸣沙陷阱 · 泥浆铠甲 · 当头棒喝 · 火攻（改） · 火云车 |
++| ④ 只对自己 | 还魂仙药 · 欢愉＊笑点 · 折射 · 守护者的力量 · 热身 · 奥秘 · 应对 · 贪婪 · 命苦啊 · 后发制人 · 吓退 · 泡沫幻影 · 冰雹 · 等价交换 · 暗突袭（弃1张） · 暗突袭（弃2张） · 三军听令，自刎归天! · 曹氏兵法：战无不胜 |
++| ⑤ 无目标 | 灰流丽之笑 · 一对笑面虎，两头乌角鲨。 · 这就不奇怪了 |
++| 装备牌（无目标） | 索瑞森大帝之锤 · 埃辛诺斯壁垒 · 恐惧战马 · 世界之树的嫩枝 · 曹氏兵法：倾城而出 · 曹氏兵法：事不过三 · 隼鳞 · 光刃 · 不是我害了你，是这个乱世害了你呀! |
++| 观察器触发（`enable: false`） | 伪造账单 · 接着奏乐接着舞 · 生日蛋糕 · 命苦啊 · 后发制人 · 吓退 · 泡沫幻影 · 冰雹 · 等价交换 · 暗突袭（弃1张） · 暗突袭（弃2张） |
++
++> 📌 **`enable: false` 与「只对自己」并不冲突**：前者管"能不能主动打出"，
++> 后者管"结算时目标是谁"。奥秘 / 应对系列既是 `enable: false`（只能暗置），
++> 又是「只对自己」（目标恒为持有者）。两栏重叠是正常的。
++
++---
++
++## 九、引擎依据索引（改之前先读这几处）
++
++| 结论 | 文件:行 |
++|---|---|
++| 零目标且无 `notarget` ⇒ 跳过整张牌结算 | `content.ts:10329` |
++| 非 multitarget ⇒ 逐目标逐个建事件、`next.target = targets[num]` | `content.ts:10298-10360` |
++| 被无懈目标走 `useCardToExcluded`，不执行 content | `content.ts:10332` |
++| `contentBefore` 在逐目标循环之前跑一次 | `content.ts:10254-10260` |
++| 各目标 content 的宿主事件用 `game.createEvent(event.card.name)` 创建（无 parent） | `content.ts:10344` |
++| `multitarget` 为真 ⇒ content 只跑一次 | `content.ts:10401` |
++| `wuxieable === false` ⇒ 直接不弹无懈 | `standard.js:4239` |
++| 无懈写入 `excluded` | `standard.js:4034` |
++| `lose` 静默剔除不在自己 `hejsx` 里的牌 | `player.js:8842-8849` |
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index a5dbbaba1..aef91ddb3 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -162,7 +162,12 @@ export default {
+ 			enable: true,
+ 			recastable: true, // 可在手牌区重铸（library/index.js:10969）
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】原为 `selectTarget: -1` + `filterTarget: t === player`
++			//   —— 功能上等价，但 `-1` 是「全体」语义，会令引擎弹出"选择目标"界面（只有自己可选），
++			//   且容易被误读成多目标牌（影响无懈与 AI 判定）。
++			//   改为 `selectTarget: 1` + 「只选自己」：不弹选目标窗、语义直白。
++			//   卡面写「对自己使用」，故目标恒为自己。
++			selectTarget: 1,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+ 			},
+@@ -304,22 +309,85 @@ export default {
+ 
+ 		// 换马风波：CSV id=23。「重铸。为场上所有角色将其坐骑重铸。」
+ 		// 重铸语义 = 弃置该牌并摸一张，故对每匹坐骑执行「弃置 + 摸一」。
++		// 【V0.13.3 · 改为「目标=全场角色」，与五谷丰登 / 限一锁鸟同构（创作者 2026-10-18 要求）】
++		//   目的：【无懈可击】可以**逐个目标**无效，而不是只能整张牌无效。
++		//   机制同猎马风暴（`yomi_pack_meme.js` 的 `yomi_liema_fengbao`，那里有完整依据）：
++		//     牌定义**不写** `multitarget` ⇒ 引擎按 `targets[num]` 逐个建事件、各跑一次 `content`，
++		//     `next.target = targets[num]`（content.ts:10298-10360 step 12）；
++		//     被无懈的目标进 `event.excluded`，走 `useCardToExcluded` 分支（content.ts:10332），
++		//     **根本不执行 content** ⇒ 该角色的坐骑不重铸，其余人照常。
++		//   原先 `notarget: true` 时没有"目标"概念，无懈只能整张抵消。
+ 		yomi_huanma_fengbo: {
+ 			type: "trick",
+ 			enable: true,
+ 			recastable: true,
+-			notarget: true,
++			selectTarget: -1,
++			filterTarget(card, player, target) {
++				return target && target.isAlive;
++			},
+ 			async content(event, trigger, player) {
+-				for (const target of game.filterPlayer()) {
+-					const horses = target.getCards("e", card => {
+-						const subtype = get.subtype(card);
+-						return subtype === "equip3" || subtype === "equip4";
+-					});
+-					for (const horse of horses) {
+-						await target.discard(horse);
+-						await target.draw(1);
+-					}
++				// 逐目标各跑一次：只处理本次结算的那一个角色（被无懈者不执行 content）。
++				const target = event.target;
++				if (!target || !target.isAlive) {
++					return;
++				}
++				// 坐骑判据与猎马风暴统一为 `get.subtypes(card, false)`：
++				//   与引擎槽位 API `getVEquips` 同源（player.js:1891-1894）。
++				const horses = target.getCards("e", card => {
++					const subtypes = get.subtypes(card, false) || [];
++					return subtypes.includes("equip3") || subtypes.includes("equip4");
++				});
++				if (!horses.length) {
++					return;
+ 				}
++				if (horses.length > 1) {
++					game.log(player, "令", target, "重铸", "#y" + horses.length + " 匹坐骑");
++				}
++				for (const horse of horses) {
++					// 由**本人**弃置自己的坐骑（`lose` 的 hejsx 白名单必然命中，player.js:8842-8845）
++					await target.discard(horse);
++					await target.draw(1);
++				}
++			},
++			// 主动技必须有 `ai`，否则 AI 永不使用（扩展开发规范「常见错误 4」）。
++			// 收益模型：重铸＝弃一匹马换一张未知手牌 —— 马越没价值越划算，故按马的价值反向打分。
++			ai: {
++				order: 3,
++				result: {
++					player(player) {
++						let score = 0;
++						for (const current of game.filterPlayer(p => p && p.isAlive)) {
++							const mounts = current.getCards("e", card => {
++								const subtypes = get.subtypes(card, false) || [];
++								return subtypes.includes("equip3") || subtypes.includes("equip4");
++							});
++							if (!mounts.length) {
++								continue;
++							}
++							// 每匹马：价值高于手牌均价 ⇒ 重铸是亏的
++							const val = mounts.reduce((n, c) => n + get.value(c, current), 0) / mounts.length;
++							// 对敌方：把好马换掉对我们有利；对自己/队友：换掉好马是亏
++							const att = get.attitude(player, current);
++							const gain = 4.5 - val; // 手牌期望值约 4.5
++							score += att < 0 ? gain : -gain * 1.1;
++						}
++						return score;
++					},
++				},
++				effect: {
++					target(card, player, target) {
++						const mounts = target.getCards("e", c => {
++							const subtypes = get.subtypes(c, false) || [];
++							return subtypes.includes("equip3") || subtypes.includes("equip4");
++						});
++						if (!mounts.length) {
++							return 0;
++						}
++						const val = mounts.reduce((n, c) => n + get.value(c, target), 0) / mounts.length;
++						const gain = 4.5 - val;
++						return get.attitude(player, target) < 0 ? gain : -gain;
++					},
++				},
+ 			},
+ 		},
+ 
+@@ -411,7 +479,10 @@ export default {
+ 			type: "trick",
+ 			enable: true,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】原为 `selectTarget: -1`（全体语义）配
++			//   `filterTarget: t === player`：功能等价，但 `-1` 会弹"选择目标"窗、
++			//   且易被误读成多目标牌。卡面是「对自己使用」⇒ `selectTarget: 1` + 只选自己。
++			selectTarget: 1,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+ 			},
+@@ -463,7 +534,16 @@ export default {
+ 		yomi_zheshe: {
+ 			type: "trick",
+ 			enable: true,
+-			notarget: true, // 无目标牌：只对自己结算（本体「无中生有」同类）
++			// 【V0.13.3 · 目标改法统一】由 `notarget: true` 改为「只对自己」。
++			//   卡面效果全部作用于使用者自身（展示自己手牌、给自己加伤害/酒），
++			//   按本项目规范统一写成 `selectTarget: 1` + 「只选自己」：语义直白、不弹选目标窗。
++			//   ⚠️ 不能直接删掉目标声明：零目标且无 `notarget` 时，引擎会跳过整张牌的结算
++			//      （content.ts:10329 `if (targets.length == 0 && !info.notarget) return;`）。
++			toself: true,
++			selectTarget: 1,
++			filterTarget(card, player, target) {
++				return target === player;
++			},
+ 			async content(event, trigger, player) {
+ 				// 六类结果容器：先全部收集（含展示），最后才结算 —— 对应卡面「效果在全部展示完后触发」
+ 				const picked = { damage: [], respond: [], single: [], multi: [], delay: [], equip: [] };
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 8372d3c61..372abe66d 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -719,6 +719,29 @@ export default {
+ 			//   （与埃辛诺斯/世界之树同一条根因）。卡牌级 `onLose` 与技能无关，稳。
+ 			clearLose: true,
+ 			async onLose(event, trigger, player) {
++				// 【V0.13.3 · 回合归属修复（创作者 2026-10-18 定案）】
++				//   卡面「在回合结束时」= **丢马当时正在进行的那一个回合**，不是一个"玩家自己的回合"。
++				//   旧实现只有一个钩子：`trigger: { player: "phaseEnd" }`（角色型）。角色型钩子的键是
++				//   `<playerid>_player_<事件>`、且准入要求 `event.player === 该角色`（player.js:11096-11106；
++				//   gameEvent.ts:596），而 `phaseEnd` 的 `player` 是**本回合行动者** ⇒
++				//   马在别人回合被拆掉时，这个钩子整个回合都轮不到它，要等丢马者自己的回合末（= 拖一个回合）。
++				//   现在改成两层，**当前回合**结束就一定结算：
++				//     ① `yomi_kongjuzhanma_revive` 改为 **global** 型 `phaseEnd`，由它判"牌还没回来就去拿"；
++				//     ② 关键补丁：把 `yomi_kongjuzhanma_revive` 也**临时挂到本回合行动者身上**。
++				//        原因——全局型技能只有在「某个持有者仍在候选集里」时才会被派发：
++				//        `game.addGlobalSkill` 把技能写进 `lib.hook.globalskill[global_<事件>]`
++				//        （game/index.js:6339-6342），派发时的准入是 `player !== event[role]`
++				//        （gameEvent.ts:596），而 `phaseEnd.player` 是行动者本人，行动者身上没有本技能
++				//        ⇒ 光靠 global 也打不中。所以行动者身上必须有这一份。
++				//        · 行动者**是**摸马者：挂一次就够，结算完由 content 自己摘。
++				//        · 行动者**不是**摸马者（马在别人回合被拆）：行动者身上那份负责"本回合末"结算，
++				//          摸马者身上那份留着 —— 万一本回合那次因故没结算（例如行动者是 AI 且该回合
++				//          被整体取消），摸马者自己的回合末还能兜住（filter 里判 pending，永不重复结算）。
++				//   两个相关引擎事实（都已核实，不是推断）：
++				//     · `createTrigger` 对**已阵亡**角色的普通技能直接 return（game/index.js:6004-6006），
++				//       本技能声明了 `forceDie: true` 才能让"本回合内摸马者阵亡、马仍应在回合末回来"这条成立；
++				//     · `phaseJieshu` 被跳过时 `phaseEnd` **照样触发**（content.ts:4907-4914，阶段表跑完即发），
++				//       所以「乐不思蜀（跳过出牌）/ 兵粮寸断」都不影响亡语。
+ 				const card = event.card;
+ 				if (!card) {
+ 					return;
+@@ -731,8 +754,7 @@ export default {
+ 					game.log(card, "被拿走/其它（" + loseType + "）⇒ 不触发亡语（恐惧战马）");
+ 					return;
+ 				}
+-				// 记下牌 + 置待结算。关键：把结算技能挂到**玩家**身上（addTempSkill），
+-				// 不能留在装备技能里 —— 那个技能会随装备一起消失。
++				// 记下牌 + 置待结算。注意这是**单槽**：同一回合内丢两匹马时，后登记的会覆盖先登记的。
+ 				player.storage.yomi_kongjuzhanma_card = card;
+ 				player.storage.yomi_kongjuzhanma_pending = true;
+ 				// 【P5 修复（采纳 ECNU 复查·blocker）】**不能**用 `addTempSkill(..., { player: "phaseEnd" })`：
+@@ -740,8 +762,14 @@ export default {
+ 				//   `player.removeSkill(skill);`，gameEvent.ts:585-621），**然后**才把钩子放进执行队列（:623-626）
+ 				//   ⇒ 到期点与技能自己的触发点是同一个 `phaseEnd` 时，技能**先被卸掉**，它自己的 content
+ 				//   永远轮不到执行（"说了却做不到"）。
+-				//   改为**常驻挂上**（addSkill），由 `yomi_kongjuzhanma_revive` 结算完自行 removeSkill。
++				//   改为**常驻挂上**（addSkill），由 `yomi_kongjuzhanma_revive` 结算完自行 removeSkill
++				//   （`removeSkill` 会连带把它从所有 `lib.hook` 桶里摘干净，player.js:11840 → 11771-11785）。
+ 				player.addSkill("yomi_kongjuzhanma_revive");
++				// ② 本回合行动者也挂一份（见上面 ② 的说明），保证"本回合"的 `phaseEnd` 一定能命中。
++				const actor = _status.currentPhase;
++				if (actor && actor !== player && actor.isIn()) {
++					actor.addSkill("yomi_kongjuzhanma_revive");
++				}
+ 				game.log(card, "离开装备区，将在本回合结束时重新装备（恐惧战马·亡语）");
+ 			},
+ 		},
+@@ -825,7 +853,16 @@ export default {
+ 			//       —— 魔能爆 / 蝙蝠亦然 —— 所以只有本卡中招）。
+ 			//   `notarget` 同时让引擎跳过"选择目标"提示（content.ts:2635 / :2647）。
+ 			//   本体先例：【闪】`{ type: "basic", notarget: true, async content(...) }`（standard.js:538-546）。
+-			notarget: true,
++			// 【V0.13.3 · 目标改法统一】由 `notarget: true` 改为「只对自己」。
++			//   卡面效果全部作用于使用者自身（下一张摸到的锦囊 +1 伤害），
++			//   按本项目规范统一写成 `selectTarget: 1` + 「只选自己」。
++			//   ⚠️ 零目标且无 `notarget` 时引擎会跳过整张牌的结算
++			//      （content.ts:10329），故**必须**给出至少一个可达目标 —— 这就是本改动的用意。
++			toself: true,
++			selectTarget: 1,
++			filterTarget(card, player, target) {
++				return target === player;
++			},
+ 			async content(event, trigger, player) {
+ 				// 设计：「使用它后，在你**通过摸牌方式得到**下一张锦囊牌时，打上标记」——
+ 				//   这里只置"待生效"标记，真正的打标记由观察器在 `drawAfter`/`gainAfter` 完成
+@@ -1157,16 +1194,70 @@ export default {
+ 		yomi_kongjuzhanma_revive: {
+ 			forced: true,
+ 			charlotte: true,
+-			trigger: { player: "phaseEnd" },
+-			async content(event, trigger, player) {
++			// 【V0.13.3 修复 · 回合归属（创作者 2026-10-18 定案）】
++			//   卡面「在回合结束时，再次装备该坐骑」里的「回合」= **丢马当时正在进行的那一个回合**，
++			//   不是「丢马者自己的下个回合末」。旧实现写的是 `trigger: { player: "phaseEnd" }`：
++			//     · `player` 型触发器的钩子键是 `<playerid>_player_<事件>`（player.js:11096-11106），
++			//       只有 `event.player === 该角色` 时才会被派发（gameEvent.ts:596
++			//       `if (role !== "global" && player !== event[role]) return false;`）；
++			//     · 而 `phaseEnd` 事件的 `player` 正是「本回合的行动者」。
++			//   ⇒ 马若在**别人的回合**里被拆掉，这个钩子在整个回合里根本不轮到它，
++			//     要等丢马者自己的回合末才命中 —— 也就是实测看到的「拖一个回合才回来」。
++			//   现在改为**全局型**：任一名角色的 `phaseEnd` 都给一次机会，由 filter 决定要不要结算。
++			//   `phaseEnd` 的可触发性已按铁律 5 从派发规则确认：
++			//     ① 阶段表 `["phaseZhunbei","phaseJudge","phaseDraw","phaseUse","phaseDiscard","phaseJieshu"]`
++			//        （content.ts:4672）+ 每个阶段事件照常走 `name+"Before/Begin/End/After"`
++			//        （gameEvent.ts:247-292），`phaseJieshuEnd` 必然紧随 `phaseJieshu` 之后；
++			//     ② `phase` 内容在阶段表跑完后**直接** `await event.trigger("phaseEnd")`（content.ts:4907-4914），
++			//        与 `phaseJieshu` 是否被跳过无关。
++			//   `phaseEnd` 事件**没有** `target`，故只能走 global 型；filter/content 自己判 `event.player`。
++			trigger: { global: "phaseEnd" },
++			// 持有者必须始终在本轮的候补名单里，否则全局钩子会被引擎按「候选持有者」筛掉：
++			//   全局型技能只有在 `lib.hook.globalskill[global_<事件>]` 里**且持有者仍在
++			//   `lib.skill.globalmap` 的候选集里**时才进 doing 名单（game/index.js:6339-6342
++			//   写入 + gameEvent.ts:623-625 读取）。
++			//   亡语登记时（onLose）会**顺手 `addSkill` 到本回合行动者身上**（见卡定义处的说明），
++			//   所以即便摸马者（本技能持有者）不在本回合、甚至已经阵亡，这个钩子依然会在
++			//   **本回合**的 `phaseEnd` 命中 —— 阵亡者能收到全局钩子是靠 `forceDie`
++			//   （普通技能在 createTrigger 里对已阵亡角色直接 return，game/index.js:6004-6006）。
++			forceDie: true,
++			filter(event, player) {
++				// ① 还没登记亡语 ⇒ 无事可做
+ 				if (!player.storage.yomi_kongjuzhanma_pending) {
+-					return;
++					return false;
++				}
++				// ② 只在本回合行动者的回合末结算（每个 phaseEnd 都问，别写 `=== 自己`，
++				//    那正是本轮要修的错）
++				if (!event.player) {
++					return false;
+ 				}
++				// ③ 已经回到装备区 ⇒ 无需结算（登记时记的牌名即本牌，多份同名牌也算回来了）
++				if (player.countCards("e", "yomi_kongjuzhanma") > 0) {
++					return false;
++				}
++				return true;
++			},
++			async content(event, trigger, player) {
++				const card = player.storage.yomi_kongjuzhanma_card;
+ 				player.storage.yomi_kongjuzhanma_pending = false;
+-				// 先摘技能：它是一次性的结算体，任务完成即卸（不留常驻条目）
++				// 先摘技能：它是一次性的结算体，任务完成即卸（不留常驻条目）。
++				// `removeSkill` → `removeSkillTrigger` 会把本技能从每个 `lib.hook[...]` 桶里摘掉
++				// （player.js:11840 → 11771-11785），所以这里必须**已经**通过了 filter 再卸。
+ 				player.removeSkill("yomi_kongjuzhanma_revive");
+-				const card = player.storage.yomi_kongjuzhanma_card;
+-				if (!card || !player.isAlive || player.isOut()) {
++				// 本回合行动者身上的那份「临时持有者」副本也一并清掉（见卡定义处 onLose 的 ②）。
++				// 注意 `trigger` **就是**被触发的 `phaseEnd` 事件本身（content.ts:4283 `next._trigger = trigger;`），
++				// 它的 `player` 是本回合行动者；不能用 `event.player`（技能事件的 player 恒为技能持有者）。
++				const actor = trigger.player;
++				if (actor && actor !== player) {
++					actor.removeSkill("yomi_kongjuzhanma_revive");
++				}
++				if (!card) {
++					game.log(player, "的恐惧战马亡语作废：登记信息丢失（未记录牌）");
++					return;
++				}
++				if (!player.isAlive || player.isOut()) {
++					game.log(card, "的亡语作废：", player, "已阵亡或离场，无法重新装备");
++					player.storage.yomi_kongjuzhanma_card = null;
+ 					return;
+ 				}
+ 				// 【P7 · 订正上一轮的错误推断（ECNU 复查已证实，我也复核了行号）】
+@@ -1175,23 +1266,64 @@ export default {
+ 				//   位置未给时会**默认落到弃牌堆**：
+ 				//     player.js:8853-8855 `if (next.position == undefined) { next.position = ui.discardPile; }`。
+ 				//   ⇒ 被顶掉的装备牌**确实在弃牌堆**，原先 `=== "d"` 的判据本来是对的（我上轮的"根因"是错的）。
+-				//   故判据回退为「在弃牌堆才找回」，并打印真实位置 + 后续每一步日志，便于定位到底卡在哪一环。
+-				const pos = get.position(card, true);
++				// 【V0.13.3 · 找回链路重写：不再有"什么都不打就 return"的出口】
++				//   旧实现在 `pos !== "d"` 时纯静默 `return`，最要命的是：
++				//   `lose` 内容对走 `ui.discardPile` 的牌会先 `card.remove()` 再从 `event.position`
++				//   重挂（content.ts:11849-11868 的搬运段 + 11864-11897 的 `card.goto/remove`），
++				//   于是"弃牌堆里这张牌此刻的 DOM 位置"并不是可靠的唯一判据。
++				//   现改为：**先按登记时记下的实体牌找，找不到就按牌名兜底找一张**，两条路都留日志。
++				//   · `card.cards?.[0]`：装备区条目可能是包装牌（VCard），实体牌在 `.cards` 里。
++				const real = card.cards?.[0] || card;
++				let pos = get.position(real, true);
++				let target = real;
++				if (pos !== "d" || !pos) {
++					// 兜底：在弃牌堆里按牌名找一张同名实体牌（同名牌只有一张，通常就是它本人）
++					const found = (ui.discardPile?.childNodes || []).find(node => node.name === card.name);
++					if (found) {
++						target = found;
++						pos = "d";
++					}
++				}
+ 				if (pos !== "d") {
+-					return; // 不在弃牌堆 ⇒ 被拿走 / 又被装上 / 已销毁 ⇒ 作罢
++					// 真的不在弃牌堆：可能被【顺手牵羊】类拿走、可能已在别人装备区、可能被销毁
++					game.log(real, "的亡语未生效：该牌不在弃牌堆（当前位置：", pos || "未知", "），无法找回");
++					return;
+ 				}
+ 				// 【P8 修复 · 为什么"找回"这一步没生效（用户日志：`已收回手牌（位置 d）`）】
+ 				//   `player.gain()` 走的是「从某个归属者手里取走」的流程（其内部先找 get.owner 再 lose），
+ 				//   对**弃牌堆里、无归属**的牌是**空转**（实测位置原地不动）。
+ 				//   改用引擎的**直接入手**接口 `player.directgain(cards)`（本体先例 character/diy/skill.js:7303），
+ 				//   它只做"把牌插进手牌"的 DOM 搬运、不看来源区域。
+-				//   另：兜一手 vcard 包装（装备区条目理论上可能是包装牌），取真实实体牌操作。
+-				const real = card.cards?.[0] || card;
+-				player.directgain([real]);
+-				const inHand = player.getCards("h").includes(real);
+-				if (inHand && !player.getEquip("yomi_kongjuzhanma")) {
+-					await player.equip(real);
+-					game.log(real, "触发【恐惧战马】亡语：重新装备");
++				player.directgain([target]);
++				if (!player.getCards("h").includes(target)) {
++					game.log(target, "的亡语失败：该牌未能进入手牌（位置：", get.position(target, true) || "未知", "）");
++					return;
++				}
++				// 【V0.13.3 新增 · 创作者定案：坐骑位被占用时**强制顶掉**原来的坐骑】
++				//   旧实现用 `!player.getEquip("yomi_kongjuzhanma")` 当门槛，位子被别的马占着就整段跳过，
++				//   于是"该回来却没回来"，且一个日志都不打。
++				//   现在：先把非本牌的坐骑弃掉（`player.discard` 会走完整的 lose/discard 管线，
++				//   被顶掉那匹马自己的 `onLose` 也会正常触发、正常登记它自己的亡语），再装备本牌。
++				//   ⚠️ 这里用 `player.discard` 是**安全**的：牌就是 `player` 自己的、在自己装备区，
++				//      `lose` 的 `getCards("hejsx")` 白名单（player.js:8842-8845）必然命中，
++				//      不会出现猎马风暴那种"打了日志却没动牌"的静默剔除。
++				const occupied = player.getEquip(4); // equip4 = -1 马栏（-3 坐骑的槽位）
++				if (occupied && occupied.name !== "yomi_kongjuzhanma") {
++					game.log(occupied, "因【恐惧战马】亡语回归被顶替，进入弃牌堆");
++					await player.discard(occupied);
++					// 回读：确认真的离开了装备区，否则把原因说清楚（不给静默失败）
++					if (player.getEquip(4) === occupied) {
++						game.log(occupied, "未能离开装备区（位置：", get.position(occupied, true) || "未知", "），本次将按占用处理");
++					}
++				}
++				await player.equip(target);
++				// 回读校验：装备没装进去就明确说出来（不再"以为成功"）
++				if (player.getEquip("yomi_kongjuzhanma")) {
++					game.log(target, "触发【恐惧战马】亡语：重新装备");
++					player.storage.yomi_kongjuzhanma_card = null;
++				} else {
++					const now = player.getEquip(4);
++					game.log(target, "的亡语未生效：本回合结束时未能装回装备区（坐骑位当前：", now ? get.translation(now) : "空", "）");
+ 				}
+ 			},
+ 		},
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index eee45eb38..993e5ffa2 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -30,26 +30,104 @@ export default {
+ 
+ 	card: {
+ 		// 猎马风暴：CSV id=31。「弃置场上所有的坐骑。」
+-		// 实现说明：坐骑在无名杀里是 subtypes `equip3`（+1 马）与 `equip4`（-1 马），
+-		// 遍历全场收集后由使用者一次性弃置（discard 会自行定位每张牌所在区域）。
++		// 实现说明：坐骑在无名杀里是 subtypes `equip3`（+1 马）与 `equip4`（-1 马）。
++		// 【V0.13.3 修复 · 为什么"弃不掉别人的坐骑"】
++		//   旧实现把全场坐骑收成一个数组，然后 `player.discard(cards)` 由**使用者**一次性弃置。
++		//   `player.discard` 的 content 第一行是**无条件**的
++		//     `game.log(player, "弃置了", cards)`（content.ts:10904），
++		//   随后才 `player.lose(cards)`（:10907）；而 `lose` 会先用
++		//     `var hej = this.getCards("hejsx");`（player.js:8842）
++		//   把**不在自己五个区域内**的牌 **静默 splice 剔除**（:8843-8845），
++		//   剔除后若为空则 `next.resolve()` 直接收场（:8849）——**不报错、日志照打**。
++		//   ⇒ 弃别人装备区的坐骑时：日志显示"弃置了某某的马"，牌却留在原主装备区。
++		//   （实测对照：两匹马都在**使用者自己**装备区时能正常弃掉 —— 因为 hejsx 命中。）
++		//   正解：走引擎的**按持有者分组弃置**管线
++		//     `game.loseAsync({ lose_list }).setContent("discardMultiple")`
++		//   —— 它内部对每一对 `[持有者, 牌]` 调 `target.lose(...)`
++		//   （content.ts:6245-6262），归属正确，`onLose` 亡语也会正常派发。
++		//   先例：character/huicui/skill.js:11797、character/sp/skill.js:2875。
+ 		yomi_liema_fengbao: {
+ 			type: "trick",
+ 			enable: true,
+-			// 本牌不指定目标，使用后直接对全场生效（参考本体「无懈可击」等牌的 notarget 写法）
+-			notarget: true,
++			// 【V0.13.3 · 改为「目标=全场角色」，与五谷丰登 / 限一锁鸟同构（创作者 2026-10-18 要求）】
++			//   目的：让【无懈可击】可以**逐个目标**无效，而不是只能整张牌无效。
++			//   机制（已核实）：牌定义**不写** `multitarget` 时，引擎按 `targets[num]` 逐个建事件、
++			//   各跑一次 `content`，并 `next.target = targets[num]`（content.ts:10298-10360 step 12）；
++			//   被无懈的目标进 `event.excluded`，走 `useCardToExcluded` + `emptyEvent` 分支
++			//   （content.ts:10332），**根本不执行 content** ⇒ 该角色不受影响，其余人照常。
++			//   原先 `notarget: true` 时 `targets.length == 0`，压根没有"目标"概念，
++			//   无懈只能把整张牌抵消（content.ts:10329 零目标分支）。
++			//   先例：同包 `yomi_xianyi_suoniao`（限一锁鸟）的同一改造；
++			//        本体【五谷丰登】`selectTarget: -1` + `filterTarget: true`（standard.js:1019-1026，
++			//        其 content 首行就是 `const { target } = event;`）。
++			selectTarget: -1,
++			filterTarget(card, player, target) {
++				return target && target.isAlive;
++			},
+ 			async content(event, trigger, player) {
+-				const cards = [];
+-				for (const target of game.filterPlayer()) {
+-					cards.addArray(
+-						target.getCards("e", card => {
+-							const subtype = get.subtype(card);
+-							return subtype === "equip3" || subtype === "equip4";
+-						})
+-					);
++				// ⚠️ 非 multitarget 的牌会被**逐目标各跑一次 content**：
++				//      next.targets = targets   // 恒为全体
++				//      next.target  = targets[num]  // ← 本次结算的那一个人
++				//    被无懈者不执行 content ⇒ 只会处理到"真正生效的那些角色"。
++				const target = event.target;
++				if (!target || !target.isAlive) {
++					return;
+ 				}
+-				if (cards.length) {
+-					await player.discard(cards);
++				// 判据用 `get.subtypes(card, false)` 是否含 `equip3`/`equip4`（+1 马 / -1 马）：
++				//   与引擎自己的槽位 API `getVEquips` 完全同源
++				//   （`player.js:1891-1894`：`getVCards("e", card => get.subtypes(card, false).includes(subtype))`），
++				//   但直接从 `getCards("e")` 取**实体牌**，不会因 VCard 的 `cards` 为空而漏掉坐骑。
++				const cards = target.getCards("e", card => {
++					const subtypes = get.subtypes(card, false) || [];
++					return subtypes.includes("equip3") || subtypes.includes("equip4");
++				});
++				if (!cards.length) {
++					return;
+ 				}
++				// 由**本人**弃置自己的坐骑：`lose` 的 `getCards("hejsx")` 白名单必然命中
++				// （player.js:8842-8845），不会出现"日志打了、牌没动"的静默剔除
++				// （旧实现用「使用者」一次性 `player.discard(全场)`，正是弃不掉别人坐骑的根因）。
++				// 日志由 `discard` 的 content 自带（`game.log(target, "弃置了", cards)`，
++				// content.ts:10904），此处不再另打，避免一条弃置刷两行。
++				await target.discard(cards);
++			},
++			// 主动技必须有 `ai`，否则 AI 永不使用（扩展开发规范「常见错误 4」）。
++			// 收益模型：弃掉全场的坐骑 ⇒ 对**敌方的马**是赚、对自己的马是亏。
++			// `selectTarget: -1` 的牌引擎按目标逐个结算，故只需给出 order / value 倾向。
++			ai: {
++				order: 4,
++				// 正向 = 值得用。敌方坐骑越多、己方（含自己与队友）坐骑越少，越值得。
++				result: {
++					player(player) {
++						let score = 0;
++						for (const current of game.filterPlayer(p => p && p.isAlive)) {
++							if (!current.countCards("e", card => {
++								const subtypes = get.subtypes(card, false) || [];
++								return subtypes.includes("equip3") || subtypes.includes("equip4");
++							})) {
++								continue;
++							}
++							// 敌我关系：负敌 → 弃它的马对我们有利
++							const att = get.attitude(player, current);
++							score += att < 0 ? 1 : att > 0 ? -1.2 : -0.3;
++						}
++						return score;
++					},
++				},
++				// 目标层面：只对"有价值的马"给出正的 target 值（AI 选择保留谁的马）
++				effect: {
++					target(card, player, target) {
++						const mounts = target.getCards("e", c => {
++							const subtypes = get.subtypes(c, false) || [];
++							return subtypes.includes("equip3") || subtypes.includes("equip4");
++						});
++						if (!mounts.length) {
++							return 0;
++						}
++						const val = mounts.reduce((n, c) => n + get.value(c, target), 0);
++						return get.attitude(player, target) < 0 ? val : -val;
++					},
++				},
+ 			},
+ 		},
+ 
+@@ -87,6 +165,16 @@ export default {
+ 				// （卡级条件写 enable，不在 content 里 return）
+ 				return !!player.storage.yomi_reshen;
+ 			},
++			// 【V0.13.3 · 目标改法统一】由 `notarget: true` 改为「只对自己」。
++			//   本牌效果只作用于使用者自己（下一张伤害牌伤害翻倍），无对外目标。
++			//   改用 `selectTarget: 1` + 「只选自己」：不弹选目标窗、语义直白。
++			//   ⚠️ 不能删目标声明后留空：零目标且无 `notarget` 时引擎跳过整张牌结算
++			//      （content.ts:10329），那会让这张牌"点了没反应"。
++			toself: true,
++			selectTarget: 1,
++			filterTarget(card, player, target) {
++				return target === player;
++			},
+ 			async content(event, trigger, player) {
+ 				const ratio = player.storage.yomi_reshen_ratio || 2;
+ 				delete player.storage.yomi_reshen;
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 03de84a88..df620e9c2 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -460,7 +460,11 @@ export default {
+ 			enable: true,
+ 			wuxieable: true, // 明确允许被【无懈可击】响应（暗置动作可被无懈）
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】原为 `selectTarget: -1`（全体语义）配
++			//   `filterTarget: t === player`。功能等价，但 `-1` 会弹"选择目标"窗，
++			//   且易被误读成多目标牌。暗置只作用于自己 ⇒ `selectTarget: 1` + 只选自己。
++			//   `wuxieable: true` **保持不变**（创作者确认：暗置动作仍可被无懈）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -479,7 +483,9 @@ export default {
+ 			enable: true,
+ 			wuxieable: true,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】同【奥秘】：`selectTarget: -1` → `1` + 只选自己。
++			//   `wuxieable: true` 保持不变（暗置动作仍可被无懈）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -501,7 +507,9 @@ export default {
+ 			yomiRespondFirst: "damage",
+ 			enable: false, // 不能直接使用；暗置由全局技能 yomi_respond_use 完成
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			//   应对的公共虚拟卡：效果只作用于持有者本人，暗置由 yomi_respond_use 完成。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -542,7 +550,8 @@ export default {
+ 			yomiRespondFirst: "damage", // 卡面顺序：应对伤害 在前
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -586,7 +595,8 @@ export default {
+ 			yomiRespondFirst: "other", // 卡面顺序：应对非伤害 在前
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -659,7 +669,8 @@ export default {
+ 			yomiRespondFirst: "damage", // 卡面顺序：应对伤害 在前
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -688,7 +699,8 @@ export default {
+ 			yomiRespondFirst: "other", // 卡面顺序：应对非伤害 在前
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -707,7 +719,8 @@ export default {
+ 			yomiRespondFirst: "other", // 卡面顺序：应对非伤害 在前
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -725,7 +738,9 @@ export default {
+ 			yomi_aomi: true,
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			//   奥秘的公共虚拟卡：效果只作用于持有者本人，暗置由 yomi_aomi_use 完成。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -747,7 +762,9 @@ export default {
+ 			yomi_aomi: true,
+ 			enable: false,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】selectTarget: -1（全体语义）→ 1（只对自己）。
++			//   奥秘的公共虚拟卡：效果只作用于持有者本人，暗置由 yomi_aomi_use 完成。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+@@ -764,11 +781,14 @@ export default {
+ 		// 欢愉乘区为：（牌A的目标数 ×（此牌与牌A间隔期间使用的锦囊牌数 − 基本牌数）− 1）」
+ 		yomi_huanyu_xiaodian: {
+ 			type: "trick",
+-			// 关键三件套：enable / selectTarget:-1 / modTarget（对照本体「无中生有」standard.js:2058-2070）。
++			// 关键三件套：enable / selectTarget / modTarget（对照本体「无中生有」standard.js:2058-2070）。
+ 			// ⚠️ 之前漏写 enable，导致这张牌在出牌阶段**根本无法点击使用**（用户实测反馈）。
+ 			enable: true,
+ 			toself: true,
+-			selectTarget: -1,
++			// 【V0.13.3 · 目标改法统一】原为 `selectTarget: -1`（全体语义）配
++			//   `filterTarget: t === player`。功能等价，但 `-1` 会让引擎弹"选择目标"窗，
++			//   且容易被误读成多目标牌。卡面是「对自己使用」⇒ 改为 `selectTarget: 1` + 只选自己。
++			selectTarget: 1,
+ 			modTarget: true,
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 37bdd9a62..9926db3ea 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -412,13 +412,28 @@ export default {
+ 		yomi_taoyuanjieyi2: {
+ 			type: "trick",
+ 			enable: true,
+-			wuxieable: false, // standard.js:4239 _wuxie filter：wuxieable === false 直接不弹无懈
++			// 【V0.13.3 · 改为「全体角色逐个结算」（创作者 2026-10-18 要求）】
++			//   目的：让【无懈可击】可以**逐个目标**无效，而不是只能整张牌无效。
++			//   改动要点：
++			//     ① 去掉 `multitarget: true` —— 引擎才会按 `targets[num]` 逐个建事件各跑一次
++			//        content，`next.target = targets[num]`（content.ts:10298-10360）；
++			//        被无懈的目标进 `event.excluded`，走 `useCardToExcluded` 分支（:10332），
++			//        **根本不执行 content** ⇒ 该角色不回复体力。
++			//     ② `wuxieable: false` 一并去掉（原值 false 时引擎直接不弹无懈，standard.js:4239），
++			//        否则"逐个无懈"无从谈起。
++			//     ③ 「先选若干人回复 2 点」的交互移到 `contentBefore`：
++			//        它在逐目标循环**之前**执行一次（content.ts:10254-10260），
++			//        选好的名单记在 `event.getParent().yomiTaoYuanChosen` 上，供每个目标的
++			//        content 读取 —— 否则每个目标都会各弹一次选人窗。
++			//        名单里若含被无懈者也无妨：其 content 不执行，自然不会回复。
+ 			selectTarget: -1, // 目标为全体角色（含使用者），参照本体 taoyuan standard.js:1265-1280
+ 			filterTarget: () => true,
+-			multitarget: true, // content 只跑一次，用 event.targets 拿到全部目标（content.ts:10401）
+-			async content(event, trigger, player) {
+-				const all = event.targets.slice();
+-				// 第一步：由使用者指定「回复 2 点」的角色集合（0 名也允许，此时所有人回复 1 点）
++			async contentBefore(event, trigger, player) {
++				const all = (event.targets || []).slice();
++				if (!all.length) {
++					return;
++				}
++				// 由使用者指定「回复 2 点」的角色集合（0 名也允许，此时所有人回复 1 点）
+ 				const result = await player
+ 					.chooseTarget({
+ 						prompt: "桃园结义：请选择回复2点体力的角色",
+@@ -434,9 +449,26 @@ export default {
+ 					})
+ 					.forResult();
+ 				const chosen = result.bool ? result.targets || [] : [];
+-				for (const target of all) {
+-					// recover 会自行按体力上限截断；满血角色 num <= 0 时安全空转（content.ts:12229-12249）
+-					await target.recover(chosen.includes(target) ? 2 : 1);
++				// 【名单传递】各目标的 content 跑在 `game.createEvent(event.card.name)` 创建的独立事件里
++				//   （content.ts:10344），该事件**没有 parent 指向 useCard**，故不能用 `event.parent` 传值。
++				//   改用使用者身上的临时存储：contentBefore 写、各目标 content 读、最后一个目标读完即删。
++				player.storage.yomi_taoyuan_chosen = chosen;
++			},
++			async content(event, trigger, player) {
++				// 逐目标各跑一次：只处理本次结算的那一个角色（被无懈者不执行 content）。
++				const target = event.target;
++				if (!target || !target.isAlive) {
++					return;
++				}
++				// 名单由 contentBefore 预先算好（存在使用者身上）；兜底空数组（全员回 1 点）
++				const chosen = player.storage.yomi_taoyuan_chosen || [];
++				// recover 会自行按体力上限截断；满血角色 num <= 0 时安全空转（content.ts:12229-12249）
++				await target.recover(chosen.includes(target) ? 2 : 1);
++				// ⚠️ 只能**最后一个目标**结算完才清空：每个目标各跑一次 content，
++				//    若每次都清，第二个目标起就读不到名单、全部退化成回 1 点。
++				const all = event.targets || [];
++				if (all[all.length - 1] === target) {
++					delete player.storage.yomi_taoyuan_chosen;
+ 				}
+ 			},
+ 		},

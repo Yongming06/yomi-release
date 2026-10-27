@@ -1,0 +1,110 @@
+From 89b898689c849cc804a2e32158b328c975264dd2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 12:36:48 +0800
+Subject: [PATCH 141/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha02=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fcrossover.js,?=
+ =?UTF-8?q?=20apps/core/card/yomi=5Fpack=5Fmeme.js,=20apps/core/card/yomi?=
+ =?UTF-8?q?=5Fpack=5Fsanguo.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_crossover.js |  6 +++++-
+ apps/core/card/yomi_pack_meme.js      | 29 +++++++++++++++++++++------
+ apps/core/card/yomi_pack_sanguo.js    |  6 +++++-
+ 3 files changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 2416d83ee..fb8503b7e 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -2264,12 +2264,16 @@ export default {
+ 		["heart", 1, "yomi_shoupai_mosha"], // 红桃 A（无色卡轮转全局第 1 位，游标已推进）
+ 		["diamond", 3, "yomi_aixinnuosi_bilei"], // 方块 3（CSV 原值）
+ 		["spade", 6, "yomi_kongjuzhanma"], // 黑桃 6（CSV 原值）
+-		["spade", 7, "yomi_yigenuosi_zhiyi"], // 黑桃 7（CSV 原值；与【倾城而出】同花数，已登记 KNOWN_DUP）
+ 		["heart", 13, "yomi_shijiezhishu_nenzhi"], // 红桃 K(13)（CSV 原值）
+ 		["club", 2, "yomi_shouhuzhe_liliang"], // 梅花 2（CSV 原值）
+ 		// ⚠ 梅花 6 曾是 `yomi_shengtu_zeruila`（已按创作者指令删除，2026-10-17）。
+ 		//   该花色点数**永久废弃、不重新分配**（轮转游标由创作者手工维护，见 `花色点数分配记录.md`）。
+ 		["heart", 7, "yomi_xianyi_suoniao"], // 红桃 7（轮转分配）
+ 		["diamond", 8, "yomi_huiliuli_zhixiao"], // 方块 8（轮转分配）
++		// 【2026-10-27 修复 · 新卡一律 **append 到 list 末尾**】
++		//   `lib.config.bannedpile[包名]` 存的是**下标**（`init/loading.ts:49-51` 用 index 过滤），
++		//   往中间插一条会让后面每张卡的下标 +1 ⇒ 用户此前勾的「单卡禁用」错位到别的卡上，
++		//   新卡自己也可能刚好落在被判禁的下标里（实机现象：**牌堆查看里从来没有这张卡**）。
++		["spade", 7, "yomi_yigenuosi_zhiyi"], // 黑桃 7（CSV 原值；与【倾城而出】同花数，已登记 KNOWN_DUP）
+ 	],
+ };
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 285edf083..ba60fb967 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -496,8 +496,29 @@ export default {
+ 						}
+ 						continue;
+ 					}
+-					// 以原本的体力上限 / 体力值 / 护甲值回归
+-					await target.restEnd({ hp: rec.snap.hp });
++					// 【2026-10-27 实机报错修复 · 「休整归来后 0 血无敌」】
++					//   旧实现两面都错，导致角色回来后停在 hp ≤ 0 的非法状态：
++					//   ① `restEnd({hp: 快照hp})` 而快照 hp 在濒死瞬间必然 ≤ 0 ⇒ 回来就是 0/负数体力；
++					//   ② 再手动 `target.dying()` 补一次濒死 —— 这会在 `roundEnd` 的触发栈里新建濒死事件，
++					//      事件一旦被打断，该角色就**永久留在 `_status.dying`** 里，
++					//      此后 `player.dying()` 恒早退（`player.js:9356` 的 `isDying()`）⇒ 打多少伤害都不濒死 = 无敌。
++					//   现在：醒来至少 1 点体力（「以原本的状态回归」= 活着回来），**绝不**手工造濒死事件；
++					//   并顺手做一次自愈清理（从 _status.dying 摘掉、去掉 out 类、清 nodying），
++					//   把旧版本已经卡住的角色也一并救回来。
++					try {
++						if (Array.isArray(_status.dying) && _status.dying.includes(target)) {
++							_status.dying.remove(target);
++							game.broadcast(list => {
++								_status.dying = list;
++							}, _status.dying);
++						}
++					} catch (e) {}
++					try {
++						target.classList.remove("out");
++						delete target.nodying;
++					} catch (e) {}
++					const wakeHp = Math.max(1, typeof rec.snap.hp === "number" ? rec.snap.hp : 1);
++					await target.restEnd({ hp: wakeHp });
+ 					const dh = rec.snap.maxHp - target.maxHp;
+ 					if (dh > 0) {
+ 						await target.gainMaxHp(dh);
+@@ -509,10 +530,6 @@ export default {
+ 						await target.changeHujia(hj, null);
+ 					}
+ 					await target.draw(4);
+-					// 创作者定案：严格按快照 ⇒ 体力仍 ≤0 就立刻重新进入濒死
+-					if (target.isAlive() && target.hp <= 0) {
+-						await target.dying();
+-					}
+ 					const idx = game.yomi_siwang_sleep.indexOf(rec);
+ 					if (idx >= 0) {
+ 						game.yomi_siwang_sleep.splice(idx, 1);
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 66654854c..4f4a49647 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1921,7 +1921,6 @@ export default {
+ 		["spade", 7, "yomi_caoshibingfa_qingchengerchu"], // 黑桃 7（无色卡轮转全局第 7 位）
+ 		["heart", 9, "yomi_dangtou_banghe"], // 红桃 9（无色卡轮转全局第 9 位）
+ 		["heart", 11, "yomi_huogong3"], // 红桃 J(11)（CSV id=17 原值）
+-		["heart", 2, "yomi_youka_zhima"], // 红桃 2（无色卡轮转发号：游卡之马 CSV id=24 优先）
+ 		["club", 12, "yomi_taoyuanjieyi2"], // 梅花 Q
+ 		["club", 2, "yomi_caoshibingfa_zhanwubusheng"], // 梅花 2（轮转分配，CSV id=5）
+ 		/* 【测试废稿卡牌系列 - 永久封印，永不开启】曹氏兵法：事不过三（2026-10-16 封印，详见 _yomi_seal_archive.md）
+@@ -1929,6 +1928,11 @@ export default {
+ 		["diamond", 12, "yomi_jiezhe_zouyue"], // 方块 Q(12)（轮转分配，CSV id=49）
+ 		["spade", 13, "yomi_sanjun_tingling"], // 黑桃 K(13)（轮转分配，CSV id=50）
+ 		["club", 1, "yomi_gezhugong_daoxi"], // 梅花 A(1)（轮转分配，CSV id=53）
++		// 【2026-10-27 修复 · 新卡一律 **append 到 list 末尾**】
++		//   `lib.config.bannedpile[包名]` 存的是**下标**（`init/loading.ts:49-51` 按 index 过滤），
++		//   往中间插一条会让后面每张卡的下标 +1 ⇒ 用户此前勾的「单卡禁用」错位到别的卡上，
++		//   新卡自己也可能正好落在被判禁的下标里（实机现象：**牌堆查看里从来没有这张卡**）。
++		["heart", 2, "yomi_youka_zhima"], // 红桃 2（无色卡轮转发号：游卡之马 CSV id=24 优先）
+ 	],
+ };
+ 

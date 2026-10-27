@@ -1,0 +1,36 @@
+From c93994ff69f045a681afa78acd16d2df91d4e69c Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:13:52 +0800
+Subject: [PATCH 110/150] fix(BA): jietou v40 - gate enable copies off by
+ default
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 712a1c428..8023148f7 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3327,6 +3327,12 @@ function yomiEnsureNeutralizeTarget(event) {
+ 
+ 
+ /** 装配时要从被复制技能照抄到壳上的字段（触发时机 / 发动条件 / 花费与目标选择） */
++// yomiJietouV40：主动技（enable）复制**默认关闭**。
++//   原因：引擎侧没有「让 A 用自己的主动技、由引擎收代价并按原主结算」的通用路径，
++//   经 18 轮子代理复查与 15 版迭代仍有静默漏代价/错误主体的风险；为避免给出坏按钮或错误结算，
++//   先只提供**已验证可用**的触发类复制。置 true 可重新启用实验路径。
++const YOMI_JIETOU_ALLOW_ENABLE = false;
++
+ const YOMI_SHIM_KEYS = [
+ 	"trigger",
+ 	"filter",
+@@ -3928,6 +3934,8 @@ function yomiJietouSkills(player, target) {
+ 		if (!info) return false;
+ 		if (info.sub || info.charlotte || info.nopop) return false;
+ 		if (info.limited) return false;
++		// yomiJietouV40：主动技暂不复制（见 YOMI_JIETOU_ALLOW_ENABLE 注释）
++		if (!YOMI_JIETOU_ALLOW_ENABLE && info.enable) return false;
+ 		if (info.equipSkill) return false; // 装备牌技能
+ 		if (equipSkills.has(id)) return false; // 目标当前装备提供的技能
+ 		return true;

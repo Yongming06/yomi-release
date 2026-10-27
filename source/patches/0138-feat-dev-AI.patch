@@ -1,0 +1,198 @@
+From 0c09def2620f596c23f603d6def4b1cf6825e794 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 26 Oct 2026 10:45:39 +0800
+Subject: [PATCH 138/150] =?UTF-8?q?feat(dev):=20=E8=B7=91=E6=89=B9?=
+ =?UTF-8?q?=E8=87=AA=E6=84=88=E6=A8=A1=E5=9D=97=20+=20AI=20=E5=80=BC?=
+ =?UTF-8?q?=E6=A0=A1=E5=87=86=E6=8E=A2=E9=92=88=EF=BC=88[=E6=8E=A2?=
+ =?UTF-8?q?=E9=92=88-=E6=89=8B=E7=89=8C]=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 新增 apps/core/_yomi_selfheal.js（index.html 引入）：
+  批次进行中且「引擎明显没就绪」连续 2 次 → 退避重载页面（1s/2s/3s…，最多 6 次），
+  恢复就绪即清零；每次动作写一行 console.error 便于落盘判卷。
+  针对实测的两种瞬断：`Failed to fetch dynamically imported module` / `game.checkFile is not a function`。
+  （不改封版挂具 _yomi_devtools.js，也不碰任何游戏状态）
+- _yomi_probe.js 新增只读探针 `[探针-手牌]`：phaseUseEnd / phaseJieshuEnd 时记录
+  「手牌数 + 手上还留着的 16 张受关注牌」，用于判断 ai.order 是否偏低（上限 240 行/页）
+---
+ apps/core/_yomi_probe.js    |  24 ++++++++
+ apps/core/_yomi_selfheal.js | 115 ++++++++++++++++++++++++++++++++++++
+ apps/core/index.html        |   1 +
+ 3 files changed, 140 insertions(+)
+ create mode 100644 apps/core/_yomi_selfheal.js
+
+diff --git a/apps/core/_yomi_probe.js b/apps/core/_yomi_probe.js
+index aa6f08f7a..f6784d27f 100644
+--- a/apps/core/_yomi_probe.js
++++ b/apps/core/_yomi_probe.js
+@@ -52,6 +52,16 @@ import { lib, game, get, ui } from "noname";
+ 	];
+ 	/** 数值时机白名单（见文件头：content.ts:12047-12059） */
+ 	const HOOKS = { damageBegin1: 1, damageBegin2: 1, damageBegin3: 1, damageEnd: 1 };
++	/* 2026-10-26 AI 值校准探针：回合末看「手里还有哪些被关注的牌没打出去」。
++	 * 目的：order 偏低的牌会出现「明明有、整回合没用」；这条只记录现状，不参与任何判定。 */
++	const HAND_WATCH = [
++		"yomi_huanhunxianyao", "yomi_tanlan", "yomi_zheshe", "yomi_taoyuanjieyi2", "yomi_shoupai_mosha",
++		"yomi_huanyu_xiaodian", "yomi_huixing", "yomi_kuangzhanshizhihun", "yomi_fengyin", "yomi_bianfu",
++		"yomi_mingsha_xianjing", "yomi_huoyunche", "yomi_dangtou_banghe", "yomi_huogong3", "yomi_monengbao",
++		"yomi_shouhuzhe_liliang",
++	];
++	const HAND_CAP = 240;
++	let handLogged = 0;
+ 
+ 	let runName = null;
+ 	let buf = [];
+@@ -449,6 +459,20 @@ import { lib, game, get, ui } from "noname";
+ 							}
+ 						}
+ 					} catch (e) {}
++					// —— 2026-10-26 AI 值校准：回合末「牌还在手里」快照（只读，上限 HAND_CAP 行）——
++					try {
++						if ((name === "phaseJieshuEnd" || name === "phaseUseEnd") && this && this.player && handLogged < HAND_CAP) {
++							const who = this.player;
++							const held = [];
++							for (const cid of HAND_WATCH) {
++								if (who.countCards("h", cid) > 0) held.push(cid);
++							}
++							if (held.length) {
++								handLogged++;
++								log({ tag: "[探针-手牌]", evt: name, who: who.name, hand: who.countCards("h"), held: held });
++							}
++						}
++					} catch (e) {}
+ 					return ret;
+ 				};
+ 			}
+diff --git a/apps/core/_yomi_selfheal.js b/apps/core/_yomi_selfheal.js
+new file mode 100644
+index 000000000..617794f69
+--- /dev/null
++++ b/apps/core/_yomi_selfheal.js
+@@ -0,0 +1,115 @@
++/* ============================================================================
++ * 跑批自愈模块（dev 专用，只读 + 只在批次进行中介入）—— 2026-10-26
++ * ============================================================================
++ * 为什么需要：
++ *   2~3 小时的长批次会被「dev server / 引擎初始化的瞬时故障」打断，实测两种：
++ *     ① TypeError: Failed to fetch dynamically imported module: /noname/init/polyfill.ts
++ *     ② TypeError: game.checkFile is not a function   （引擎 init 早期就抛）
++ *   两者都会让页面停在「引擎没起来」的状态，挂具的定时器还在跑但永远进不了局 → 批次卡死。
++ *   以前只能人工发现后 `Start-Process` 重开标签页；本模块把这一步自动化。
++ *
++ * 行为（严格受限，宁可不动也不误伤）：
++ *   · 只在 `sessionStorage["_yomi_auto_batch"]` 存在**且未完成**（done < total）时工作；
++ *   · 只有「引擎明显没就绪」（lib.skill / game.players 缺失或为空）才算异常 —— 正常对局中不会触发；
++ *   · 连续异常 2 次才重载，退避 1s / 2s / 3s…，**最多 6 次**；之后只告警不再重载（避免死循环刷屏）；
++ *   · 引擎恢复就绪后立刻把计数清零；
++ *   · 每次动作都往 console.error 打一行结构化日志（挂具会落盘到 _yomi_errors.log，判卷能看到）。
++ *
++ * ⚠️ 不改封版挂具 `_yomi_devtools.js`、不改游戏状态（不碰 _status / player.storage / lib.*）。
++ * 由 index.html 在 `_yomi_probe.js` 之后引入。
++ * ==========================================================================*/
++// ⚠️ 必须 import：`window.lib` 只在 dev 态才挂（library/index.js:14968-14972），
++//    与 _yomi_probe.js 同一个坑（见 _Docs/自动化测试基建交接.md §5.8）。
++import { lib, game } from "noname";
++
++(function () {
++	"use strict";
++
++	const KEY_BATCH = "_yomi_auto_batch"; // 挂具写的批次状态 {total,done,t0}
++	const KEY_HEAL = "_yomi_selfheal"; // 本模块自己的计数 {n, t}
++	const MAX_RELOAD = 6;
++	const CHECK_EVERY = 5000; // 5s 看一次
++	const MIN_GAP = 15000; // 同一轮最多 15s 计一次，避免把「加载慢」当成故障
++
++	function batchActive() {
++		try {
++			const b = JSON.parse(sessionStorage.getItem(KEY_BATCH) || "null");
++			return !!(b && b.total && (b.done || 0) < b.total);
++		} catch (e) {
++			return false;
++		}
++	}
++
++	function engineReady() {
++		try {
++			return !!(lib && lib.skill && game && game.players && game.players.length > 0);
++		} catch (e) {
++			return false;
++		}
++	}
++
++	function loadState() {
++		try {
++			const s = JSON.parse(sessionStorage.getItem(KEY_HEAL) || "null");
++			if (s && typeof s.n === "number") return s;
++		} catch (e) {}
++		return { n: 0, t: 0 };
++	}
++
++	function saveState(s) {
++		try {
++			sessionStorage.setItem(KEY_HEAL, JSON.stringify(s));
++		} catch (e) {}
++	}
++
++	function note(msg) {
++		try {
++			console.error("[自愈] " + msg);
++		} catch (e) {}
++	}
++
++	let reloading = false;
++	function tick() {
++		if (reloading) return;
++		if (!batchActive()) {
++			const s = loadState();
++			if (s.n) saveState({ n: 0, t: 0 }); // 批次结束/未开始：不留垃圾计数
++			return;
++		}
++		if (engineReady()) {
++			const s = loadState();
++			if (s.n) {
++				note("引擎已恢复就绪，计数清零（之前连续 " + s.n + " 次未就绪）");
++				saveState({ n: 0, t: 0 });
++			}
++			return;
++		}
++		const now = Date.now();
++		const s = loadState();
++		if (now - (s.t || 0) < MIN_GAP) return; // 加载中的正常窗口，先不判
++		const n = (s.n || 0) + 1;
++		saveState({ n, t: now });
++		if (n < 2) {
++			note("引擎未就绪（批次进行中）第 " + n + " 次 —— 先观察，暂不重载");
++			return;
++		}
++		if (n > MAX_RELOAD) {
++			note("连续 " + n + " 次仍未就绪，已停止自动重载 —— 请手动看一眼标签页（可 Ctrl+F5 后 __yomiAutoMatch(剩余局数)）");
++			return;
++		}
++		const wait = Math.min(500 * n, 3000);
++		reloading = true;
++		note("引擎未就绪 ×" + n + " → " + wait + "ms 后重载页面（自愈，最多 " + MAX_RELOAD + " 次）");
++		setTimeout(() => {
++			try {
++				location.reload();
++			} catch (e) {
++				reloading = false;
++			}
++		}, wait);
++	}
++
++	setInterval(tick, CHECK_EVERY);
++	window.__yomiSelfHealState = () => ({ batch: batchActive(), ready: engineReady(), ...loadState(), max: MAX_RELOAD });
++	console.log("[自愈] 模块已载入（仅在批次进行中、且引擎未就绪时介入）；状态 __yomiSelfHealState()");
++})();
+diff --git a/apps/core/index.html b/apps/core/index.html
+index c8fff628c..bdebceaf6 100644
+--- a/apps/core/index.html
++++ b/apps/core/index.html
+@@ -184,4 +184,5 @@
+ 	<!-- dev 专用：探针通道（只读 Hook → _yomi_test_logs/run-<stamp>.log）；必须在 devtools 之后 -->
+ 	<script type="module" src="./_yomi_probe.js"></script>
+ 	<script type="module" src="./_yomi_roster_tuning.js"></script>
++	<script type="module" src="./_yomi_selfheal.js"></script>
+ </head>

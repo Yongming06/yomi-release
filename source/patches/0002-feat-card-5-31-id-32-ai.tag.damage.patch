@@ -1,12 +1,12 @@
 From 042b0f566ba039b3450e6f2013759a96e8a6550d Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Tue, 6 Oct 2026 20:17:06 +0800
-Subject: [PATCH 02/37] =?UTF-8?q?feat(card):=20=E8=87=AA=E5=88=B6=E5=8D=A1?=
- =?UTF-8?q?=E7=89=8C=E5=8C=85=205=20=E5=8C=85=EF=BC=8831=20=E5=8D=A1=20id?=
- =?UTF-8?q?=20/=2032=20=E5=AE=9E=E4=BD=93=E7=89=8C=EF=BC=8C=E5=90=AB?=
- =?UTF-8?q?=E5=A5=A5=E7=A7=98=C2=B7=E5=BA=94=E5=AF=B9=E5=AD=90=E7=B3=BB?=
- =?UTF-8?q?=E7=BB=9F=20+=20=E8=87=AA=E5=88=B6=E4=BC=A4=E5=AE=B3=E7=89=8C?=
- =?UTF-8?q?=20ai.tag.damage=EF=BC=89?=
+Subject: [PATCH 002/150] =?UTF-8?q?feat(card):=20=E8=87=AA=E5=88=B6?=
+ =?UTF-8?q?=E5=8D=A1=E7=89=8C=E5=8C=85=205=20=E5=8C=85=EF=BC=8831=20?=
+ =?UTF-8?q?=E5=8D=A1=20id=20/=2032=20=E5=AE=9E=E4=BD=93=E7=89=8C=EF=BC=8C?=
+ =?UTF-8?q?=E5=90=AB=E5=A5=A5=E7=A7=98=C2=B7=E5=BA=94=E5=AF=B9=E5=AD=90?=
+ =?UTF-8?q?=E7=B3=BB=E7=BB=9F=20+=20=E8=87=AA=E5=88=B6=E4=BC=A4=E5=AE=B3?=
+ =?UTF-8?q?=E7=89=8C=20ai.tag.damage=EF=BC=89?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -26,7 +26,7 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
 new file mode 100644
-index 0000000..0f9caa4
+index 000000000..0f9caa44e
 --- /dev/null
 +++ b/apps/core/card/yomi_pack_core.js
 @@ -0,0 +1,975 @@
@@ -1007,7 +1007,7 @@ index 0000000..0f9caa4
 +[0, 300, 1000, 3000].forEach(t => setTimeout(injectDamageTag, t));
 diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
 new file mode 100644
-index 0000000..f13c9f9
+index 000000000..f13c9f9a7
 --- /dev/null
 +++ b/apps/core/card/yomi_pack_crossover.js
 @@ -0,0 +1,173 @@
@@ -1186,7 +1186,7 @@ index 0000000..f13c9f9
 +};
 diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
 new file mode 100644
-index 0000000..5c706d9
+index 000000000..5c706d9a7
 --- /dev/null
 +++ b/apps/core/card/yomi_pack_meme.js
 @@ -0,0 +1,69 @@
@@ -1261,7 +1261,7 @@ index 0000000..5c706d9
 +};
 diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
 new file mode 100644
-index 0000000..74593e8
+index 000000000..74593e8a9
 --- /dev/null
 +++ b/apps/core/card/yomi_pack_reactive.js
 @@ -0,0 +1,1567 @@
@@ -2834,7 +2834,7 @@ index 0000000..74593e8
 +);
 diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
 new file mode 100644
-index 0000000..c092c93
+index 000000000..c092c93dc
 --- /dev/null
 +++ b/apps/core/card/yomi_pack_sanguo.js
 @@ -0,0 +1,302 @@

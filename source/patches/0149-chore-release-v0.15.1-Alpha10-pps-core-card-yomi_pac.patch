@@ -1,0 +1,275 @@
+From 1aa3fa3f87fc69e0d96985f477a2adeec21e1253 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 28 Oct 2026 00:34:19 +0800
+Subject: [PATCH 149/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha10=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fcrossover.js,?=
+ =?UTF-8?q?=20apps/core/card/yomi=5Fpack=5Fmeme.js,=20apps/core/card/yomi?=
+ =?UTF-8?q?=5Fpack=5Freactive.js,=20apps/core/card/yomi=5Fpack=5Fsanguo.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_crossover.js |  6 +++
+ apps/core/card/yomi_pack_meme.js      | 58 +++++++++++++++++++++++++++
+ apps/core/card/yomi_pack_reactive.js  |  1 +
+ apps/core/card/yomi_pack_sanguo.js    |  5 +++
+ 4 files changed, 70 insertions(+)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 258d04158..734df7afc 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -1257,6 +1257,7 @@ export default {
+ 		// 读取渲染（player.js:4891-4893），故每张牌一枚、互不干扰。
+ 		// 先例：library/skill.js:84 `marktext: "🔥"`。
+ 		yomi_hp_yomi_aixinnuosi_bilei: {
++			nopop: true,
+ 			marktext: "耐",
+ 			mark: true,
+ 			intro: {
+@@ -1268,6 +1269,7 @@ export default {
+ 		},
+ 
+ 		yomi_hp_yomi_shijiezhishu_nenzhi: {
++			nopop: true,
+ 			marktext: "耐",
+ 			mark: true,
+ 			intro: {
+@@ -1366,6 +1368,7 @@ export default {
+ 		//   ⇒ 若到期点写成同一个 `phaseEnd`，技能会先被卸掉、自己的 content 永不执行。
+ 		//   （旧注释引用的 `player.js:9529` 先例经 ECNU 复查核对**与该行内容不符**，一并删掉。）
+ 		yomi_kongjuzhanma_revive: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			// 【V0.13.3 修复 · 回合归属（创作者 2026-10-18 定案）】
+@@ -1680,6 +1683,7 @@ export default {
+ 		// 守护者的力量：伤害+1 的落地体。挂在被标记锦囊的使用者身上（常驻，非临时）。
+ 		// 事件：`source: "damageBegin1"`，读 `card.storage.yomi_guard` 改写 `event.num + 1`。
+ 		yomi_shouhuzhe_liliang_damage: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			// 【P2-v3 修复 · 「没有任何效果」的直接原因】钩子原写裸 `"damageBegin"` ——
+@@ -1912,6 +1916,7 @@ export default {
+ 		//   无法再判来源（交接文档 §二.2.4 记录过这个坑）。
+ 		//   记录是**事件级**的（`__yomiFromPile` 挂在该 gain 事件上），不影响其他事件。
+ 		yomi_xianyi_pile_watch: {
++			nopop: true,
+ 			forced: true,
+ 			// 【2026-10-17 必须】记录技能**必须先于所有消费方执行**，否则章还没盖上
+ 			//   就被读取，会误判成「不是来自牌堆」。
+@@ -1975,6 +1980,7 @@ export default {
+ 		//  (3) **拦截范围按父链判定**：gain 触发时牌已离开牌堆，不能用 `get.position`
+ 		//      （会恒为 false），只能沿父链找 `draw` / `drawCard`。
+ 		yomi_xianyi_suoniao_lock: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			trigger: { global: ["gainBefore"] },
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index fa642acc9..bb4898fe6 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -498,6 +498,7 @@ export default {
+ 		// ⚠️ 手册 §8.1：global 型技能的 content 会按「当前玩家数」各跑一次 ⇒
+ 		//    filter 必须带「本技能（本玩家）与该事件相关」的门：**自己手上有本牌**才问。
+ 		yomi_siwang_shiliangshuang_use: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			trigger: { global: "dying" },
+@@ -687,6 +688,7 @@ export default {
+ 		},
+ 
+ 		yomi_reshen_watch: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -746,6 +748,7 @@ export default {
+ 
+ 		// 热身的翻倍载体：本回合下一张伤害牌伤害 ×倍率，只生效一次后自卸。
+ 		yomi_reshen_buff: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -772,6 +775,7 @@ export default {
+ 		// 引擎证据：content.ts:9969-9970 初始化 effectCount，content.ts:10434-10442 判重跑。
+ 		// 本体同款时点：library/skill.js:726（`trigger: { player: "useCard" }`）。
+ 		yomi_xiaomianhu_watch: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -863,6 +867,7 @@ export default {
+ 
+ 		// 一对笑面虎 · 额外结算（`useCardAfter` 分支：正常结算完之后，对选中的两名各补一次 content）
+ 		yomi_xiaomianhu_extra: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -890,6 +895,7 @@ export default {
+ 		//   （过滤器 lib.filter.cardRespondable 在 apps/core/noname/library/index.js:11358；
+ 		//     player.js:689 / :3051 / :13992 / :14074 是消费点）。
+ 		yomi_buqiguaile_self: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -941,6 +947,7 @@ export default {
+ 		//              在 useCard 触发期直接 `trigger.targets.push(target)`，
+ 		//              先例 `character/key/skill.js:4018-4023` erika_yousheng）
+ 		yomi_buqiguaile_watch: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1145,6 +1152,17 @@ export default {
+ 					card.nature = nature;
+ 					const storage = ensureStorage(card);
+ 					storage.yomi_buqiguaile_nature = nature;
++					// 【2026-10-27 实机报错修复 · 改属性后伤害不传导（铁索）】
++					//   只写 `card.nature` **不够**：像【决斗】这种牌的 content 是
++					//   `event.turn.damage(event.source)`（`card/standard.js:2228`）——
++					//   伤害事件既不带头像也不带 card ⇒ 属性完全传不过去，铁索自然不传导
++					//   （创作者实机：连环两人 → 决斗改火 → 伤害没有传导）。
++					//   ⇒ 把属性**记在 useCard 事件上**，再由 `yomi_buqiguaile_nature` 在每次
++					//     `damageBegin1` 把 nature 补到这次结算产生的伤害上。
++					//     时机可行：`_lianhuan4`（`library/skill.js:2036-2052`）是在 `changeHp` 时
++					//     判 `evt.hasNature("linked")`，而 damageBegin1 远早于 changeHp ✓。
++					trigger.yomi_buqiguaile_nature = nature;
++					player.addTempSkill("yomi_buqiguaile_nature", { player: "phaseJieshuBegin" });
+ 					game.log(player, "令", card, "改为", nature === "thunder" ? "#y雷" : "#y火", "属性伤害");
+ 				}
+ 
+@@ -1162,6 +1180,7 @@ export default {
+ 
+ 		// ① 的「无视次数」mod 载体
+ 		yomi_buqiguaile_nolimit: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1175,6 +1194,7 @@ export default {
+ 
+ 		// ② 的「不可被响应」mod 载体
+ 		yomi_buqiguaile_norespond: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1186,9 +1206,45 @@ export default {
+ 			},
+ 		},
+ 
++		// ⑤ 的「属性伤害」载体（2026-10-27 新增）
++		//   为什么需要它：有些牌（【决斗】【南蛮入侵】…）的 content 里是
++		//   `event.turn.damage(event.source)` —— 伤害事件既不带 card 也不带 nature，
++		//   光把 `card.nature` 改成火/雷，伤害照样是普通伤害（实机：铁索连环不传导）。
++		//   做法：⑤ 选中属性时在 **useCard 事件**上打标记 `yomi_buqiguaile_nature`，
++		//   本载体监听 `damageBegin1`（早于 changeHp，而 `_lianhuan4` 是 changeHp 才判属性），
++		//   给这次结算链里的伤害补上 nature ⇒ 铁索/属性类技能都能正常识别。
++		yomi_buqiguaile_nature: {
++			nopop: true,
++			forced: true,
++			charlotte: true,
++			silent: true,
++			popup: false,
++			trigger: { global: "damageBegin1" },
++			filter(event, player) {
++				if (event.nature) {
++					return false; // 已经是属性伤害就不动
++				}
++				const useCard = event.getParent("useCard");
++				return !!(useCard && useCard.yomi_buqiguaile_nature && useCard.player === player);
++			},
++			async content(event, trigger, player) {
++				const useCard = trigger.getParent("useCard");
++				const nature = useCard && useCard.yomi_buqiguaile_nature;
++				if (!nature) {
++					return;
++				}
++				trigger.nature = nature;
++				if (!trigger.card) {
++					trigger.card = useCard.card; // 让"这张牌造成的伤害"在日志/判定上对得上
++				}
++				game.log(trigger.card || useCard.card, "因", "#y这就不奇怪了", "改为", nature === "thunder" ? "#y雷" : "#y火", "属性伤害");
++			},
++		},
++
+ 		// ⑥ 的「无来源」载体：在伤害生效前清掉来源并打 nosource
+ 		//    （同 yomi_luanshi_haileni_skill 的手法；先例 skill.js:376）
+ 		yomi_buqiguaile_nosource: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1284,6 +1340,8 @@ export default {
+ 		yomi_buqiguaile_norespond_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_nosource: "这就不奇怪了·无来源",
+ 		yomi_buqiguaile_nosource_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++		yomi_buqiguaile_nature: "这就不奇怪了·属性",
++		yomi_buqiguaile_nature_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 	},
+ 
+ 	// 勾选本包后，下列牌进入牌堆。
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 13680e094..09c75f136 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -901,6 +901,7 @@ export default {
+ 
+ 		// 「奥」标记的显示载体：marktext 决定标记上显示的字（多张时数字自动显示在右下角）
+ 		yomi_mark_aomi: {
++			nopop: true,
+ 			charlotte: true,
+ 			marktext: "奥",
+ 			intro: {
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 6c2537ea7..7aafcc4e8 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -903,6 +903,7 @@ export default {
+ 		//   因此不依赖任何玩家的技能初始化时点，也不需要靠「上一局的玩家是否还在 game.players 里」去猜。
+ 		//   创作者要求：「新开一局，本局游戏就会刷新，按新一局中首个使用它的人来算。」
+ 		yomi_caoshibingfa_zhanwubusheng_reset: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1192,6 +1193,7 @@ export default {
+ 		//   ⚠️ 不要再用 `event.forced = true` 代替：`:5534`/`:5535` 的 `|| forced`
+ 		//      只会在 AI 挑不出牌时**强行推进到 `ui.click.ok()`**，效果与封锁相反。
+ 		yomi_caoshibingfa_shibuguosan_prevent: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1347,6 +1349,7 @@ export default {
+ 		//   `phaseAfter` 是全场任意角色回合结束都会派发的事件，清空动作对全场一致，
+ 		//   因此谁触发都一样（重复派发也只是重复赋空对象，幂等）。
+ 		yomi_caoshibingfa_shibuguosan_clear: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1425,6 +1428,7 @@ export default {
+ 		//
+ 		// 【频率】不限次数，每次满足都弹（创作者口径）。
+ 		yomi_jiezhe_zouyue_watch: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+@@ -1763,6 +1767,7 @@ export default {
+ 
+ 		// 「给主公道喜」的窗口开关：窗口只在本回合内有效，装备者自己的回合开始/结束都清一次。
+ 		yomi_gezhugong_daoxi_use: {
++			nopop: true,
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,

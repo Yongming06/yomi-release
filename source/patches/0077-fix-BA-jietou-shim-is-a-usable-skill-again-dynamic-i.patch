@@ -1,0 +1,265 @@
+From d732c5898918b9325c0fd4bc3f33352c473b8398 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 01:47:54 +0800
+Subject: [PATCH 077/150] fix(BA): jietou shim is a usable skill again (dynamic
+ id) + discard discount applies to enable-skill costs
+
+---
+ apps/core/character/yomi_char_ba/skill.js     | 186 +++++++++++-------
+ apps/core/character/yomi_char_ba/translate.js |   1 -
+ 2 files changed, 114 insertions(+), 73 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 2d7d915e3..14f60041b 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3313,8 +3313,6 @@ function yomiCaokongMark(player, name) {
+ 
+ /** ===== 姐头：把「被复制技能」装到壳上，用代理 player 跑（数据=原主，选择=你） ===== */
+ 
+-/** 壳技能 id（运行时装配；同一局里莉音唯一，所以全局槽位够用） */
+-const YOMI_JIETOU_SHIM = "yomi_ba_jietou_shim";
+ 
+ /** 装配时要从被复制技能照抄到壳上的字段（触发时机 / 发动条件 / 花费与目标选择） */
+ const YOMI_SHIM_KEYS = [
+@@ -3362,20 +3360,118 @@ function yomiJietouProxy(owner, operator) {
+ 	});
+ }
+ 
+-/** 把 copied 的「外壳字段」装配到壳技能上；返回是否装配成功 */
++/**
++ * 折扣感知的 filter 包装：原判不过时，用「多一张牌」的计数再判一次。
++ * 只可能把 false 放宽成 true（原本 true 的直接返回），用于实现「该技能若需要弃牌，可以少弃一张」。
++ */
++function yomiJietouFilter(origFilter) {
++	return function (event, player, ...rest) {
++		let normal = false;
++		try {
++			normal = !!origFilter.call(this, event, player, ...rest);
++		} catch (e) {
++			return false;
++		}
++		if (normal) return true;
++		const boosted = new Proxy(player, {
++			get(target, prop) {
++				if (prop === "countCards") {
++					return (...args) => target.countCards(...args) + 1;
++				}
++				const value = Reflect.get(target, prop, target);
++				if (prop === "constructor") return value;
++				return typeof value === "function" ? value.bind(target) : value;
++			},
++		});
++		try {
++			return !!origFilter.call(this, event, boosted, ...rest);
++		} catch (e) {
++			return false;
++		}
++	};
++}
++
++/** 壳技能的 cost：用代理跑「被复制技能」的 cost（没有 cost 就由操作者确认是否发动） */
++const YOMI_JIETOU_COST = async function (event, trigger, player) {
++	const copied = player.storage.yomi_ba_jietou_copied;
++	const owner = player.storage.yomi_ba_jietou_owner;
++	const info = copied ? lib.skill[copied] : null;
++	if (!info || !owner || !owner.isIn()) {
++		event.result = { bool: false };
++		return;
++	}
++	const proxy = yomiJietouProxy(owner, player);
++	if (typeof info.cost === "function") {
++		const next = game.createEvent(`${copied}_cost`);
++		next.player = proxy;
++		next._trigger = trigger;
++		next.triggername = event.triggername;
++		next.skill = copied;
++		next.setContent(info.cost);
++		event.result = await next.forResult();
++	} else {
++		const check = typeof info.check === "function" ? info.check : null;
++		const { bool } = await player
++			.chooseBool(get.prompt(copied, trigger && trigger.player, player), get.translation(copied))
++			.set("ai", () => !check || check(trigger, player, event.triggername))
++			.forResult();
++		event.result = { bool };
++	}
++};
++
++/** 壳技能的 content：用代理跑「被复制技能」的 content（数据＝原主，选择＝你） */
++const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
++	const copied = player.storage.yomi_ba_jietou_copied;
++	const owner = player.storage.yomi_ba_jietou_owner;
++	const info = copied ? lib.skill[copied] : null;
++	if (!info || typeof info.content !== "function" || !owner || !owner.isIn()) return;
++	const proxy = yomiJietouProxy(owner, player);
++	game.log(player, "视为", owner, `发动了【${get.translation(copied)}】`);
++	const next = game.createEvent(copied);
++	next.player = proxy;
++	next._trigger = trigger;
++	next.triggername = event.triggername;
++	next.setContent(info.content);
++	if (get.itemtype(event.targets) == "players") next.targets = event.targets.slice(0);
++	if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
++	if ("cost_data" in event) next.cost_data = event.cost_data;
++	await next;
++};
++
++/**
++ * 把 copied 装配成一个**可用的壳技能**（动态 id），返回壳 id（失败返回 null）。
++ * 关键：壳必须是**正常技能**（不能带 sub / charlotte / nopop），否则引擎不会把它列进
++ * 出牌阶段的可用技能表 → `enable` 类技能就点不了（用户 2026-10-11 实机反馈）。
++ */
+ function yomiJietouArm(operator, owner, copied) {
+ 	const info = lib.skill[copied];
+-	const shim = lib.skill[YOMI_JIETOU_SHIM];
+-	if (!info || !shim) return false;
++	if (!info) return null;
++	const sid = `${copied}_yomiJietou`;
++	const shim = {};
+ 	for (const key of YOMI_SHIM_KEYS) {
+ 		if (info[key] !== undefined) shim[key] = info[key];
+-		else delete shim[key];
+ 	}
+-	// 视为技（只有 viewAs / filterCard 那套）：壳跑不出正确语义，退化为「原样挂载」
+ 	shim._yomiViewAs = !!info.viewAs;
++	// 「该技能若需要弃牌，你可以令此弃牌量减少一张」→ selectCard 各减 1（下限 0）
++	if (shim.selectCard !== undefined) {
++		const sc = shim.selectCard;
++		if (typeof sc === "number") {
++			shim.selectCard = Math.max(0, sc - 1);
++		} else if (Array.isArray(sc) && sc.length === 2) {
++			shim.selectCard = [Math.max(0, sc[0] - 1), Math.max(0, sc[1] - 1)];
++		}
++	}
++	if (typeof info.filter === "function") shim.filter = yomiJietouFilter(info.filter);
++	shim.cost = YOMI_JIETOU_COST;
++	if (typeof info.content === "function") shim.content = YOMI_JIETOU_CONTENT;
++	// 名字与描述沿用原技能（运行时写键，不污染 translate.js）
++	lib.skill[sid] = shim;
++	lib.translate[sid] = lib.translate[copied] || copied;
++	if (lib.translate[`${copied}_info`]) lib.translate[`${sid}_info`] = lib.translate[`${copied}_info`];
++	operator.storage.yomi_ba_jietou_shim = sid;
+ 	operator.storage.yomi_ba_jietou_copied = copied;
+ 	operator.storage.yomi_ba_jietou_owner = owner;
+-	return true;
++	return sid;
+ }
+ /** 姐头：目标**当前实际拥有且能用**的技能清单
+  *  用户口径：内部载体不算技能（不能复制）；限定技不可复制；觉醒技可复制
+@@ -4593,62 +4689,6 @@ const skillsBatch03 = {
+ 	...makeZhiyuan("yomi_ba_zhiyuan5"),
+ 	// 碎甲：同上（工厂化后与 0023 亚子（礼服）共用实现）
+ 	...makeSuijia("yomi_ba_suijia2"),
+-	// 「姐头」的壳技能：trigger/filter/enable 等在 yomiJietouArm 里按被复制技能动态装配
+-	yomi_ba_jietou_shim: {
+-		sub: true,
+-		charlotte: true,
+-		silent: true,
+-		forced: true,
+-		popup: false,
+-		nopop: true,
+-		// 说明：content / cost 会被动态装配的 viewAs 覆盖（视为技走退化路线）
+-		async cost(event, trigger, player) {
+-			const copied = player.storage.yomi_ba_jietou_copied;
+-			const owner = player.storage.yomi_ba_jietou_owner;
+-			const info = copied ? lib.skill[copied] : null;
+-			if (!info || !owner || !owner.isIn()) {
+-				event.result = { bool: false };
+-				return;
+-			}
+-			const proxy = yomiJietouProxy(owner, player);
+-			if (typeof info.cost === "function") {
+-				// 复刻引擎的 cost 事件（content.ts:4150-4176）
+-				const next = game.createEvent(`${copied}_cost`);
+-				next.player = proxy;
+-				next._trigger = trigger;
+-				next.triggername = event.triggername;
+-				next.skill = copied;
+-				next.setContent(info.cost);
+-				event.result = await next.forResult();
+-			} else {
+-				// 原技能没有 cost：由操作者决定是否发动（AI 沿用原技能的 check）
+-				const check = typeof info.check === "function" ? info.check : null;
+-				const { bool } = await player
+-					.chooseBool(get.prompt(copied, trigger && trigger.player, player), get.translation(copied))
+-					.set("ai", () => !check || check(trigger, player, event.triggername))
+-					.forResult();
+-				event.result = { bool };
+-			}
+-		},
+-		async content(event, trigger, player) {
+-			const copied = player.storage.yomi_ba_jietou_copied;
+-			const owner = player.storage.yomi_ba_jietou_owner;
+-			const info = copied ? lib.skill[copied] : null;
+-			if (!info || typeof info.content !== "function" || !owner || !owner.isIn()) return;
+-			const proxy = yomiJietouProxy(owner, player);
+-			game.log(player, "视为", owner, `发动了【${get.translation(copied)}】`);
+-			// 复刻引擎的本体事件（content.ts:4281-4300）
+-			const next = game.createEvent(copied);
+-			next.player = proxy;
+-			next._trigger = trigger;
+-			next.triggername = event.triggername;
+-			next.setContent(info.content);
+-			if (get.itemtype(event.targets) == "players") next.targets = event.targets.slice(0);
+-			if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
+-			if ("cost_data" in event) next.cost_data = event.cost_data;
+-			await next;
+-		},
+-	},
+ 	// 姐头：出牌阶段限一次，你可以弃一张牌，以直到你的下个回合开始，复制场上一名其它角色的一个非限定技，
+ 	//   你发动该技能时，视为是其发动的(由你操作)，该技能若需要弃牌，你可以令此弃牌量减少一张。
+ 	//   你发动该技能并结算后，失去该技能。
+@@ -4691,11 +4731,11 @@ const skillsBatch03 = {
+ 				// 视为技：壳跑不出正确语义（会把原主的手牌当牌用）→ 退化为「原样挂到你自己身上」
+ 				player.addTempSkill(skill, { player: "phaseBegin" });
+ 			} else {
+-				// 其余技能：装到壳技能上（数据主体＝原持有者、由你操作）
+-				player.addTempSkill("yomi_ba_jietou_shim", { player: "phaseBegin" });
+-				if (typeof yomiJietouArm === "function") {
+-					game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
+-				}
++				// 其余技能：装配一个**正常技能**壳（数据主体＝原持有者、由你操作），再挂到身上
++				let shimId = null;
++				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
++				shimId = player.storage.yomi_ba_jietou_shim;
++				if (shimId) player.addTempSkill(shimId, { player: "phaseBegin" });
+ 			}
+ 			// ⚠️ 运行时 addSkill **不会**展开 `group`（引擎在包加载期处理 lib.skill[x].group）→
+ 			//   手动把衍生载体一起挂上，否则复制到「带载体的技能」只会复制到半个
+@@ -4734,8 +4774,9 @@ const skillsBatch03 = {
+ 		filter(event, player) {
+ 			const copied = player.storage.yomi_ba_jietou_copied;
+ 			if (!copied) return false;
+-			// 复制来的技能现在是跑在「壳技能」上的，所以壳被触发同样算「发动了复制来的技能」
+-			return event.skill === copied || event.skill === "yomi_ba_jietou_shim";
++			// 复制来的技能跑在动态壳技能上，壳被触发同样算「发动了复制来的技能」
++			const shim = player.storage.yomi_ba_jietou_shim;
++			return event.skill === copied || (!!shim && event.skill === shim);
+ 		},
+ 		async content(event, trigger, player) {
+ 			const copied = player.storage.yomi_ba_jietou_copied;
+@@ -4743,9 +4784,10 @@ const skillsBatch03 = {
+ 			delete player.storage.yomi_ba_jietou_copied;
+ 			delete player.storage.yomi_ba_jietou_subs;
+ 			for (const g of subs) player.removeSkill(g);
+-			player.removeSkill("yomi_ba_jietou_shim");
++			if (player.storage.yomi_ba_jietou_shim) player.removeSkill(player.storage.yomi_ba_jietou_shim);
+ 			player.removeSkill(copied);
+ 			player.removeSkill("yomi_ba_jietou_discount");
++			delete player.storage.yomi_ba_jietou_shim;
+ 			game.log(player, "的【姐头】复制的技能已结算，失去该技能");
+ 		},
+ 	},
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index dddd241f2..f78a38b58 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -666,7 +666,6 @@ const translates = {
+ 	...K("yomi_ba_suijia2_buff", "碎甲", "（内部载体）下一次受到的伤害+1。"),
+ 	...K("yomi_ba_jietou", "姐头", "出牌阶段限一次，你可以弃一张牌，以直到你的下个回合开始，复制场上一名其它角色的一个非限定技，你发动该技能时，视为是其发动的(由你操作)，该技能若需要弃牌，你可以令此弃牌量减少一张。你发动该技能并结算后，失去该技能。"),
+ 	...K("yomi_ba_jietou_watch", "姐头", "（内部载体）复制的技能结算一次后即失去。"),
+-	...K("yomi_ba_jietou_shim", "姐头", "（内部载体）复制技能的运行壳：以**原持有者**为主体结算（展示他的手牌、按他的数据判定），交互选择由你来做。"),
+ 	...K("yomi_ba_jietou_discount", "姐头", "（内部载体）复制来的技能需要弃牌时，少弃一张。"),
+ 	...K("yomi_ba_nuoyong", "挪用", "每回合一次，当前回合角色将于摸牌阶段外摸牌时，你可以改为令其摸一张牌，你摸剩下的牌。"),
+ 	...K("yomi_ba_nuoyong_reset", "挪用", "（内部载体）每个回合开始时清除【挪用】的「本回合已发动」标记。"),

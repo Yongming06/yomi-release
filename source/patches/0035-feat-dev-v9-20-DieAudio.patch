@@ -1,16 +1,16 @@
 From e164043bf1e13c11ba0cd03674ae365a328c7ff3 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 21:57:07 +0800
-Subject: [PATCH 35/37] =?UTF-8?q?feat(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
- =?UTF-8?q?=E5=B1=80=20v9=E2=80=94=E2=80=94=E6=8C=89=E5=B1=80=E5=BD=92?=
- =?UTF-8?q?=E5=9B=A0=E6=8A=A5=E9=94=99=EF=BC=88=E6=AF=8F=E5=B1=80=E6=8A=8A?=
- =?UTF-8?q?=E6=96=B0=E5=A2=9E=E6=8A=A5=E9=94=99=E5=8E=9F=E6=96=87=E6=91=98?=
- =?UTF-8?q?=E8=BF=9B=E6=8A=A5=E5=91=8A=EF=BC=8C=E5=B9=B6=E6=A0=87=E6=B3=A8?=
- =?UTF-8?q?=E6=9C=AC=E4=BD=93=E5=B7=B2=E7=9F=A5=E5=99=AA=E9=9F=B3=EF=BC=89?=
- =?UTF-8?q?=EF=BC=9B20=20=E5=B1=80=E5=85=A8=E7=BB=BF=EF=BC=8C=E5=94=AF?=
- =?UTF-8?q?=E4=B8=80=E6=8A=A5=E9=94=99=E7=A1=AE=E8=AE=A4=E6=98=AF=E6=9C=AC?=
- =?UTF-8?q?=E4=BD=93=20DieAudio=20=E7=9A=84=E6=9D=8E=E5=85=B8=E7=9A=AE?=
- =?UTF-8?q?=E8=82=A4=E5=90=8D=E5=99=AA=E9=9F=B3?=
+Subject: [PATCH 035/150] =?UTF-8?q?feat(dev):=20=E8=87=AA=E5=8A=A8?=
+ =?UTF-8?q?=E5=AF=B9=E5=B1=80=20v9=E2=80=94=E2=80=94=E6=8C=89=E5=B1=80?=
+ =?UTF-8?q?=E5=BD=92=E5=9B=A0=E6=8A=A5=E9=94=99=EF=BC=88=E6=AF=8F=E5=B1=80?=
+ =?UTF-8?q?=E6=8A=8A=E6=96=B0=E5=A2=9E=E6=8A=A5=E9=94=99=E5=8E=9F=E6=96=87?=
+ =?UTF-8?q?=E6=91=98=E8=BF=9B=E6=8A=A5=E5=91=8A=EF=BC=8C=E5=B9=B6=E6=A0=87?=
+ =?UTF-8?q?=E6=B3=A8=E6=9C=AC=E4=BD=93=E5=B7=B2=E7=9F=A5=E5=99=AA=E9=9F=B3?=
+ =?UTF-8?q?=EF=BC=89=EF=BC=9B20=20=E5=B1=80=E5=85=A8=E7=BB=BF=EF=BC=8C?=
+ =?UTF-8?q?=E5=94=AF=E4=B8=80=E6=8A=A5=E9=94=99=E7=A1=AE=E8=AE=A4=E6=98=AF?=
+ =?UTF-8?q?=E6=9C=AC=E4=BD=93=20DieAudio=20=E7=9A=84=E6=9D=8E=E5=85=B8?=
+ =?UTF-8?q?=E7=9A=AE=E8=82=A4=E5=90=8D=E5=99=AA=E9=9F=B3?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -22,7 +22,7 @@ Content-Transfer-Encoding: 8bit
  3 files changed, 104 insertions(+)
 
 diff --git a/apps/core/_yomi_auto_report.txt b/apps/core/_yomi_auto_report.txt
-index e69de29..c999fe7 100644
+index e69de29bb..c999fe717 100644
 --- a/apps/core/_yomi_auto_report.txt
 +++ b/apps/core/_yomi_auto_report.txt
 @@ -0,0 +1,79 @@
@@ -106,7 +106,7 @@ index e69de29..c999fe7 100644
 +第 20/20 局：✅ over 用时 11s 新增报错行 0 存活 5 武将：花子（泳装） / 袁术 / 标乐进 / 甄宓 / 夏侯惇
 +===== AUTO MATCH FINISHED 2026-10-08T13:54:14.726Z done 20/20 =====
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
-index a1bb191..807dbdd 100644
+index a1bb19117..807dbdd62 100644
 --- a/apps/core/_yomi_devtools.js
 +++ b/apps/core/_yomi_devtools.js
 @@ -57,6 +57,15 @@ import { lib, game, ui, get, ai, _status } from "noname";
@@ -135,7 +135,7 @@ index a1bb191..807dbdd 100644
  		st.done = idx;
  		delete st.errBase;
 diff --git a/apps/core/_yomi_errors.log b/apps/core/_yomi_errors.log
-index e69de29..5412b6d 100644
+index e69de29bb..5412b6db4 100644
 --- a/apps/core/_yomi_errors.log
 +++ b/apps/core/_yomi_errors.log
 @@ -0,0 +1,14 @@

@@ -1,0 +1,330 @@
+From 7544969970d063857c9ec8881f3b6d0e24d719af Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 28 Oct 2026 00:07:28 +0800
+Subject: [PATCH 147/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha08=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fcore.js,=20app?=
+ =?UTF-8?q?s/core/card/yomi=5Fpack=5Fmeme.js,=20apps/core/card/yomi=5Fpack?=
+ =?UTF-8?q?=5Fsanguo.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_core.js   |  17 ++-
+ apps/core/card/yomi_pack_meme.js   | 185 ++++++++++++++++++++++-------
+ apps/core/card/yomi_pack_sanguo.js |   7 +-
+ 3 files changed, 162 insertions(+), 47 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index a11ece750..51d6cf2fd 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -620,8 +620,21 @@ export default {
+ 			filterTarget(card, player, target) {
+ 				return target === player;
+ 			},
++			// 【2026-10-27 平衡调整（创作者要求）】「使用本牌**并弃置一张牌**」——
++			//   代价是必付的 1 张，所以卡级 enable 要求至少 1 张可弃的牌（手册 §7.1「以」字规则）。
++			enable(card, player) {
++				return player.countCards("he") > 0;
++			},
+ 			async content(event, trigger, player) {
+-				// 六类结果容器：先全部收集（含展示），最后才结算 —— 对应卡面「效果在全部展示完后触发」
++				// ① 先付代价：弃置一张牌（必发，不可跳过）
++				const discarded = await player
++					.chooseToDiscard("he", "折射：请弃置一张牌", 1, true)
++					.set("prompt2", "弃置一张牌后才能开始展示")
++					.forResult();
++				if (!discarded || !discarded.bool || !(discarded.cards || []).length) {
++					return;
++				}
++				// ② 六类结果容器：先全部收集（含展示），最后才结算 —— 对应卡面「效果在全部展示完后触发」
+ 				const picked = { damage: [], respond: [], single: [], multi: [], delay: [], equip: [] };
+ 				// 每张手牌至多被本牌展示一次
+ 				const shown = [];
+@@ -1224,7 +1237,7 @@ export default {
+ 		yomi_zheshe: "折射",
+ 		yomi_zheshe_bg: "折",
+ 		yomi_zheshe_info:
+-			"出牌阶段，你可以使用本牌，然后依次可展示符合下列要求的手牌，并获得对应效果（每张手牌至多为本牌效果展示一次；效果在全部展示完后触发）：伤害牌，从弃牌堆中获得一张【杀】；响应牌，从弃牌堆中获得一张【闪】；单目标牌，进入【酒】的状态（不可叠加）；多目标牌，你回复1点体力；延时锦囊牌，摸一张牌；装备牌，你的下一张牌额外结算一次。",
++			"出牌阶段，你可以使用本牌并弃置一张牌，然后依次可展示符合下列要求的手牌，并获得对应效果（每张手牌至多为本牌效果展示一次；效果在全部展示完后触发）：伤害牌，从弃牌堆中获得一张【杀】；响应牌，从弃牌堆中获得一张【闪】；单目标牌，进入【酒】的状态（不可叠加）；多目标牌，你回复1点体力；延时锦囊牌，摸一张牌；装备牌，你的下一张牌额外结算一次。",
+ 		yomi_zheshe_extra: "折射",
+ 		yomi_zheshe_extra_info: "你的下一张牌额外结算一次。",
+ 
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 6ff396a05..7520d637e 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -62,6 +62,51 @@ function yomiSilence(event, who) {
+ 	return event;
+ }
+ 
++/**
++ * ——— 一对笑面虎 · 「额外结算」的落地方式 ———
++ * 引擎的 `effectCount` 是**整张牌**重跑一遍（`content.ts:10434`：`goto(11)`），
++ * 所以旧实现只能做到"所有目标都再吃一次"，做不到"只让选中的两名再吃一次"。
++ * 这里改成**手动对指定目标补跑该牌的 content**：
++ *   · 逐目标牌（如【万箭齐发】，`selectTarget:-1` 且无 `multitarget`）：每个目标各建一个事件、`target` 指向它；
++ *   · 整体牌（`multitarget: true`）：建一个事件、`targets` 只放这两名。
++ * 事件字段照抄引擎 step12 的构造（`content.ts:10344-10390`）：card/cards/player/num/type/skill/
++ * multitarget/preResult/baseDamage，保证卡的 content 看到的环境和正常结算一致。
++ */
++async function yomiXmhExtraResolve(holder, card, cards, trigger, chosen) {
++	const list = (Array.isArray(chosen) ? chosen : []).filter(Boolean).slice(0, 2);
++	if (!holder || !card || !list.length) {
++		return;
++	}
++	const info = get.info(card, false);
++	if (!info || typeof info.content !== "function") {
++		return; // 引擎内置字符串 content（极少见）不补跑，避免跑错
++	}
++	const runOne = async targets => {
++		const evt = game.createEvent(card.name);
++		evt.setContent(info.content);
++		evt.targets = targets;
++		evt.target = targets.length === 1 ? targets[0] : undefined;
++		evt.card = card;
++		evt.cards = cards || [];
++		evt.player = holder;
++		evt.num = 0;
++		evt.type = "card";
++		evt.skill = trigger && trigger.skill;
++		evt.multitarget = info.multitarget;
++		evt.preResult = trigger && trigger.preResult;
++		evt.baseDamage = trigger && trigger.baseDamage;
++		await evt;
++	};
++	if (info.multitarget) {
++		await runOne(list);
++	} else {
++		for (const target of list) {
++			await runOne([target]);
++		}
++	}
++	game.log(card, "对他们额外结算了一次");
++}
++
+ export const type = "card";
+ 
+ export default {
+@@ -645,7 +690,15 @@ export default {
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+-			trigger: { player: ["useCardAfter", "cardResponded"] },
++			// 【2026-10-27 实机报错修复 · 弹窗永远不出来】
++			//   旧 trigger 里挂了 `cardResponded` —— **引擎里根本没有这个事件名**（全仓 grep 0 命中），
++			//   于是「被响应」这一半永不触发 ⇒ 热身永远不可用（创作者实机：杀被闪抵消后没有弹窗）。
++			//   现改用引擎真实数据：
++			//     · `respond` 事件的 `respondTo = [用牌者, 被响应的那张牌]`
++			//       （`content.ts:5716-5717` 在 `player.respond(...)` 上设的）⇒ 判定"谁被响应"；
++			//     · `damageAfter`（source=自己）⇒ 判定这次用牌有没有造成伤害；
++			//     · `useCardAfter`（player=自己）⇒ 本次结算收尾时一次性结论：被响应 + 没有伤害 = 开窗口。
++			trigger: { global: "respond", source: "damageAfter", player: "useCardAfter" },
+ 			async content(event, trigger, player) {
+ 				// 【一次性 debug 探针】只统计「本观察者是否真被引擎触发过」，不改任何行为 ✓
+ 				try {
+@@ -658,21 +711,36 @@ export default {
+ 					box[key].n++;
+ 					box[key].last = new Date().toISOString().slice(11, 19);
+ 				} catch (e) {}
+-				if (event.triggername === "cardResponded") {
+-					if (trigger.player === player) return;
+-					if (!player.storage.yomi_reshen_pending) return;
+-					const respondCard = trigger.card;
+-					player.storage.yomi_reshen = true;
+-					player.storage.yomi_reshen_ratio =
+-						respondCard && respondCard.name === "wuxiekeji" ? 3 : 2;
+-					delete player.storage.yomi_reshen_pending;
+-					game.log(player, "的牌被响应且未造成伤害，可以使用【热身】");
++				const tn = event.triggername;
++				// ① 有人响应了「我用的那张牌」
++				if (tn === "respond") {
++					const to = trigger.respondTo;
++					if (!to || to[0] !== player || !to[1]) return;
++					const rc = trigger.card;
++					player.storage.yomi_reshen_seen = {
++						card: to[1],
++						ratio: rc && get.name(rc) === "wuxiekeji" ? 3 : 2,
++					};
+ 					return;
+ 				}
+-				// useCardAfter：只有指定了目标的牌才谈得上「被响应」
+-				if (!trigger.targets || !trigger.targets.length) return;
+-				if (trigger.card && trigger.card.name === "yomi_reshen") return;
+-				player.storage.yomi_reshen_pending = true;
++				// ② 这次用牌造成了伤害（当帧标记，后面收尾时据此否决）
++				if (tn === "damageAfter") {
++					const seen = player.storage.yomi_reshen_seen;
++					if (seen && seen.card === trigger.card) {
++						seen.damaged = true;
++					}
++					return;
++				}
++				// ③ 用牌结算完毕：被响应过 + 没造成伤害 ⇒ 开热身窗口
++				if (tn !== "useCardAfter") return;
++				const seen = player.storage.yomi_reshen_seen;
++				if (!seen || seen.card !== trigger.card) return;
++				delete player.storage.yomi_reshen_seen;
++				if (seen.damaged) return;
++				if (trigger.card && get.name(trigger.card) === "yomi_reshen") return;
++				player.storage.yomi_reshen = true;
++				player.storage.yomi_reshen_ratio = seen.ratio;
++				game.log(player, "的牌被响应且未造成伤害，可以使用【热身】");
+ 			},
+ 		},
+ 
+@@ -755,44 +823,57 @@ export default {
+ 					holder.getCards("h", card => card.name === "yomi_xiaomianhu");
+ 				// 手里没有本牌 → 无从询问
+ 				if (!has().length) return;
+-				// 【问题 5 修复】条件成立即**开窗口**：让卡定义上的 enable 从此生效，
+-				//   这样「窗口开着」时玩家也能通过正常出牌途径使用本牌。
+-				//   关闭时点：见本技能末尾（当场询问结束后立刻关闭 —— 本窗口只覆盖
+-				//   「刚刚这一次等价用牌」的决策窗口，不做跨用牌的长期开放）。
++				// 【2026-10-27 创作者裁定】改成「**从中选择两名**，让他们各额外结算一次」：
++				//   旧实现把 `effectCount + 1` ⇒ 整张牌对**所有**目标重跑一遍
++				//   （实机：万箭齐发指定 7 人时 7 人全被额外结算），与设计不符。
++				//   现在的候选池 = 所有「至少有一个等价同伴」的目标；玩家选 2 名，
++				//   由 `yomiXmhExtraResolve()` 在**这次用牌结算完之后**（useCardAfter）
++				//   对他们各补一次该牌的 content（等价于引擎 step12 的逐目标结算）。
++				const pool = Object.keys(groups)
++					.map(key => groups[key])
++					.filter(list => list.length >= 2)
++					.flat();
++				if (pool.length < 2) return;
+ 				holder.storage.yomi_xiaomianhu_window = true;
+-				// ★ 当场询问（废止「留痕迹、等玩家以后出牌再补」的旧路径 ——
+-				//   那条路径有「痕迹存在期间该用牌已结算完毕」的时序窗口，复审确认不可靠）。
+-				// ⚠️ 窗口必须在**询问结束的同一瞬间**关闭（无论选是选否）：
+-				//   否则「本回合出现过一次条件」会让 enable 永远为真 = 回到旧的错误状态。
+-				//   同时为了防御 content 抛错导致窗口泄漏，用 try/finally 兜底关闭。
+-				let effectCount = false;
++				let chosen = [];
+ 				try {
+-					const ask = await holder
+-						.chooseBool("【一对笑面虎，两头乌角鲨。】：是否弃置本牌，令此效果额外对他们结算一次？")
++					const result = await holder
++						.chooseTarget({
++							prompt: "【一对笑面虎，两头乌角鲨。】：选择两名角色，令此效果对他们各额外结算一次",
++							filterTarget: (card, self, target) => pool.includes(target),
++							selectTarget: 2,
++							forced: false,
++						})
+ 						.forResult();
+-					if (ask && ask.bool && has().length) {
++					if (result && result.bool && result.targets && result.targets.length === 2 && has().length) {
+ 						// 代价：弃置本牌（若期间已被移动/失去，则不产生效果）
+ 						await holder.discard(has());
+-						effectCount = true;
++						chosen = result.targets.slice(0, 2);
+ 					}
+ 				} finally {
+ 					// 关闭窗口：本次决策窗口结束，出牌阶段重新不可直接使用本牌。
+ 					delete holder.storage.yomi_xiaomianhu_window;
+ 				}
+-				if (!effectCount) return;
+-				// ★ 核心效果：对**同一个 useCard 事件对象**追加一次结算。
+-				// 时点说明（为什么不再有时序窗口）：
+-				//   trigger 就是正在派发的那个 useCard 事件本身，此刻它还处于
+-				//   「setup 之后、目标结算（step 11~15）之前」——
+-				//   `event.effectCount` 由 `get.info(card).effectCount || 1` 初始化于
+-				//     apps/core/noname/library/element/content.ts:9969-9970；
+-				//   引擎在 content.ts:10434 / :10444 用
+-				//     `event.effectedCount < event.effectCount` 决定是否 `goto(11)` 重跑，
+-				//   所以**在此处 +1 一定被后续结算读到**（同一事件对象、同一轮派发内）。
+-				//   本体先例：apps/core/noname/library/skill.js:726-739
+-				//     （`trigger: { player: "useCard" }`，:734 `trigger.effectCount += num;`）。
+-				trigger.effectCount = (trigger.effectCount || 1) + 1;
+-				game.log(trigger.card, "因", "#y一对笑面虎，两头乌角鲨。", "额外对他们结算一次");
++				if (!chosen.length) return;
++				// 记在这次用牌事件上，等结算完再补——顺序上「先正常结算，再额外结算」更符合直觉
++				trigger._yomi_xmh_extra = chosen;
++				game.log(trigger.card, "因", "#y一对笑面虎，两头乌角鲨。", "将对他们额外结算一次：", chosen);
++			},
++		},
++
++		// 一对笑面虎 · 额外结算（`useCardAfter` 分支：正常结算完之后，对选中的两名各补一次 content）
++		yomi_xiaomianhu_extra: {
++			forced: true,
++			charlotte: true,
++			popup: false,
++			trigger: { player: "useCardAfter" },
++			filter(event, player) {
++				return !!(event._yomi_xmh_extra && event._yomi_xmh_extra.length);
++			},
++			async content(event, trigger, player) {
++				const chosen = trigger._yomi_xmh_extra || [];
++				delete trigger._yomi_xmh_extra;
++				await yomiXmhExtraResolve(player, trigger.card, trigger.cards, trigger, chosen);
+ 			},
+ 		},
+ 
+@@ -906,10 +987,16 @@ export default {
+ 				//      依据：`trigger.cards` 是 useCard 的实体牌列表
+ 				//      （content.ts:11287 `event.cards = cards.map(i => (i.cards ? i.cards : [i])).flat();`
+ 				//       即把 vcard 展平成实体牌），与 `player.getCards("h")` 同域可比。
++				//
++				// 【2026-10-27 实机报错修复 · 弹窗永远不出来】
++				//   ⚠️ 上面 ③ 这条"与当前手牌取交"**在 useCard 时点必然失败**：
++				//   `useCard` 事件派发时，实体牌已经被移出手牌（进入处理区/ordering），
++				//   所以 `handCards.includes(c)` 恒为假 ⇒ 观察者每次都 return ⇒ **从不弹窗**
++				//   （创作者实机："永远无法出现弹窗跟随我用的上一张牌一起被打出"）。
++				//   ⇒ 改成「只要这次用牌**有实体牌**就询问」。极少数「从装备区/判定区打出实体牌」
++				//     的罕见情形也会问一次，属可接受的多问；宁多问、不可永不问。
+ 				const usedCards = trigger.cards || [];
+ 				if (!usedCards.length) return;
+-				const handCards = user.getCards("h");
+-				if (!usedCards.some(c => handCards.includes(c))) return;
+ 				// 手上有本牌才询问
+ 				const has = () => user.getCards("h", c => c.name === "yomi_buqiguaile");
+ 				if (!has().length) return;
+@@ -1122,6 +1209,8 @@ export default {
+ 		yomi_reshen_buff_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_xiaomianhu_watch: "一对笑面虎，两头乌角鲨。·监听",
+ 		yomi_xiaomianhu_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++		yomi_xiaomianhu_extra: "一对笑面虎，两头乌角鲨。·额外结算",
++		yomi_xiaomianhu_extra_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_self: "这就不奇怪了·自身",
+ 		yomi_buqiguaile_self_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_watch: "这就不奇怪了·监听",
+@@ -1216,6 +1305,8 @@ function registerMemeGlobalSkills(final) {
+ 	if (_yomiRegistered) return;
+ 	registerGlobalSkill("yomi_reshen_watch", final);
+ 	registerGlobalSkill("yomi_xiaomianhu_watch", final);
++	// 一对笑面虎的「额外结算」补跑载体（useCardAfter 分支，2026-10-27 新增）
++	registerGlobalSkill("yomi_xiaomianhu_extra", final);
+ 	// 【批次 04 · 必须显式注册】死亡是凉爽的夏夜的两个全局入口。
+ 	//   卡定义上的 `global: […]` 由 `lib/element/card.js:302-311` 在**首次实例化该牌**时
+ 	//   `game.addGlobalSkill(...)` 并 **`delete info.global`**（只生效一次）。
+@@ -1283,6 +1374,12 @@ _YOMI_MEME_RETRY.forEach(t =>
+ 		() => {
+ 			const final = t === _YOMI_MEME_RETRY[_YOMI_MEME_RETRY.length - 1];
+ 			registerMemeGlobalSkills(final);
++			// 【2026-10-27】per-owner 观察者一起补挂：太早调用时 lib.skill 里还没有它，
++			//   只在 arenaReady 挂一次会「永远没挂上」⇒ 卡 48【这就不奇怪了】没有任何窗口。
++			//   addSkill 对已拥有技能是幂等的（player.js 的 initedSkills 去重）。
++			try {
++				_yomiGrantBuqiguaileWatch();
++			} catch (e) {}
+ 		},
+ 		t,
+ 	),
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 9b5a7c490..6c2537ea7 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -991,7 +991,12 @@ export default {
+ 			filter(event, player) {
+ 				return !!player.storage.yomi_youka_ghost;
+ 			},
+-			content(event, trigger, player) {
++			// ⚠️ 必须是 **async**：技能 content 会被 StepCompiler 重新编译
++			//   （`GameEvent/compilers/StepCompiler.ts`），**同步** content 重编译后
++			//   会丢掉模块作用域 ⇒ 调模块级函数（`yomi_youkaClearAll`）直接
++			//   `ReferenceError: … is not defined`（2026-10-27 跑批实测踩到）。
++			//   项目既定规则「引用模块/闭包的 content 一律 async」就是这条。
++			async content(event, trigger, player) {
+ 				yomi_youkaClearAll(player);
+ 				player.removeSkill("yomi_youka_zhima_watch");
+ 			},

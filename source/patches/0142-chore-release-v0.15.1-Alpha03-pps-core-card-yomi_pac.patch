@@ -1,0 +1,163 @@
+From 77969048dc8195dc78599dd967d49ec9713418dc Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 16:20:35 +0800
+Subject: [PATCH 142/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha03=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fmeme.js,=20dep?=
+ =?UTF-8?q?loy/cloudflared-http2.bat?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js | 68 ++++++++++++++++++++++++++------
+ deploy/cloudflared-http2.bat     | 41 -------------------
+ 2 files changed, 57 insertions(+), 52 deletions(-)
+ delete mode 100644 deploy/cloudflared-http2.bat
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index ba60fb967..6ff396a05 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -24,6 +24,44 @@
+  */
+ import { lib, game, ui, get, ai, _status } from "noname";
+ 
++/* ============================================================================
++ * ——— yomiSilence(event, who?) · 「让这一次事件不被别人的技能看到」———
++ * 用途：某些卡的效果会产生一个事件（体力流失 / 失去体力上限 / 变更体力 …），
++ *   但我们希望**其他角色**的观察者技能对这一次事件装聋（例：死亡是凉爽的夏夜醒来时
++ *   「把体力压回进入安眠时的值」——它本质是一次体力流失，不该顺手触发别人的「失去体力时」）。
++ *
++ * 引擎依据（官方 API，非 hack）：
++ *   · `gameEvent.untrigger(all, player)`：`all` 传 false 时把 `player` 塞进 `event._notrigger`
++ *     （`library/element/gameEvent.ts:649-662`）。
++ *   · `lib.filter.filterTrigger()` 在**所有 filter 之后**检查：
++ *     `if (event._notrigger.includes(player) && !lib.skill.global.includes(skill)) return false;`
++ *     （`library/index.js:11104-11106`）⇒ 被拉黑的玩家，其**非全局技能**对该事件一律不触发。
++ *
++ * 关键性质（正是我们要的）：
++ *   ① 只作用于**这一个事件对象**，事件结束自动失效，无需恢复；
++ *   ② 只挡「该玩家的非全局技能」（角色技能都是非全局）⇒ 挡住绝大多数观察者；
++ *   ③ **不会**挡住引擎自己的后续流程（如 `loseHp` 内容里紧接着 `await player.dying(event)`），
++ *      因为 `dying` 是**另一个事件**，它的触发照旧 —— 也就是「体力流失看不见，濒死看得见」；
++ *   ④ 我们自己的卡技能都是 `game.addGlobalSkill()` 注册的**全局技能**，因此不受影响。
++ *
++ * ⚠️ 挡不住的部分：同样是**全局技能**的第三方观察者（`lib.skill.global` 里的）。
++ *   要连它们也挡，只能对「事件名」下手：`lib.hookmap[事件名] = false` 会让
++ *   `gameEvent.trigger()` 直接 return（`gameEvent.ts:487-489`），但那是**全局开关**，
++ *   会连我方技能一起静音、且必须 try/finally 恢复 + 联机广播 ⇒ 只在完全自控的短窗口里用。
++ * ==========================================================================*/
++function yomiSilence(event, who) {
++	if (!event || typeof event.untrigger !== "function") {
++		return event;
++	}
++	const list = who || (game.players || []).concat(game.dead || []).filter(Boolean);
++	for (const player of list) {
++		try {
++			event.untrigger(false, player);
++		} catch (e) {}
++	}
++	return event;
++}
++
+ export const type = "card";
+ 
+ export default {
+@@ -496,15 +534,18 @@ export default {
+ 						}
+ 						continue;
+ 					}
+-					// 【2026-10-27 实机报错修复 · 「休整归来后 0 血无敌」】
+-					//   旧实现两面都错，导致角色回来后停在 hp ≤ 0 的非法状态：
+-					//   ① `restEnd({hp: 快照hp})` 而快照 hp 在濒死瞬间必然 ≤ 0 ⇒ 回来就是 0/负数体力；
+-					//   ② 再手动 `target.dying()` 补一次濒死 —— 这会在 `roundEnd` 的触发栈里新建濒死事件，
+-					//      事件一旦被打断，该角色就**永久留在 `_status.dying`** 里，
+-					//      此后 `player.dying()` 恒早退（`player.js:9356` 的 `isDying()`）⇒ 打多少伤害都不濒死 = 无敌。
+-					//   现在：醒来至少 1 点体力（「以原本的状态回归」= 活着回来），**绝不**手工造濒死事件；
+-					//   并顺手做一次自愈清理（从 _status.dying 摘掉、去掉 out 类、清 nodying），
+-					//   把旧版本已经卡住的角色也一并救回来。
++					// 【2026-10-27 口径（创作者定案 · 方案 A）】醒来 = 避险结束、**赊一条命**：
++					//   ① 先用合法体力复活（引擎 `reviveEvent` 会把 hp=0 兜成 1，见 `player.js:9498-9502`，
++					//      所以不能直接把 ≤0 的快照塞进去）；
++					//   ② 补回体力上限 / 护甲；
++					//   ③ **先摸四张**（否则"回归并摸四张"的顺序反了，且玩家来不及拿桃自救）；
++					//   ④ 再把体力精确压回「进入安眠时的体力值」（≤0 也精确到 0），
++					//      用 `target.loseHp(delta)` —— 它在自己的 content 里 `await player.dying(event)`
++					//      （`content.ts:12258-12282`），所以濒死是**引擎自己走的正常链路**，绝不手工建事件
++					//      （手工建 = 上一版「0 血无敌」的根因：事件被打断就把角色永久留在 `_status.dying`）。
++					//   ⑤ 这次体力流失用 `yomiSilence()` 屏蔽掉**其他角色**对 `loseHp` 事件的观察
++					//      （官方 API `event.untrigger(false, player)` → 该事件不再触发这些玩家的非全局技能），
++					//      但 `dying` 是另一个事件、照常求桃 —— 也就是"流失看不见，濒死看得见"。
+ 					try {
+ 						if (Array.isArray(_status.dying) && _status.dying.includes(target)) {
+ 							_status.dying.remove(target);
+@@ -517,8 +558,8 @@ export default {
+ 						target.classList.remove("out");
+ 						delete target.nodying;
+ 					} catch (e) {}
+-					const wakeHp = Math.max(1, typeof rec.snap.hp === "number" ? rec.snap.hp : 1);
+-					await target.restEnd({ hp: wakeHp });
++					const snapHp = typeof rec.snap.hp === "number" ? rec.snap.hp : 1;
++					await target.restEnd({ hp: Math.max(1, snapHp) });
+ 					const dh = rec.snap.maxHp - target.maxHp;
+ 					if (dh > 0) {
+ 						await target.gainMaxHp(dh);
+@@ -530,6 +571,11 @@ export default {
+ 						await target.changeHujia(hj, null);
+ 					}
+ 					await target.draw(4);
++					// ④⑤ 把体力压回快照值；delta 按「当前体力 - 目标体力」现算，天然吸收上限变动
++					const delta = target.hp - snapHp;
++					if (delta > 0) {
++						await yomiSilence(target.loseHp(delta));
++					}
+ 					const idx = game.yomi_siwang_sleep.indexOf(rec);
+ 					if (idx >= 0) {
+ 						game.yomi_siwang_sleep.splice(idx, 1);
+diff --git a/deploy/cloudflared-http2.bat b/deploy/cloudflared-http2.bat
+deleted file mode 100644
+index 3cdf0f28d..000000000
+--- a/deploy/cloudflared-http2.bat
++++ /dev/null
+@@ -1,41 +0,0 @@
+-@echo off
+-rem ============================================================================
+-rem Start the noname Cloudflare tunnel with HTTP/2 instead of QUIC.
+-rem Why: on this network QUIC gave ~6 KB/s while HTTP/2 gives ~25-42 KB/s
+-rem      (measured 2026-10-07; see the online-server doc, section 9).
+-rem
+-rem Token lookup order:
+-rem   1) env var CLOUDFLARED_TUNNEL_TOKEN
+-rem   2) <workspace root>\.cloudflare-tunnel-token   (two levels above this .bat)
+-rem   3) <noname repo root>\.cloudflare-tunnel-token (one level above this .bat)
+-rem Single line, no quotes, no BOM. Both files are git-ignored - keep them private.
+-rem
+-rem Log: <workspace root>\_worklog\cloudflared-http2.log  (useful when run hidden
+-rem      via cloudflared-http2.vbs; tail it to see connection state).
+-rem
+-rem NOTE: this .bat must stay PURE ASCII. Chinese characters in a .bat get
+-rem garbled by cmd's OEM code page and break the script (see the intranet
+-rem guide, section 7.5) - that is why every line here is English only.
+-rem ============================================================================
+-chcp 65001 >nul
+-setlocal
+-set "EXE=C:\Program Files (x86)\cloudflared\cloudflared.exe"
+-rem NOTE (2026-10-07): forcing TUNNEL_EDGE_IP_VERSION=6 was TRIED AND FAILED here -
+-rem this machine has no global IPv6 address, so cloudflared exits with
+-rem "there are no free edge addresses left to resolve to".
+-rem IPv4 lands on Los Angeles (~300 ms RTT, only 1-2 KB/s) and cannot be improved by config.
+-rem => For real gameplay use ZeroTier instead (see the ZeroTier friend guide);
+-rem    keep this tunnel only as a slow remote fallback.
+-set "LOG=%~dp0..\..\_worklog\cloudflared-http2.log"
+-set "TOKEN=%CLOUDFLARED_TUNNEL_TOKEN%"
+-if not defined TOKEN if exist "%~dp0..\..\.cloudflare-tunnel-token" set /p TOKEN=<"%~dp0..\..\.cloudflare-tunnel-token"
+-if not defined TOKEN if exist "%~dp0..\.cloudflare-tunnel-token" set /p TOKEN=<"%~dp0..\.cloudflare-tunnel-token"
+-if not defined TOKEN (
+-  echo [ERROR] tunnel token not found.
+-  echo         Looked at: %CLOUDFLARED_TUNNEL_TOKEN%, %~dp0..\..\.cloudflare-tunnel-token, %~dp0..\.cloudflare-tunnel-token
+-  exit /b 1
+-)
+-if not exist "%~dp0..\..\_worklog" mkdir "%~dp0..\..\_worklog"
+-echo [noname] starting cloudflared with --protocol=http2 (log: %LOG%)
+-"%EXE%" tunnel --logfile "%LOG%" run --protocol=http2 --token "%TOKEN%"
+-endlocal

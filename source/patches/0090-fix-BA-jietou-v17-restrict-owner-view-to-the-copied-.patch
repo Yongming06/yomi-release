@@ -1,0 +1,83 @@
+From dcb7070542dfc00fef783520f84179b2309b0e04 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 11:52:27 +0800
+Subject: [PATCH 090/150] fix(BA): jietou v17 - restrict owner view to the
+ copied skill; discount opt-in
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 40 +++++++++++++++++++----
+ 1 file changed, 34 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index e5ac8516f..efcd6427d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3583,6 +3583,20 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 			delete owner.disabledSkills[useId];
+ 			console.error("[姐头·诊断] 已清除原主对该壳的禁用：", useId);
+ 		}
++		// yomiJietouV17（A1）：原主视角只应提供「复制来的这个技能」，
++		//   所以临时把他的**其它技能**全部禁掉（用完恢复），避免玩家以为能随便用他的牌/技能。
++		const yomiStashed = [];
++		try {
++			owner.getSkills(null, false, false).forEach(id => {
++				if (id !== useId && !lib.skill[id]?.charlotte && !lib.skill[id]?.nopop) {
++					yomiStashed.push(id);
++					owner.disabledSkills[id] = true;
++				}
++			});
++			console.error("[姐头·诊断] 进入原主视角，临时禁用其技能数 =", yomiStashed.length);
++		} catch (e) {
++			console.error("[姐头·诊断] 临时禁用原主技能失败：", e);
++		}
+ 		try {
+ 			// A1：把「壳是否真可见 / 谁在操作 / 会不会走 AI」全部落盘
+ 			const visible = owner.getSkills("invisible").concat(lib.skill.global).includes(useId);
+@@ -3594,11 +3608,21 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 				"game.me=", game.me && game.me.name,
+ 				"owner=", owner.name,
+ 			);
+-			const res = await owner.chooseToUse(
+-				`视为${get.translation(owner)}发动【${get.translation(copied)}】（由你操作）`,
+-			);
++			// yomiJietouV17（A1）：带上 { skill } 告诉引擎当前就是跑这个技能
++			const res = await owner.chooseToUse({
++				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】（请在下面点这个技能，不要直接出牌）`,
++				skill: useId,
++			});
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+ 		} finally {
++			// yomiJietouV17（A1）：恢复临时禁用的技能
++			try {
++				for (const id of yomiStashed || []) {
++					if (owner.disabledSkills[id]) delete owner.disabledSkills[id];
++				}
++			} catch (e) {
++				console.error("[姐头·诊断] 恢复原主技能失败：", e);
++			}
+ 			if (granted && owner.hasSkill(useId) && lib.skill[useId]) {
+ 				try {
+ 					owner.removeSkill(useId);
+@@ -3628,15 +3652,19 @@ function yomiJietouArm(operator, owner, copied) {
+ 	//   例如【离间】会退化成一牌不弃）。折扣改为「判定时按多一张牌算」：
+ 	//   · selectTarget 结果 +1（本次接受折扣时）
+ 	//   · filterOk 用一个幽灵牌让原判等式成立（只影响计数，不参与结算）
+-	shim._yomiDiscount = true; // 每次发动前由入口壳按玩家的选择覆盖
+-	if (typeof info.selectTarget === "function") {
++	// yomiJietouV17（B1）：折扣**默认关闭**（卡面是「你可以令…减少一张」，本就可选）；
++	//   只有玩家在询问里选「减」时才置 true —— 否则会给不弃牌的技能也塞幽灵牌/加目标数，把技能搞坏。
++	shim._yomiDiscount = false;
++	// yomiJietouV17（B2）：只有「确实需要弃牌」的技能才谈折扣（否则这两个字段可能另有用途）
++	const yomiHasDiscardCost = info.filterCard !== undefined || info.selectCard !== undefined;
++	if (yomiHasDiscardCost && typeof info.selectTarget === "function") {
+ 		const origSelectTarget = info.selectTarget;
+ 		shim.selectTarget = function (...args) {
+ 			const num = origSelectTarget.apply(this, args);
+ 			return shim._yomiDiscount ? num + 1 : num;
+ 		};
+ 	}
+-	if (typeof info.filterOk === "function") {
++	if (yomiHasDiscardCost && typeof info.filterOk === "function") {
+ 		const origFilterOk = info.filterOk;
+ 		shim.filterOk = function (...args) {
+ 			if (!shim._yomiDiscount || !ui.selected || !ui.selected.cards) return origFilterOk.apply(this, args);

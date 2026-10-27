@@ -1,0 +1,44 @@
+From 3cfafb51e96ca7fb9b8c0fa4cf44d8bfdf40bbbd Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 16:59:08 +0800
+Subject: [PATCH 143/150] =?UTF-8?q?chore(=E8=81=94=E6=9C=BA):=20=E5=81=9C?=
+ =?UTF-8?q?=E7=94=A8=20Cloudflare=20Tunnel=20=E2=80=94=E2=80=94=20?=
+ =?UTF-8?q?=E5=88=A0=E9=99=A4=20deploy/cloudflared-http2.vbs?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ deploy/cloudflared-http2.vbs | 23 -----------------------
+ 1 file changed, 23 deletions(-)
+ delete mode 100644 deploy/cloudflared-http2.vbs
+
+diff --git a/deploy/cloudflared-http2.vbs b/deploy/cloudflared-http2.vbs
+deleted file mode 100644
+index 82ebeb8b3..000000000
+--- a/deploy/cloudflared-http2.vbs
++++ /dev/null
+@@ -1,23 +0,0 @@
+-' ===========================================================================
+-' Hidden launcher for cloudflared-http2.bat  (no console window).
+-'
+-' Why: when the tunnel is started by a scheduled task / startup shortcut we do
+-'      not want a console window hanging around. This wrapper runs the .bat
+-'      with window style 0 (hidden) and without waiting.
+-'
+-' Log: the .bat writes to <workspace root>\_worklog\cloudflared-http2.log
+-'
+-' How to use:
+-'   1) put a shortcut to this .vbs into  shell:startup   (simplest), or
+-'   2) register a scheduled task (see the online-server doc, section 8):
+-'        $a = New-ScheduledTaskAction -Execute "wscript.exe" -Argument '"<full path>\cloudflared-http2.vbs"'
+-'        $t = New-ScheduledTaskTrigger -AtLogOn
+-'        Register-ScheduledTask -TaskName "NonameTunnel" -Action $a -Trigger $t -Force
+-'
+-' Keep this file pure ASCII (see the intranet guide, section 7.5).
+-' ===========================================================================
+-Set fso = CreateObject("Scripting.FileSystemObject")
+-Set sh  = CreateObject("WScript.Shell")
+-here = fso.GetParentFolderName(WScript.ScriptFullName)
+-sh.CurrentDirectory = here
+-sh.Run """" & here & "\cloudflared-http2.bat""", 0, False

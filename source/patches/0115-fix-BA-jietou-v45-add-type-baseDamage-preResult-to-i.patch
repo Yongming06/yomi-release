@@ -1,0 +1,26 @@
+From d57735fdc19ed523b71b7332095d8006c49b614d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:40:01 +0800
+Subject: [PATCH 115/150] fix(BA): jietou v45 - add type/baseDamage/preResult
+ to inner event
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index a1e3d3e2b..03eabf24c 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3613,6 +3613,11 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		next.multitarget = !!info.multitarget;
+ 		if (info.forceDie) next.forceDie = true;
+ 		if (info.forceOut) next.includeOut = true;
++		// yomiJietouV45（按复查补充）：type/baseDamage/preResult 在引擎的主动技链里也会设，
++		//   缺失时改伤/重算链路会读到 undefined（content.ts:10353 / 10752-10753）。
++		next.type = "card";
++		next.baseDamage = event.baseDamage;
++		next.preResult = event.preResult;
+ 		next.setContent(info.content);
+ 		if (get.itemtype(event.targets) == "players") {
+ 			next.targets = event.targets.slice(0);

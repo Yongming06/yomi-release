@@ -1,0 +1,546 @@
+From 1bf67812c631257551c4e1da7b4a148de9dddd5a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 21:47:25 +0800
+Subject: [PATCH 066/150] feat(BA batch03): Shiroko-swim/Shiroko-terror 9
+ skills; hoist ai.check to top-level check (16 sites); fix jiuji event.dying
+
+---
+ apps/core/character/yomi_char_ba/character.js |  16 +
+ .../character/yomi_char_ba/characterTitle.js  |   4 +
+ apps/core/character/yomi_char_ba/skill.js     | 341 +++++++++++++++---
+ apps/core/character/yomi_char_ba/translate.js |  29 ++
+ 4 files changed, 338 insertions(+), 52 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
+index e41dcc4a3..a2504de14 100644
+--- a/apps/core/character/yomi_char_ba/character.js
++++ b/apps/core/character/yomi_char_ba/character.js
+@@ -202,6 +202,22 @@ const characters = {
+ 		skills: ["yomi_ba_dongyin", "yomi_ba_huanlu"],
+ 	},
+ 
++
++	// ——— 批次 03：白子（泳装）/ 白子（恐怖）———
++	yomi_ba_shiroko_swim: {
++		sex: "female",
++		group: "abydos",
++		hp: 3,
++		skills: ["yomi_ba_zhiyuan4", "yomi_ba_kaidiao", "yomi_ba_liandiao", "yomi_ba_dadiao"],
++	},
++	yomi_ba_shiroko_terror: {
++		sex: "female",
++		group: "abydos",
++		hp: 3,
++		// 【炮火】是衍生技：不进 skills 列表，由【召机】的 derivation + addTempSkill 发放
++		skills: ["yomi_ba_zhaoji", "yomi_ba_silei", "yomi_ba_zhengji"],
++	},
++
+ };
+ 
+ export default characters;
+diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
+index 1e3658cbf..2dc2e41a0 100644
+--- a/apps/core/character/yomi_char_ba/characterTitle.js
++++ b/apps/core/character/yomi_char_ba/characterTitle.js
+@@ -30,6 +30,10 @@ const characterTitles = {
+ 	yomi_ba_shiroko: "#y柔女悍匪",
+ 	yomi_ba_shiroko_ride: "#y骑行少女",
+ 
++
++	yomi_ba_shiroko_swim: "#y泳装少女",
++	yomi_ba_shiroko_terror: "#y恐怖死神",
++
+ };
+ 
+ export default characterTitles;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7b80d9ab..361be2aec 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1996,11 +1996,11 @@ const skillsBatch02 = {
+ 			// 0 点伤害也要真的结算（临战爱丽丝的【解放】会把它变成 1 点）
+ 			for (const target of targets) await damageSkill(target, 0, player);
+ 		},
++		check(event, player) {
++			return !player.countCards("h", { name: "sha" });
++		},
+ 		ai: {
+ 			// 手里没有【杀】才发动（避免泄露手牌）
+-			check(event, player) {
+-				return !player.countCards("h", { name: "sha" });
+-			},
+ 		},
+ 	},
+ 	// 光剑：出牌阶段限两次，弃两张牌，获得一个「光」（上限 2）
+@@ -2386,10 +2386,8 @@ const skillsBatch02 = {
+ 			if (!targets || !targets.length) return;
+ 			await targets[0].recover();
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return game.hasPlayer(current => current.isIn() && current.hp < current.maxHp && (current === player || get.attitude(player, current) > 0));
+-			},
++		check(event, player) {
++			return game.hasPlayer(current => current.isIn() && current.hp < current.maxHp && (current === player || get.attitude(player, current) > 0));
+ 		},
+ 	},
+ 	// 暴击（第一份）：每轮限一次，一名角色回合开始时弃一张牌，其本回合内判定黑色则伤害翻倍
+@@ -2416,12 +2414,10 @@ const skillsBatch02 = {
+ 			target.addTempSkill("yomi_ba_baoji_buff", { player: "phaseAfter" });
+ 			game.log(player, "对", target, "发动了【暴击】");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				// 只给「本回合可能造成伤害」的自己人或自己
+-				const target = event.player;
+-				return (target === player || get.attitude(player, target) > 0) && player.countCards("he") > 0;
+-			},
++		check(event, player) {
++			// 只给「本回合可能造成伤害」的自己人或自己
++			const target = event.player;
++			return (target === player || get.attitude(player, target) > 0) && player.countCards("he") > 0;
+ 		},
+ 	},
+ 	yomi_ba_baoji_buff: {
+@@ -2538,10 +2534,8 @@ const skillsBatch02 = {
+ 			target.addSkill("yomi_ba_suijia_buff");
+ 			game.log(player, "令", target, "受到的下一次伤害+1");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return player.countCards("he") > 0 && game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0);
+-			},
++		check(event, player) {
++			return player.countCards("he") > 0 && game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0);
+ 		},
+ 	},
+ 	yomi_ba_suijia_buff: {
+@@ -2592,10 +2586,8 @@ const skillsBatch02 = {
+ 		async content(event, trigger, player) {
+ 			await player.recover();
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return player.hp < player.maxHp;
+-			},
++		check(event, player) {
++			return player.hp < player.maxHp;
+ 		},
+ 	},
+ 
+@@ -2690,10 +2682,8 @@ const skillsBatch02 = {
+ 			player.addTempSkill("yomi_ba_jiejing_buff", { player: "phaseAfter" });
+ 			game.log(player, "的【捷径】使此牌伤害+1");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return isDamageCard(event.card);
+-			},
++		check(event, player) {
++			return isDamageCard(event.card);
+ 		},
+ 	},
+ 	yomi_ba_jiejing_buff: {
+@@ -2743,10 +2733,8 @@ const skillsBatch02 = {
+ 			target.storage.yomi_ba_pojia3_end = player.phaseNumber + 1;
+ 			game.log(player, "对", target, "发动了【破甲】");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return get.attitude(player, event.player) < 0;
+-			},
++		check(event, player) {
++			return get.attitude(player, event.player) < 0;
+ 		},
+ 	},
+ 	yomi_ba_pojia3_buff: {
+@@ -2825,10 +2813,8 @@ const skillsBatch02 = {
+ 			player.storage.yomi_ba_lanjiao_done = turnKey;
+ 			await player.changeHujia(1);
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return event.num > 0;
+-			},
++		check(event, player) {
++			return event.num > 0;
+ 		},
+ 	},
+ 
+@@ -2932,10 +2918,8 @@ const skillsBatch02 = {
+ 			if (!targets || !targets.length) return;
+ 			await targets[0].changeHujia(1);
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return game.hasPlayer(current => current.isIn());
+-			},
++		check(event, player) {
++			return game.hasPlayer(current => current.isIn());
+ 		},
+ 	},
+ 
+@@ -2976,10 +2960,8 @@ const skillsBatch02 = {
+ 			// 本体【据峻】jujun 同款：交给引擎解析目标（会正确处理帷幕/前排等目标侧限制），不要手搓目标列表
+ 			await player.chooseUseTarget({ name: "wanjian", isCard: true }, true, "漏水：请选择【万箭齐发】的目标");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0);
+-			},
++		check(event, player) {
++			return game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0);
+ 		},
+ 	},
+ 	// 出水：锁定技，其它角色以多个角色为目标时你获得两个「水」（上限 10）；每持有五个，【万箭齐发】伤害+1
+@@ -3191,14 +3173,14 @@ const skillsBatch03 = {
+ 	yomi_ba_jiuji: {
+ 		trigger: { global: "dying" },
+ 		filter(event, player) {
+-			const target = event.dying;
++			const target = event.player;
+ 			if (!target || target === player || target.hp >= 1) return false;
+ 			if (!player.countCards("he")) return false;
+ 			// 「每回合一次」由 yomi_ba_jiuji_reset 在 phaseBegin 清标记
+ 			return !player.storage.yomi_ba_jiuji_used;
+ 		},
+ 		async content(event, trigger, player) {
+-			const target = trigger.dying;
++			const target = trigger.player;
+ 			const { bool } = await player
+ 				.chooseToDiscard({
+ 					prompt: `救济：弃一张牌，令${get.translation(target)}回复体力至1`,
+@@ -3212,11 +3194,9 @@ const skillsBatch03 = {
+ 			await target.recover(1 - target.hp);
+ 			game.log(player, "发动【救济】令", target, "回复至 1 点体力");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				const target = event.dying;
+-				return !!target && get.attitude(player, target) > 0 && player.countCards("he") > 0;
+-			},
++		check(event, player) {
++			const target = event.player;
++			return !!target && get.attitude(player, target) > 0 && player.countCards("he") > 0;
+ 		},
+ 		group: ["yomi_ba_jiuji_reset"],
+ 	},
+@@ -3297,10 +3277,8 @@ const skillsBatch03 = {
+ 			await player.recover(1);
+ 			game.log(player, "发动【动饮】回复了 1 点体力");
+ 		},
+-		ai: {
+-			check(event, player) {
+-				return player.hp < player.maxHp;
+-			},
++		check(event, player) {
++			return player.hp < player.maxHp;
+ 		},
+ 	},
+ 	// 环陆：锁定技，场上没有【木牛流马】时，将【木牛流马】置入你的宝物区。
+@@ -3375,6 +3353,265 @@ const skillsBatch03 = {
+ 			}
+ 		},
+ 	},
++
++	// ————————————————————————————————————————————————
++	// 0031 白子（泳装）（hp 3）—— 支援 / 开钓 / 练钓 / 大钓
++	// ————————————————————————————————————————————————
++	// 支援：与既有 yomi_ba_zhiyuan / 2 / 3 卡面逐字相同 → 复用工厂
++	...makeZhiyuan("yomi_ba_zhiyuan4"),
++	// 开钓：游戏开始时，场上每有一名其它角色，你摸一张牌。（至多摸五张）
++	yomi_ba_kaidiao: {
++		forced: true,
++		locked: true,
++		trigger: { global: "gameStart" },
++		async content(event, trigger, player) {
++			const num = Math.min(5, game.countPlayer(cur => cur !== player));
++			if (num <= 0) return;
++			await player.draw(num);
++			game.log(player, `发动【开钓】摸了 ${num} 张牌`);
++		},
++	},
++	// 练钓：每轮限一次，任意角色的摸牌阶段，你可令其多摸一张牌。
++	yomi_ba_liandiao: {
++		round: 1,
++		trigger: { global: "phaseDrawBegin2" },
++		filter(event, player) {
++			return !!event.player && typeof event.num === "number";
++		},
++		async content(event, trigger, player) {
++			trigger.num++;
++			game.log(player, "发动【练钓】令", trigger.player, "多摸一张牌");
++		},
++		check(event, player) {
++			return event.player === player || get.attitude(player, event.player) > 0;
++		},
++	},
++	// 大钓：每轮限一次，其它角色的出牌阶段开始时，你可以弃两张牌，以对一名其它角色造成一点伤害。
++	//   那之后，令其本回合将要受到伤害时进行一次判定，若结果为黑色，此伤害+1。
++	yomi_ba_dadiao: {
++		round: 1,
++		trigger: { global: "phaseUseBegin" },
++		filter(event, player) {
++			return event.player !== player && player.countCards("he") >= 2 && game.hasPlayer(cur => cur !== player);
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player
++				.chooseToDiscard({ prompt: "大钓：弃两张牌", position: "he", selectCard: 2 })
++				.set("ai", card => 6 - get.value(card))
++				.forResult();
++			if (!bool) return;
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "大钓：选择一名其它角色，对其造成 1 点伤害",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			await target.damage(1, player);
++			// 「那之后」：其本回合将要受到伤害时判定，黑色则伤害+1
++			//   持续到「本回合结束」→ 用 { global: "phaseAfter" }（本项目既定写法）
++			target.addTempSkill("yomi_ba_dadiao_buff", { global: "phaseAfter" });
++			game.log(player, "发动【大钓】：", target, "本回合内受到伤害时判定，黑色则伤害+1");
++		},
++		check(event, player) {
++			return (
++				player.countCards("he") >= 2 &&
++				game.hasPlayer(cur => cur !== player && get.attitude(player, cur) < 0)
++			);
++		},
++	},
++	yomi_ba_dadiao_buff: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { player: "damageBegin3" },
++		filter(event, player) {
++			return event.num > 0;
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player.judge(card => (get.color(card) === "black" ? 1 : 0)).forResult();
++			if (!bool) return;
++			trigger.num++;
++			game.log(player, "的【大钓】判定为黑色，此伤害+1");
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0032 白子（恐怖）（hp 3）—— 召机 / 死雷 / 整机 / 炮火（衍生技）
++	// ————————————————————————————————————————————————
++	// 召机：出牌阶段限一次，你可以弃一张牌，流失一点体力，以直到你的下个回合开始，获得「炮火」。
++	//   那之后，你可以选择一名其它角色，视为你对其使用一张无距离限制的雷【杀】。
++	yomi_ba_zhaoji: {
++		enable: "phaseUse",
++		usable: 1,
++		// 【炮火】是卡面写明的**衍生技** → 不进 character.skills，由本技能运行时发放；
++		//   写 derivation 会让引擎技能浮窗列出「—— 衍生技能 ——」（本体原生做法）
++		derivation: ["yomi_ba_paohuo"],
++		filter(event, player) {
++			return player.countCards("he") > 0;
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player
++				.chooseToDiscard({
++					prompt: "召机：弃一张牌并流失 1 点体力，以获得「炮火」",
++					position: "he",
++					selectCard: 1,
++				})
++				.set("ai", card => 6 - get.value(card))
++				.forResult();
++			if (!bool) return;
++			await player.loseHp(1);
++			// 「直到你的下个回合开始」→ { player: "phaseBegin" } 正是「自己下个回合开始时摘掉」
++			player.addTempSkill("yomi_ba_paohuo", { player: "phaseBegin" });
++			game.log(player, "发动【召机】获得了衍生技【炮火】");
++			// 那之后：可选，视为对一名其它角色使用一张无距离限制的雷【杀】
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "召机：是否视为对一名其它角色使用一张无距离限制的雷【杀】？",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			// 本体惯用写法（单目标杀）：**不写 isCard**，靠 addCount:false 免次数限制；
++			//   自行指定目标即绕过攻击范围（无距离限制）
++			await player.useCard({ name: "sha", nature: "thunder" }, targets[0]).set("addCount", false);
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	// 死雷：锁定技，你将要造成雷电属性伤害时，进行一次判定，若结果为黑色，此伤害+1。
++	yomi_ba_silei: {
++		forced: true,
++		locked: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return event.num > 0 && event.nature === "thunder";
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player.judge(card => (get.color(card) === "black" ? 1 : 0)).forResult();
++			if (!bool) return;
++			trigger.num++;
++			game.log(player, "的【死雷】判定为黑色，雷电伤害+1");
++		},
++	},
++	// 炮火（**衍生技**，由【召机】发放）：你将要造成伤害时，可以进行一次判定，若结果为黑色，此伤害翻倍。
++	yomi_ba_paohuo: {
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return event.num > 0;
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player.judge(card => (get.color(card) === "black" ? 1 : 0)).forResult();
++			if (!bool) return;
++			trigger.num *= 2;
++			game.log(player, "的【炮火】判定为黑色，此伤害翻倍");
++		},
++		check(event, player) {
++			return event.player !== player && get.attitude(player, event.player) < 0;
++		},
++	},
++	// 整机：你陷入濒死时，可以摸四张牌，使你的剩余体力变为0并继续游戏，其不会变为0以下。
++	//   到你的下下个回合结束前，若你的体力回复至上限，解除此状态，
++	//   本技能从那时起算直到你的下下个回合结束不可发动；否则在你的下下个回合结束时，你死亡。
++	yomi_ba_zhengji: {
++		trigger: { player: "dying" },
++		filter(event, player) {
++			return (
++				event.player === player && !player.storage.yomi_ba_zhengji_active && !player.storage.yomi_ba_zhengji_ban
++			);
++		},
++		async content(event, trigger, player) {
++			// 濒死事件三步（content.ts:12396 起）：
++			//   ① `await event.trigger("dying")` ← 本技能在这里
++			//   ② `if (player.hp > 0 || event.nodying)` → 收尾并 event.finish()
++			//   ③ 只有走到这里才 `await player.die()`（content.ts:12448）
++			// 所以在这里置 `nodying = true` 就是原生「不死」开关（引擎自己的 player.nodying 同款）
++			await player.draw(4);
++			trigger.nodying = true;
++			player.hp = 0;
++			player.storage.yomi_ba_zhengji_active = true;
++			player.storage.yomi_ba_zhengji_turns = 2; // 「下下个回合结束」倒计时
++			game.log(player, "发动【整机】：体力变为 0 并继续游戏（不会低于 0）");
++		},
++		// 不发动＝必死，任何保命机会都更优
++		ai: { check: () => true },
++		group: ["yomi_ba_zhengji_alive", "yomi_ba_zhengji_exit"],
++	},
++	// 状态期间的「体力下限 0」——用户 2026-10-10 追加的硬要求
++	yomi_ba_zhengji_alive: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { player: "dying" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_zhengji_active && event.player === player;
++		},
++		async content(event, trigger, player) {
++			// 无论受了多少伤害 / 流失多少体力，一律拦在这里：
++			//   nodying → 第二步直接 finish；再把体力钳回 0
++			trigger.nodying = true;
++			if (player.hp < 0) player.hp = 0;
++			game.log(player, "的【整机】令其体力不会低于 0");
++		},
++	},
++	yomi_ba_zhengji_exit: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		// phaseBegin / phaseEnd 是**回合级**（content.ts:4841/4913：整个回合跑完才 fire 一次），
++		//   不是每个小阶段一次 —— 已核对源码
++		trigger: { player: ["phaseBegin", "phaseEnd", "changeHp"] },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_zhengji_active || typeof player.storage.yomi_ba_zhengji_ban === "number";
++		},
++		async content(event, trigger, player) {
++			const st = player.storage;
++			if (trigger.name === "changeHp") {
++				// 解除条件：到你的下下个回合结束**前**，体力回复至上限
++				if (st.yomi_ba_zhengji_active && player.hp >= player.maxHp) {
++					delete st.yomi_ba_zhengji_active;
++					delete st.yomi_ba_zhengji_turns;
++					// 「从此刻起算直到你的下下个回合结束不可发动」：
++					//   自己回合内解除 → 还要过「本回合 + 下个回合 + 下下个回合」三次回合结束
++					//   他人回合内解除 → 只需过「下个回合 + 下下个回合」两次
++					st.yomi_ba_zhengji_ban = _status.currentPhase === player ? 3 : 2;
++					game.log(player, "的【整机】状态解除（体力已回复至上限）");
++				}
++				return;
++			}
++			if (trigger.name === "phaseBegin") {
++				if (st.yomi_ba_zhengji_active) st.yomi_ba_zhengji_turns--;
++				// 倒计时已在上一回合结束归零 → 从本回合起可以再次发动（删键，避免 0 被当假值提前/滞后解禁）
++				if (st.yomi_ba_zhengji_ban === 0) delete st.yomi_ba_zhengji_ban;
++				return;
++			}
++			// phaseEnd：不可发动窗口按「自己回合结束」递减
++			if (typeof st.yomi_ba_zhengji_ban === "number" && st.yomi_ba_zhengji_ban > 0) st.yomi_ba_zhengji_ban--;
++			// phaseEnd：到点还没回复满 → 死亡（先摘状态，否则会被 alive 载体拦下）
++			if (st.yomi_ba_zhengji_active && st.yomi_ba_zhengji_turns <= 0) {
++				delete st.yomi_ba_zhengji_active;
++				delete st.yomi_ba_zhengji_turns;
++				delete st.yomi_ba_zhengji_ban;
++				game.log(player, "的【整机】到期未回复至上限，死亡");
++				await player.die();
++				return;
++			}
++		},
++	},
++
+ };
+ 
+ Object.assign(skills, skillsBatch03);
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index 90131523e..1c65acf25 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -569,6 +569,35 @@ const translates = {
+ 		"锁定技，场上没有【木牛流马】时，将【木牛流马】置入你的宝物区。其它角色若发动【木牛流马】的扣置牌效果，则必须将其移至其下家的宝物区。其它角色若于其出牌阶段未发动过【木牛流马】的扣置牌效果，该阶段结束时，该【木牛流马】移至下家的宝物区并令你摸三张牌。"
+ 	),
+ 
++
++	// —— 批次 03：白子（泳装）/ 白子（恐怖）——
++	yomi_ba_shiroko_swim: "白子（泳装）",
++	yomi_ba_shiroko_terror: "白子（恐怖）",
++
++	...K("yomi_ba_zhiyuan4", "支援", "锁定技，包括多名角色为目标的效果对你造成的伤害-1。"),
++	...K("yomi_ba_kaidiao", "开钓", "游戏开始时，场上每有一名其它角色，你摸一张牌。（至多摸五张）"),
++	...K("yomi_ba_liandiao", "练钓", "每轮限一次，任意角色的摸牌阶段，你可令其多摸一张牌。"),
++	...K(
++		"yomi_ba_dadiao",
++		"大钓",
++		"每轮限一次，其它角色的出牌阶段开始时，你可以弃两张牌，以对一名其它角色造成一点伤害。那之后，令其本回合将要受到伤害时进行一次判定，若结果为黑色，此伤害+1。"
++	),
++	...K("yomi_ba_dadiao_buff", "大钓", "（内部载体）本回合内受到伤害时判定，黑色则此伤害+1。"),
++	...K(
++		"yomi_ba_zhaoji",
++		"召机",
++		"出牌阶段限一次，你可以弃一张牌，流失一点体力，以直到你的下个回合开始，获得「炮火」。那之后，你可以选择一名其它角色，视为你对其使用一张无距离限制的雷【杀】。"
++	),
++	...K("yomi_ba_silei", "死雷", "锁定技，你将要造成雷电属性伤害时，进行一次判定，若结果为黑色，此伤害+1。"),
++	...K(
++		"yomi_ba_zhengji",
++		"整机",
++		"你陷入濒死时，可以摸四张牌，使你的剩余体力变为0并继续游戏，其不会变为0以下。到你的下下个回合结束前，若你的体力回复至上限，解除此状态，本技能从那时起算直到你的下下个回合结束不可发动；否则在你的下下个回合结束时，你死亡。"
++	),
++	...K("yomi_ba_zhengji_alive", "整机", "（内部载体）状态期间体力不会低于 0：拦截濒死事件并把体力钳回 0。"),
++	...K("yomi_ba_zhengji_exit", "整机", "（内部载体）结算整机的解除条件、不可发动窗口与到期死亡。"),
++	...K("yomi_ba_paohuo", "炮火", "衍生技，你将要造成伤害时，可以进行一次判定，若结果为黑色，此伤害翻倍。"),
++
+ };
+ 
+ 

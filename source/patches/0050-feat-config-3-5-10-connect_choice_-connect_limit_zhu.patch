@@ -1,0 +1,47 @@
+From 21010175dd0aa3549aa5fb1f7d6c6a36133b7e2f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 17:16:09 +0800
+Subject: [PATCH 050/150] =?UTF-8?q?feat(config):=20=E8=BA=AB=E4=BB=BD?=
+ =?UTF-8?q?=E5=9C=BA=E5=80=99=E9=80=89=E6=AD=A6=E5=B0=86=E6=95=B0=203~5=20?=
+ =?UTF-8?q?=E2=86=92=2010=EF=BC=88=E5=B9=B6=E5=86=99=E5=85=A8=20connect=5F?=
+ =?UTF-8?q?choice=5F*=20/=20connect=5Flimit=5Fzhu=3Doff=EF=BC=89=EF=BC=8C?=
+ =?UTF-8?q?=E9=81=BF=E5=85=8D=E9=80=89=E5=AE=8C=E8=BA=AB=E4=BB=BD=E5=90=8E?=
+ =?UTF-8?q?=E5=80=99=E9=80=89=E8=BF=87=E5=B0=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/game/config.json | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/apps/core/game/config.json b/apps/core/game/config.json
+index 54db4f645..0d4c39745 100644
+--- a/apps/core/game/config.json
++++ b/apps/core/game/config.json
+@@ -374,14 +374,20 @@
+         ]
+       ],
+       "choice": {
+-        "zhu": 3,
+-        "zhong": 4,
+-        "nei": 5,
+-        "fan": 3
++        "zhu": 10,
++        "zhong": 10,
++        "nei": 10,
++        "fan": 10
+       },
+       "show_identity": true,
+       "difficulty": "normal",
+-      "dierestart": true
++      "dierestart": true,
++      "connect_choice_zhu": 10,
++      "connect_choice_zhong": 10,
++      "connect_choice_nei": 10,
++      "connect_choice_fan": 10,
++      "connect_choice_commoner": 10,
++      "connect_limit_zhu": "off"
+     },
+     "guozhan": {
+       "difficulty": "normal",

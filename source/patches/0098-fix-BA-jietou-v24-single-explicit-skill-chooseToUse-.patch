@@ -1,0 +1,97 @@
+From 64737af82e2d6c75006859d7bf85b0b27ce4fd3a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 13:11:42 +0800
+Subject: [PATCH 098/150] fix(BA): jietou v24 - single explicit-skill
+ chooseToUse carrying the skill's own selection fields
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 74 +++++++++++++----------
+ 1 file changed, 41 insertions(+), 33 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d1ae599e4..17a6d0a64 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3673,41 +3673,49 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 			} catch (e) {
+ 				console.error("[姐头·诊断] 清理前置态失败：", e);
+ 			}
+-			// yomiJietouV22（B）：把三个短路条件落盘，便于下次直接定案
+-			console.error(
+-				"[姐头·诊断] 弹出前状态：",
+-				"event.skill=", (_status.event && _status.event.skill) || null,
+-				"_status.noconfirm=", !!_status.noconfirm,
+-				"event.noconfirm=", !!(_status.event && _status.event.noconfirm),
+-				"noSelected=", typeof get.noSelected === "function" ? get.noSelected() : "n/a",
+-			);
+-			const prompt = `视为${get.translation(owner)}发动【${get.translation(copied)}】（请点下面的技能按钮来发动）`;
+-			// yomiJietouV23（A）：不再传 noconfirm（复查：chooseToUse 会展开 params，画蛇添足）
+-			let res = await owner.chooseToUse({
+-				prompt: prompt,
+-				filterCard: (card, player, event) => !!(event && event.skill),
+-			});
+-			// yomiJietouV23（B）：若这次什么都没发生（按钮区为空 / 直接被取消 → 返回空结果），
+-			//   改用「指定技能」的方式重试：引擎会跳过技能按钮区，直接进入这个技能自己的
+-			//   filterCard/selectCard/filterTarget/selectTarget 流程 —— 正是我们要的界面。
+-			if (!res || !res.bool) {
+-				console.error("[姐头·诊断] 第一次 chooseToUse 未生效，改用指定技能方式重试：", useId);
+-				try {
+-					delete _status.noconfirm;
+-					if (ui.selected) {
+-						ui.selected.cards = [];
+-						ui.selected.targets = [];
+-					}
+-					if (typeof game.uncheck === "function") game.uncheck();
+-				} catch (e) {
+-					console.error("[姐头·诊断] 重试前清理失败：", e);
++			// yomiJietouV24：直接走「指定技能」这条路 —— 它**不依赖技能按钮区**，
++			//   并且把被复制技能自己的选牌/选目标要求原样挂到这次调用上，
++			//   否则引擎会按「普通出牌」处理（用户实测：只能一张张出牌且没有效果）。
++			try {
++				delete _status.noconfirm;
++				if (ui.selected) {
++					ui.selected.cards = [];
++					ui.selected.targets = [];
+ 				}
+-				res = await owner.chooseToUse({
+-					prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】`,
+-					skill: useId,
+-				});
+-				console.error("[姐头·诊断] 重试结果：", res && res.bool, res && res.skill);
++				if (typeof game.uncheck === "function") game.uncheck();
++			} catch (e) {
++				console.error("[姐头·诊断] 清理前置态失败：", e);
++			}
++			const shimInfo = lib.skill[useId] || {};
++			const useArgs = {
++				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】`,
++				skill: useId,
++			};
++			for (const key of [
++				"filterCard",
++				"selectCard",
++				"position",
++				"filterTarget",
++				"selectTarget",
++				"filterOk",
++				"complexCard",
++				"complexTarget",
++				"multitarget",
++				"multiline",
++				"selectCard2",
++			]) {
++				if (shimInfo[key] !== undefined) useArgs[key] = shimInfo[key];
+ 			}
++			console.error(
++				"[姐头·诊断] 指定技能调用：",
++				useId,
++				"selectCard=", useArgs.selectCard,
++				"position=", useArgs.position,
++				"hasFilterCard=", useArgs.filterCard !== undefined,
++				"hasFilterTarget=", useArgs.filterTarget !== undefined,
++				"selectTarget=", useArgs.selectTarget,
++			);
++			const res = await owner.chooseToUse(useArgs);
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+ 		} finally {
+ 			if (granted && owner.hasSkill(useId) && lib.skill[useId]) {

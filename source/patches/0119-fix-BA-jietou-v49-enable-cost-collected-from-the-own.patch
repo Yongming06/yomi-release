@@ -1,0 +1,89 @@
+From dff1a369f603c202ee0fccbe7b358bfe0f9537cc Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 16:09:31 +0800
+Subject: [PATCH 119/150] fix(BA): jietou v49 - enable cost collected from the
+ owner again
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 53 +++++++++++++++++++----
+ 1 file changed, 44 insertions(+), 9 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d7b31e6a0..ec3389f8e 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3534,6 +3534,7 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 	const copied = self._yomiCopied || meta.copied || player.storage.yomi_ba_jietou_copied;
+ 	const owner = self._yomiOwner || meta.owner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
++	let yomiEnablePaid = []; // yomiJietouV49：enable 路径由原主支付的牌（供 runContent 转交）
+ 	if (!info || !owner || !owner.isIn()) {
+ 		event.result = { bool: false };
+ 		return;
+@@ -3649,9 +3650,39 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	// yomiJietouV29c：enable 类 —— 壳由**莉音**使用（她的出牌阶段，按钮正常）；代价向原主收、效果以原主跑。
+ 	// yomiJietouV38：enable 类 —— 壳由莉音原生使用（她的阶段、按钮正常）；
+ 	//   代价由引擎原生流程按其声明收取（莉音支付），此处只把「处理」交给原主。
++	// yomiJietouV49：enable 类 —— 壳由莉音使用（按钮正常），但**代价向原主收、效果以原主跑**，
++	//   并在收取与结算期间把操作权切给原主（人类模式），这样玩家看到的就是原主的界面。
+ 	if (self._yomiEnablePath) {
+-		console.error("[姐头·诊断] enable 分支进入：", copied, "event.cards=", (event.cards && event.cards.length) || 0);
+-		await yomiJietouRunAs(owner, () => runContent(owner));
++		const info2 = lib.skill[copied] || {};
++		console.error("[姐头·诊断] enable 分支进入：", copied, "cost=", typeof info2.cost,
++			"filterCard=", info2.filterCard, "selectCard=", info2.selectCard, "position=", info2.position);
++		await yomiJietouRunAs(owner, async () => {
++			const selfCost = info2.discard === false || info2.lose === false || !!info2.viewAs;
++			if (!selfCost && typeof info2.cost === "function") {
++				const costEvent = game.createEvent(`${copied}_cost`);
++				costEvent.player = owner;
++				costEvent.triggername = event.triggername;
++				costEvent.skill = copied;
++				costEvent.setContent(info2.cost);
++				const r = await costEvent.forResult();
++				console.error("[姐头·诊断] enable：原技能 cost 结果 =", r && r.bool);
++				if (!r || !r.bool) return;
++			} else if (!selfCost && (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined)) {
++				const r = await owner
++					.chooseToDiscard({
++						prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择要弃置的牌`,
++						position: info2.position || "he",
++						selectCard: info2.selectCard !== undefined ? info2.selectCard : 1,
++						filterCard: typeof info2.filterCard === "function" ? info2.filterCard : undefined,
++						forced: true,
++					})
++					.forResult();
++				console.error("[姐头·诊断] enable：原主选牌结果 =", r && r.bool, (r && r.cards && r.cards.length) || 0);
++				if (!r || !r.bool || !r.cards || !r.cards.length) return;
++				yomiEnablePaid = r.cards.slice(0);
++			}
++			await runContent(owner);
++		});
+ 		return;
+ 	}
+ 	// 触发类：触发时机跟莉音，但结算以原主为主体、选择由你来做
+@@ -3919,13 +3950,17 @@ function yomiJietouArm(operator, owner, copied) {
+ 			shim.discard = false;
+ 			shim.lose = false;
+ 		}
+-		// yomiJietouV38：**保留全部原生声明**（filterCard/selectCard/position/filterTarget/selectTarget/filterOk）——
+-		//   引擎的 chooseToUse → useSkill 原生流程会据此收代价（莉音发动即莉音支付）并按原判据选目标；
+-		//   我方 content 只负责「以原主为主体跑原实现」。
+-		// yomiJietouV47：代价的**支付者**是壳持有者（莉音）—— 引擎 useSkill 里是 `player.discard(cards)`
+-		//   （content.ts:10493），符合用户口径「我发动 → 我弃牌」。
+-		//   只有原技能自带 cost 函数时（useSkill 不执行 info.cost），才由我方壳的 cost 顶替。
+-		if (typeof info.cost !== "function") delete shim.cost;
++		// yomiJietouV49：enable 壳**不声明任何代价**，也不让引擎收 —— 因为壳挂在莉音身上，
++		//   引擎原生收代价会算到**莉音**头上（实机：莉音也弃了牌、视角没切到原主）。
++		//   代价改由壳的 content **向原主收取**（用户口径：处理看原主、操作看莉音）。
++		shim.discard = false;
++		shim.lose = false;
++		delete shim.filterCard;
++		delete shim.selectCard;
++		delete shim.position;
++		delete shim.filterTarget;
++		delete shim.selectTarget;
++		delete shim.filterOk;
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",

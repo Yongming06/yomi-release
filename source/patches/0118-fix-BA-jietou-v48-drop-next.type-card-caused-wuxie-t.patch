@@ -1,0 +1,26 @@
+From fdda180e123edf6e91066b78d25c3911201129f6 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:52:35 +0800
+Subject: [PATCH 118/150] fix(BA): jietou v48 - drop next.type=card (caused
+ wuxie trigger crash)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 4c1e702cf..d7b31e6a0 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3615,7 +3615,10 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		if (info.forceOut) next.includeOut = true;
+ 		// yomiJietouV45（按复查补充）：type/baseDamage/preResult 在引擎的主动技链里也会设，
+ 		//   缺失时改伤/重算链路会读到 undefined（content.ts:10353 / 10752-10753）。
+-		next.type = "card";
++		// yomiJietouV48：**不要设 next.type = "card"** —— 它会让引擎把「出牌类」触发器
++		//   （如 card/standard.js 的 _wuxie：trigger 为 useCardToBegin/phaseJudge）安排到这个**技能事件**上，
++		//   而技能事件没有 .card → 实机崩溃：standard.js:4231 Cannot read 'storage' of undefined。
++		//   （v45 按复查「type 不会崩」的建议加过，实测会崩，撤掉。）
+ 		next.baseDamage = event.baseDamage;
+ 		next.preResult = event.preResult;
+ 		// yomiJietouV46（复查的可选加固）：母事件带 customArgs/directHit 时不复制会丢效果

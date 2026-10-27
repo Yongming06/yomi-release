@@ -1,0 +1,165 @@
+From 40c8a1a49a8266c9aff57efda82aca75d0069fc1 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 09:12:37 +0800
+Subject: [PATCH 045/150] =?UTF-8?q?feat(dev):=20harness=20v16=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=E4=BC=A4=E5=AE=B3=E5=AE=A1=E8=AE=A1=EF=BC=88=E9=92=A9?=
+ =?UTF-8?q?=E4=BD=8F=20Player.prototype.damage=EF=BC=8C=E8=AE=B0=E5=BD=95?=
+ =?UTF-8?q?=E8=AF=B7=E6=B1=82/=E5=AE=9E=E9=99=85=E7=82=B9=E6=95=B0?=
+ =?UTF-8?q?=E3=80=81=E6=9D=A5=E6=BA=90=E3=80=81=E7=89=8C=E3=80=81=E4=BA=8B?=
+ =?UTF-8?q?=E4=BB=B6=E9=93=BE=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_damage_log.txt | 44 +++++++++++++++++++
+ apps/core/_yomi_devtools.js    | 78 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 122 insertions(+)
+ create mode 100644 apps/core/_yomi_damage_log.txt
+
+diff --git a/apps/core/_yomi_damage_log.txt b/apps/core/_yomi_damage_log.txt
+new file mode 100644
+index 000000000..c8c67bb74
+--- /dev/null
++++ b/apps/core/_yomi_damage_log.txt
+@@ -0,0 +1,44 @@
++01:12:15 | 无来源→曹操 | 请求undefined | 实际1 | 无属性 | 牌[] | 链[stdxiaoguo:0<-trigger:0<-arrangeTrigger:0<-phaseJieshu:0<-phase:9]
++01:12:16 | 无来源→曹操 | 请求undefined | 实际1 | 无属性 | 牌[雷杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:16 | 无来源→甘宁 | 请求undefined | 实际2 | 无属性 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_houfa_zhiren_watch:0<-trigger:0<-arrangeTrigger:0]
++01:12:18 | 无来源→甘宁 | 请求num(arg1, arg2, arg3) {
++			if (get.itemtype(arg1) == "position") {
++				return this.get(arg1, arg2, arg3).length;
++			} else if (arg1 == "s") {
++				if (typeof arg2 == "boolean") {
++					return game.expandSkills(this.getSkills(arg2).concat(lib.skill.global)).includes(arg3);
++				} else {
++					return game.expandSkills(this.getSkills().concat(lib.skill.global)).includes(arg2);
++				}
++			}
++		} | 实际1 | 无属性 | 牌[决斗【◈】] | 链[juedou:0<-useCard:12<-lijian:0<-useSkill:2<-chooseToUse:4]
++01:12:19 | 无来源→曹操 | 请求undefined | 实际2 | 无属性 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_ba_zuandan:0<-useSkill:2<-chooseToUse:4]
++01:12:19 | 无来源→曹操 | 请求undefined | 实际0 | 无属性 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_ba_zuandan:0<-useSkill:2<-chooseToUse:4]
++01:12:21 | 无来源→标乐进 | 请求undefined | 实际1 | 无属性 | 牌[杀【♦︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:23 | →貂蝉 | 请求1 | 实际1 | [object HTMLDivElement] | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++01:12:23 | 无来源→曹操 | 请求undefined | 实际0 | 无属性 | 牌[雷杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:24 | 无来源→优香（睡衣） | 请求undefined | 实际2 | 无属性 | 牌[火杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:26 | 无来源→标乐进 | 请求num(arg1, arg2, arg3) {
++			if (get.itemtype(arg1) == "position") {
++				return this.get(arg1, arg2, arg3).length;
++			} else if (arg1 == "s") {
++				if (typeof arg2 == "boolean") {
++					return game.expandSkills(this.getSkills(arg2).concat(lib.skill.global)).includes(arg3);
++				} else {
++					return game.expandSkills(this.getSkills().concat(lib.skill.global)).includes(arg2);
++				}
++			}
++		} | 实际1 | 无属性 | 牌[决斗【◈】] | 链[juedou:0<-useCard:12<-lijian:0<-useSkill:2<-chooseToUse:4]
++01:12:28 | 无来源→标乐进 | 请求undefined | 实际1 | 无属性 | 牌[杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:28 | 无来源→曹操 | 请求undefined | 实际0 | 无属性 | 牌[杀【♠︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++01:12:31 | 无来源→标乐进 | 请求num(arg1, arg2, arg3) {
++			if (get.itemtype(arg1) == "position") {
++				return this.get(arg1, arg2, arg3).length;
++			} else if (arg1 == "s") {
++				if (typeof arg2 == "boolean") {
++					return game.expandSkills(this.getSkills(arg2).concat(lib.skill.global)).includes(arg3);
++				} else {
++					return game.expandSkills(this.getSkills().concat(lib.skill.global)).includes(arg2);
++				}
++			}
++		} | 实际1 | 无属性 | 牌[决斗【◈】] | 链[juedou:0<-useCard:12<-lijian:0<-useSkill:2<-chooseToUse:4]
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 18964908c..9848cce4e 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -487,6 +487,7 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 			}
+ 		}
+ 		applySpeed();
++		installDamageAudit("批次开始");
+ 		enableAuto();
+ 		// 最多等 9 秒让它自己进局（选将界面就兜底点选）
+ 		for (let i = 0; i < 6 && !(ingame() && aliveCount() > 1); i++) {
+@@ -521,6 +522,83 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		running = false;
+ 	}
+ 
++	/* ---------- 伤害审计：记录每次伤害的请求值/实际值/来源/事件链 ---------- */
++	const DMGLOG = "_yomi_damage_log.txt";
++	let dmgBuf = [];
++	let dmgTimer = null;
++	async function flushDamageLog() {
++		if (!dmgBuf.length) return;
++		const chunk = dmgBuf.join("");
++		dmgBuf = [];
++		try {
++			const old = await readText(DMGLOG);
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: DMGLOG, data: Array.from(new TextEncoder().encode(old + chunk)) }),
++			});
++		} catch (e) {}
++	}
++	function logDamage(line) {
++		dmgBuf.push(line);
++		if (dmgBuf.length >= 20) {
++			flushDamageLog();
++		} else if (!dmgTimer) {
++			dmgTimer = setTimeout(() => {
++				dmgTimer = null;
++				flushDamageLog();
++			}, 5000);
++		}
++	}
++	function installDamageAudit(label) {
++		try {
++			const P = lib && lib.element && lib.element.Player;
++			if (!P || !P.prototype || typeof P.prototype.damage !== "function") return;
++			if (P.prototype.__yomiDamageHooked) return;
++			P.prototype.__yomiDamageHooked = true;
++			const orig = P.prototype.damage;
++			P.prototype.damage = function (params) {
++				let num, nature, source;
++				if (typeof params === "number") {
++					num = params;
++					source = arguments[1];
++					nature = arguments[2];
++				} else if (params && typeof params === "object") {
++					num = params.num;
++					source = params.source;
++					nature = params.nature;
++				}
++				const before = this.hp;
++				const chain = evtChain();
++				const card = (() => {
++					try {
++						const e = _status && _status.event;
++						return e && e.card ? get.translation(e.card) : "";
++					} catch (err) {
++						return "";
++					}
++				})();
++				const ev = orig.apply(this, arguments);
++				Promise.resolve(ev)
++					.then(() => {
++						const actual = before - this.hp;
++						logDamage(
++							new Date().toISOString().slice(11, 19) + " | " +
++								(source ? get.translation(source.name) : "无来源") + "→" + get.translation(this.name) +
++								" | 请求" + num + " | 实际" + actual +
++								" | " + (nature || "无属性") +
++								" | 牌[" + card + "] | 链[" + chain + "]\n"
++						);
++					})
++					.catch(() => {});
++				return ev;
++			};
++			console.log("[伤害审计] 已挂钩 Player.prototype.damage ✓（" + label + "）");
++		} catch (e) {
++			console.error("[伤害审计] 挂钩失败：", e);
++		}
++	}
++
+ 	/* ---------- 文件命令通道：助手可远程发起/停止测试 ---------- */
+ 	const CMD_FILE = "_yomi_auto_cmd.txt";
+ 	const CMD_KEY = "_yomi_auto_lastcmd";

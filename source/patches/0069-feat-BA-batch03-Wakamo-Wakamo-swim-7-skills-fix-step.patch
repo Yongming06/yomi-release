@@ -1,0 +1,338 @@
+From 20575924279332af34fa2d26a2ae129afb4c97f2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 22:11:31 +0800
+Subject: [PATCH 069/150] feat(BA batch03): Wakamo/Wakamo-swim 7 skills; fix
+ step-name checks to use event.triggername (4 skills)
+
+---
+ apps/core/character/yomi_char_ba/character.js |  15 ++
+ .../character/yomi_char_ba/characterTitle.js  |   4 +
+ apps/core/character/yomi_char_ba/skill.js     | 212 +++++++++++++++++-
+ apps/core/character/yomi_char_ba/translate.js |  15 ++
+ 4 files changed, 240 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
+index bb14f37ff..0ce8bf13c 100644
+--- a/apps/core/character/yomi_char_ba/character.js
++++ b/apps/core/character/yomi_char_ba/character.js
+@@ -233,6 +233,21 @@ const characters = {
+ 		skills: ["yomi_ba_xingyi", "yomi_ba_huanxing2", "yomi_ba_xingzhui2", "yomi_ba_bibao2"],
+ 	},
+ 
++
++	// ——— 批次 03：若藻 / 若藻（泳装）—— 百鬼夜行（卡面写「百鬼」）———
++	yomi_ba_wakamo: {
++		sex: "female",
++		group: "hyakkiyako",
++		hp: 3,
++		skills: ["yomi_ba_houpai4", "yomi_ba_huaxue", "yomi_ba_huazhan", "yomi_ba_xuji"],
++	},
++	yomi_ba_wakamo_swim: {
++		sex: "female",
++		group: "hyakkiyako",
++		hp: 3,
++		skills: ["yomi_ba_houpai5", "yomi_ba_qingre", "yomi_ba_huazhan2"],
++	},
++
+ };
+ 
+ export default characters;
+diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
+index afb9bf473..e77f8c0e6 100644
+--- a/apps/core/character/yomi_char_ba/characterTitle.js
++++ b/apps/core/character/yomi_char_ba/characterTitle.js
+@@ -38,6 +38,10 @@ const characterTitles = {
+ 	yomi_ba_mika: "#y魔女公主",
+ 	yomi_ba_mika_swim: "#y泳装公主",
+ 
++
++	yomi_ba_wakamo: "#y七囚人之首",
++	yomi_ba_wakamo_swim: "#y泳装囚首",
++
+ };
+ 
+ export default characterTitles;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d39bb5960..ebf70faae 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3374,10 +3374,10 @@ const skillsBatch03 = {
+ 		popup: false,
+ 		nopop: true,
+ 		trigger: { global: ["useSkill", "phaseUseBegin", "phaseUseEnd"] },
+-		filter(event, player) {
++		filter(event, player, triggername) {
+ 			// 只约束「其它角色」（卡面：「其它角色若……」）
+ 			if (!event.player || event.player === player) return false;
+-			if (event.name === "useSkill") {
++			if (triggername === "useSkill") {
+ 				// 木牛流马的扣置牌效果走 muniu_* 系列技能（本体 apps/core/card/extra.js）
+ 				return typeof event.skill === "string" && event.skill.indexOf("muniu") === 0;
+ 			}
+@@ -3386,13 +3386,15 @@ const skillsBatch03 = {
+ 		},
+ 		async content(event, trigger, player) {
+ 			const actor = trigger.player;
+-			if (trigger.name === "useSkill") {
++			// 步名必须用 event.triggername：content 的 trigger 是**被触发的事件本身**，
++			//   只有「触发名 == 事件名」时 trigger.name 才相等（content.ts:4273 传的是 event.triggername）
++			if (event.triggername === "useSkill") {
+ 				// 只打标记，**不在这里移牌**：useSkill 触发早于技能本体结算，
+ 				// 此时移走木牛流马会让本体 content 找不到它（extra.js:884 会直接弃掉扣置牌）
+ 				actor.storage.yomi_ba_huanlu_used = true;
+ 				return;
+ 			}
+-			if (trigger.name === "phaseUseBegin") {
++			if (event.triggername === "phaseUseBegin") {
+ 				delete actor.storage.yomi_ba_huanlu_used;
+ 				const muniu = yomiMuniuOf(actor);
+ 				// 兜底信号：本体每次扣置成功都会 muniu.storage.used++（extra.js:888）
+@@ -3641,7 +3643,7 @@ const skillsBatch03 = {
+ 		},
+ 		async content(event, trigger, player) {
+ 			const st = player.storage;
+-			if (trigger.name === "changeHp") {
++			if (event.triggername === "changeHp") {
+ 				// 解除条件：到你的下下个回合结束**前**，体力回复至上限
+ 				if (st.yomi_ba_zhengji_active && player.hp >= player.maxHp) {
+ 					delete st.yomi_ba_zhengji_active;
+@@ -3654,7 +3656,7 @@ const skillsBatch03 = {
+ 				}
+ 				return;
+ 			}
+-			if (trigger.name === "phaseBegin") {
++			if (event.triggername === "phaseBegin") {
+ 				if (st.yomi_ba_zhengji_active) st.yomi_ba_zhengji_turns--;
+ 				// 倒计时已在上一回合结束归零 → 从本回合起可以再次发动（删键，避免 0 被当假值提前/滞后解禁）
+ 				if (st.yomi_ba_zhengji_ban === 0) delete st.yomi_ba_zhengji_ban;
+@@ -3927,6 +3929,204 @@ const skillsBatch03 = {
+ 		},
+ 	},
+ 
++
++	// ————————————————————————————————————————————————
++	// 0035 若藻（hp 3，百鬼夜行）—— 后排 / 花雪 / 花占 / 蓄积
++	// ————————————————————————————————————————————————
++	// 后排：与既有 yomi_ba_houpai ~ 3 卡面逐字相同 → 复用工厂
++	...makeHoupai("yomi_ba_houpai4"),
++	// 花雪：每轮限一次，其它角色的回合开始时，你可立即将一张手牌当作无距离限制的雷【杀】对其使用。
++	yomi_ba_huaxue: {
++		round: 1,
++		trigger: { global: "phaseBegin" },
++		filter(event, player) {
++			return event.player !== player && player.countCards("h") > 0;
++		},
++		async content(event, trigger, player) {
++			const target = trigger.player;
++			const { bool } = await player
++				.chooseToDiscard({
++					prompt: `花雪：弃一张手牌，视为对${get.translation(target)}使用一张无距离限制的雷【杀】`,
++					position: "h",
++					selectCard: 1,
++					// 外层引擎已确认「是否发动」→ 这里不该再给第二个取消层
++					forced: true,
++				})
++				.set("ai", card => 6 - get.value(card))
++				.forResult();
++			if (!bool) return;
++			// 视为使用单目标雷【杀】：本体惯用写法，不写 isCard；自行指定目标即绕过攻击范围
++			await player.useCard({ name: "sha", nature: "thunder" }, target).set("addCount", false);
++			game.log(player, "发动【花雪】将一张手牌当作雷【杀】对", target, "使用");
++		},
++		ai: {
++			check(event, player) {
++				return player.countCards("h") > 0 && get.attitude(player, event.player) < 0;
++			},
++		},
++	},
++	// 花占：出牌阶段限一次，你可以弃两张手牌，以视为你对一名其它角色使用一张无距离限制的雷【杀】，
++	//   并给予其一个「蓄」标记。
++	yomi_ba_huazhan: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "h",
++		filterCard: true,
++		selectCard: 2,
++		prompt: "花占：弃两张手牌，视为对一名其它角色使用一张无距离限制的雷【杀】，并给予其一个「蓄」标记",
++		filter(event, player) {
++			return player.countCards("h") >= 2 && game.hasPlayer(cur => cur !== player);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "花占：选择目标",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			// 卡面顺序：先用雷【杀】，再给「蓄」标记（所以这次伤害不会被蓄积加标记）
++			await player.useCard({ name: "sha", nature: "thunder" }, target).set("addCount", false);
++			target.addSkill("yomi_ba_xu");
++			target.setMark("yomi_ba_xu", Math.min(5, target.countMark("yomi_ba_xu") + 1));
++			game.log(player, "发动【花占】给予", target, `一个「蓄」标记（${target.countMark("yomi_ba_xu")}/5）`);
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	// 「蓄」标记的载体（挂到持有者身上，只为显示；逻辑在【蓄积】）
++	yomi_ba_xu: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		intro: {
++			name: "蓄",
++			markcount: storage => storage || 0,
++			content: "持有者受到伤害时再获得等量「蓄」标记；其回合结束时失去所有「蓄」并流失等量体力。（上限 5）",
++		},
++	},
++	// 蓄积：锁定技，持有「蓄」标记的角色在受到伤害时，再获得与伤害等量的「蓄」标记。
++	//   在其回合结束时，其失去所有「蓄」标记，流失等量体力。（「蓄」标记上限为五个）
++	yomi_ba_xuji: {
++		forced: true,
++		locked: true,
++		trigger: { global: ["damageEnd", "phaseEnd"] },
++		filter(event, player, triggername) {
++			const target = event.player;
++			if (!target || target.countMark("yomi_ba_xu") <= 0) return false;
++			// 受伤加标记；该角色回合结束时引爆（步名只能用第三参 triggername）
++			return triggername === "damageEnd" ? event.num > 0 : true;
++		},
++		async content(event, trigger, player) {
++			const target = trigger.player;
++			if (event.triggername === "damageEnd") {
++				const num = Math.min(5, target.countMark("yomi_ba_xu") + Math.max(0, trigger.num));
++				target.setMark("yomi_ba_xu", num);
++				game.log(target, `的「蓄」标记增至 ${num}/5`);
++				return;
++			}
++			// 其回合结束 → 失去所有「蓄」并流失等量体力
++			const num = target.countMark("yomi_ba_xu");
++			if (num > 0 && target.isIn()) {
++				game.log(target, `的「蓄」标记爆发：失去 ${num} 个，流失 ${num} 点体力`);
++				await target.loseHp(num);
++			}
++			target.setMark("yomi_ba_xu", 0);
++			// removeSkill 内部会 unmarkSkill 并清掉 storage["yomi_ba_xu"]，避免残留
++			target.removeSkill("yomi_ba_xu");
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0036 若藻（泳装）（hp 3，百鬼夜行）—— 后排 / 情热 / 花占
++	// ————————————————————————————————————————————————
++	// 后排：同上
++	...makeHoupai("yomi_ba_houpai5"),
++	// 情热：锁定技，你对当前体力值小于或等于其体力上限四分之一的角色造成伤害后，额外令其流失一点体力。
++	yomi_ba_qingre: {
++		forced: true,
++		locked: true,
++		trigger: { source: "damageEnd" },
++		filter(event, player) {
++			const target = event.player;
++			return !!target && target !== player && target.isIn() && event.num > 0 && target.hp * 4 <= target.maxHp;
++		},
++		async content(event, trigger, player) {
++			const target = trigger.player;
++			await target.loseHp(1);
++			game.log(player, "的【情热】令", target, "额外流失 1 点体力");
++		},
++	},
++	// 花占：出牌阶段限一次，你可以弃三张牌，以对一名其它角色造成一点伤害。
++	//   那之后，令你本阶段对其造成的下一次伤害+X。（X为你本局游戏中发动「花占」的次数，且至多为3）
++	yomi_ba_huazhan2: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 3,
++		prompt: "花占：弃三张牌，对一名其它角色造成 1 点伤害，并强化你本阶段对其的下一次伤害",
++		filter(event, player) {
++			return player.countCards("he") >= 3 && game.hasPlayer(cur => cur !== player);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "花占：选择目标",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			await target.damage(1, player);
++			// X＝本局游戏中发动「花占」的次数（含本次），至多 3
++			const st = player.storage;
++			if (typeof st.yomi_ba_huazhan2_count !== "number") st.yomi_ba_huazhan2_count = 0;
++			st.yomi_ba_huazhan2_count = Math.min(3, st.yomi_ba_huazhan2_count + 1);
++			const boost = st.yomi_ba_huazhan2_count;
++			// 本阶段（出牌阶段）对该目标的下一次伤害 +X
++			st.yomi_ba_huazhan2_target = target;
++			st.yomi_ba_huazhan2_boost = boost;
++			// 「本阶段」用 phaseUseEnd；跳过出牌阶段时它不触发，所以补 phaseAfter（项目既定写法）
++			player.addTempSkill("yomi_ba_huazhan2_buff", ["phaseUseEnd", "phaseAfter"]);
++			game.log(player, `发动【花占】：本阶段对`, target, `的下一次伤害+${boost}`);
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	yomi_ba_huazhan2_buff: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return (
++				!!player.storage.yomi_ba_huazhan2_target &&
++				event.player === player.storage.yomi_ba_huazhan2_target &&
++				player.storage.yomi_ba_huazhan2_boost > 0 &&
++				event.num > 0
++			);
++		},
++		async content(event, trigger, player) {
++			const boost = player.storage.yomi_ba_huazhan2_boost;
++			trigger.num += boost;
++			game.log(player, `的【花占】令此伤害+${boost}`);
++			// 只强化「下一次」→ 用掉即清
++			delete player.storage.yomi_ba_huazhan2_target;
++			delete player.storage.yomi_ba_huazhan2_boost;
++			player.removeSkill("yomi_ba_huazhan2_buff");
++		},
++	},
++
+ };
+ 
+ Object.assign(skills, skillsBatch03);
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index 421e423e3..bb6f27561 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -623,6 +623,21 @@ const translates = {
+ 	),
+ 	...K("yomi_ba_xingzhui2_power", "星坠", "（内部载体）本次【杀】的伤害+1。"),
+ 
++
++	// —— 批次 03：若藻 / 若藻（泳装）（百鬼夜行）——
++	yomi_ba_wakamo: "若藻",
++	yomi_ba_wakamo_swim: "若藻（泳装）",
++
++	...skillKeys("yomi_ba_houpai4", HOUPAI, []),
++	...skillKeys("yomi_ba_houpai5", HOUPAI, []),
++	...K("yomi_ba_huaxue", "花雪", "每轮限一次，其它角色的回合开始时，你可立即将一张手牌当作无距离限制的雷【杀】对其使用。"),
++	...K("yomi_ba_huazhan", "花占", "出牌阶段限一次，你可以弃两张手牌，以视为你对一名其它角色使用一张无距离限制的雷【杀】，并给予其一个「蓄」标记。"),
++	...K("yomi_ba_xu", "蓄", "「蓄」标记：持有者受到伤害时再获得等量「蓄」标记；其回合结束时失去所有「蓄」并流失等量体力。（上限 5）"),
++	...K("yomi_ba_xuji", "蓄积", "锁定技，持有「蓄」标记的角色在受到伤害时，再获得与伤害等量的「蓄」标记。在其回合结束时，其失去所有「蓄」标记，流失等量体力。（「蓄」标记上限为五个）"),
++	...K("yomi_ba_qingre", "情热", "锁定技，你对当前体力值小于或等于其体力上限四分之一的角色造成伤害后，额外令其流失一点体力。"),
++	...K("yomi_ba_huazhan2", "花占", "出牌阶段限一次，你可以弃三张牌，以对一名其它角色造成一点伤害。那之后，令你本阶段对其造成的下一次伤害+X。（X为你本局游戏中发动「花占」的次数，且至多为3）"),
++	...K("yomi_ba_huazhan2_buff", "花占", "（内部载体）本阶段对指定目标的下一次伤害+X（用掉即清）。"),
++
+ };
+ 
+ 

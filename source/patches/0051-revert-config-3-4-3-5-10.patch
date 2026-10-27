@@ -1,0 +1,53 @@
+From 4211306f513a3538ad54ddbb1555871270144da2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 17:23:03 +0800
+Subject: [PATCH 051/150] =?UTF-8?q?revert(config):=20=E5=9B=9E=E6=BB=9A?=
+ =?UTF-8?q?=E8=BA=AB=E4=BB=BD=E5=9C=BA=E5=80=99=E9=80=89=E6=AD=A6=E5=B0=86?=
+ =?UTF-8?q?=E6=95=B0=E6=94=B9=E5=8A=A8=E2=80=94=E2=80=94=E5=9B=9E=E5=BD=92?=
+ =?UTF-8?q?=20=E4=B8=BB=E5=85=AC3/=E5=BF=A0=E8=87=A34/=E5=8F=8D=E8=B4=BC3/?=
+ =?UTF-8?q?=E5=86=85=E5=A5=B85=EF=BC=88=E7=94=A8=E6=88=B7=E6=BE=84?=
+ =?UTF-8?q?=E6=B8=85=EF=BC=9A=E6=AF=8F=E7=A7=8D=E8=BA=AB=E4=BB=BD=E6=95=B0?=
+ =?UTF-8?q?=E9=87=8F=E4=B8=8D=E5=90=8C=E6=98=AF=E5=AF=B9=E7=9A=84=EF=BC=8C?=
+ =?UTF-8?q?=E9=97=AE=E9=A2=98=E6=98=AF=E6=88=91=E6=94=B9=E6=88=90=2010=20?=
+ =?UTF-8?q?=E4=B8=94=E5=B8=B8=E5=A4=87=E4=B8=BB=E8=AE=BE=E4=BA=86=E4=B8=8D?=
+ =?UTF-8?q?=E9=99=90=E5=88=B6=EF=BC=8C=E5=AF=BC=E8=87=B4=E8=87=AA=E5=8A=A8?=
+ =?UTF-8?q?=E6=8C=87=E5=AE=9A=E8=BA=AB=E4=BB=BD=E6=97=B6=E6=98=BE=E7=A4=BA?=
+ =?UTF-8?q?=E8=BF=87=E5=A4=9A=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/game/config.json | 16 +++++-----------
+ 1 file changed, 5 insertions(+), 11 deletions(-)
+
+diff --git a/apps/core/game/config.json b/apps/core/game/config.json
+index 0d4c39745..54db4f645 100644
+--- a/apps/core/game/config.json
++++ b/apps/core/game/config.json
+@@ -374,20 +374,14 @@
+         ]
+       ],
+       "choice": {
+-        "zhu": 10,
+-        "zhong": 10,
+-        "nei": 10,
+-        "fan": 10
++        "zhu": 3,
++        "zhong": 4,
++        "nei": 5,
++        "fan": 3
+       },
+       "show_identity": true,
+       "difficulty": "normal",
+-      "dierestart": true,
+-      "connect_choice_zhu": 10,
+-      "connect_choice_zhong": 10,
+-      "connect_choice_nei": 10,
+-      "connect_choice_fan": 10,
+-      "connect_choice_commoner": 10,
+-      "connect_limit_zhu": "off"
++      "dierestart": true
+     },
+     "guozhan": {
+       "difficulty": "normal",

@@ -1,0 +1,51 @@
+From 03adb4eecef177d6ab1a86fbc6766ceeb51266d9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 12:54:13 +0800
+Subject: [PATCH 097/150] fix(BA): jietou v23 - drop noconfirm param, retry
+ with explicit skill id
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 28 ++++++++++++++++++++---
+ 1 file changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c722f0cae..d1ae599e4 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3681,11 +3681,33 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 				"event.noconfirm=", !!(_status.event && _status.event.noconfirm),
+ 				"noSelected=", typeof get.noSelected === "function" ? get.noSelected() : "n/a",
+ 			);
+-			const res = await owner.chooseToUse({
+-				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】（请点下面的技能按钮来发动）`,
++			const prompt = `视为${get.translation(owner)}发动【${get.translation(copied)}】（请点下面的技能按钮来发动）`;
++			// yomiJietouV23（A）：不再传 noconfirm（复查：chooseToUse 会展开 params，画蛇添足）
++			let res = await owner.chooseToUse({
++				prompt: prompt,
+ 				filterCard: (card, player, event) => !!(event && event.skill),
+-				noconfirm: false,
+ 			});
++			// yomiJietouV23（B）：若这次什么都没发生（按钮区为空 / 直接被取消 → 返回空结果），
++			//   改用「指定技能」的方式重试：引擎会跳过技能按钮区，直接进入这个技能自己的
++			//   filterCard/selectCard/filterTarget/selectTarget 流程 —— 正是我们要的界面。
++			if (!res || !res.bool) {
++				console.error("[姐头·诊断] 第一次 chooseToUse 未生效，改用指定技能方式重试：", useId);
++				try {
++					delete _status.noconfirm;
++					if (ui.selected) {
++						ui.selected.cards = [];
++						ui.selected.targets = [];
++					}
++					if (typeof game.uncheck === "function") game.uncheck();
++				} catch (e) {
++					console.error("[姐头·诊断] 重试前清理失败：", e);
++				}
++				res = await owner.chooseToUse({
++					prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】`,
++					skill: useId,
++				});
++				console.error("[姐头·诊断] 重试结果：", res && res.bool, res && res.skill);
++			}
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+ 		} finally {
+ 			if (granted && owner.hasSkill(useId) && lib.skill[useId]) {

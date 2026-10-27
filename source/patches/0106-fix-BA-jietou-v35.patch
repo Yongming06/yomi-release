@@ -1,0 +1,189 @@
+From a481b88210808fe94e9bd8eb7aac9f0f3d8235c0 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 14:41:38 +0800
+Subject: [PATCH 106/150] fix(BA): jietou v35
+
+---
+ apps/core/_yomi_damage_log.txt            | 145 ++++++++++++++++++++++
+ apps/core/character/yomi_char_ba/skill.js |   7 +-
+ 2 files changed, 151 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_damage_log.txt b/apps/core/_yomi_damage_log.txt
+index f27d09f47..bbfa80ced 100644
+--- a/apps/core/_yomi_damage_log.txt
++++ b/apps/core/_yomi_damage_log.txt
+@@ -8184,3 +8184,148 @@
+ 06:29:55 | 莉音→界袁绍 | 结算2 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♠︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
+ 06:29:57 | 界李儒→莉音 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|诸葛连弩【♦︎A】 | 牌[] | 链[xinjuece:0<-xinjuece_yomiJietou:0<-trigger:0<-arrangeTrigger:0<-phaseJieshu:0]
+ 06:29:58 | 毌丘俭→莉音 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|诸葛连弩【♦︎A】 | 牌[杀【♠︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:36:58 | 辛宪英→荀攸 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:00 | 新杀袁术→司马懿 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:00 | 新杀袁术→荀攸 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:00 | 新杀袁术→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:00 | 新杀袁术→辛宪英 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:03 | 司马懿→辛宪英 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[决斗【♠︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:04 | 荀攸→辛宪英 | 结算1 | 实际0 | 无属性 | 护甲0|横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:04 | 谋夏侯惇→荀攸 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[sbganglie:0<-trigger:0<-arrangeTrigger:0<-damage:7<-nanman:0]
++06:37:04 | 无来源→谋夏侯惇 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:05 | 无来源→新杀袁术 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|白银狮子【♣︎A】 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:07 | 谋夏侯惇→于吉 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:37:07 | 谋夏侯惇→司马懿 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:37:07 | 谋夏侯惇→界曹丕 | 结算1 | 实际1 | thunder | 护甲0|未横置|隼鳞【♣︎3】 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:37:07 | 谋夏侯惇→辛宪英 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♠︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:11 | 界曹丕→司马懿 | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:14 | 谋夏侯惇→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|八卦阵【♣︎2】+赤兔【♥︎5】 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:14 | 谋夏侯惇→于吉 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:15 | 谋夏侯惇→新杀袁术 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|白银狮子【♣︎A】+木牛流马【♦︎5】 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:15 | 谋夏侯惇→界曹丕 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|隼鳞【♣︎3】 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:15 | 谋夏侯惇→辛宪英 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:16 | 谋夏侯惇→界曹丕 | 结算2 | 实际2 | thunder | 护甲0|未横置|隼鳞【♣︎3】 | 牌[雷杀【♠︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:20 | 优香（睡衣）→于吉 | 结算2 | 实际2 | fire | 护甲0|未横置|无装备 | 牌[火杀【♥︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:23 | 谋夏侯惇→司马懿 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|青釭剑【♠︎6】+木牛流马【♦︎5】 | 牌[] | 链[sbganglie:0<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:37:23 | 司马懿→谋夏侯惇 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♣︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:24 | →界曹丕 | 结算1 | 实际1 | thunder | 护甲0|未横置|隼鳞【♣︎3】 | 牌[闪电【♠︎A】] | 链[shandian:0<-phaseJudge:3<-phase:9<-phaseLoop:0<-game:7]
++06:37:29 | 界曹丕→司马懿 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:31 | 优香（睡衣）→谋夏侯惇 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:33 | 新杀袁术→谋夏侯惇 | 结算2 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♦︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:34 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|寒冰剑【♠︎2】 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:35 | 新杀袁术→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|索瑞森大帝之锤【♠︎A】+八卦阵【♠︎2】+绝影【♠︎5】+大宛【♠︎K】 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:35 | 新杀袁术→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|寒冰剑【♠︎2】 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:39 | 界曹丕→新杀袁术 | 结算1 | 实际1 | 无属性 | 护甲0|横置|青龙偃月刀【♠︎5】+白银狮子【♣︎A】 | 牌[杀【♣︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:39 | 界曹丕→新杀袁术 | 结算1 | 实际1 | fire | 护甲0|未横置|青龙偃月刀【♠︎5】+白银狮子【♣︎A】 | 牌[火杀【♥︎4】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:47 | 优香（睡衣）→新杀袁术 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:47 | 优香（睡衣）→界曹丕 | 结算0 | 实际0 | fire | 护甲0|横置|诸葛连弩【♣︎A】+仁王盾【♣︎2】+绝影【♠︎5】+大宛【♠︎K】 | 牌[火攻【♥︎2】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:48 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|横置|诸葛连弩【♣︎A】+仁王盾【♣︎2】+绝影【♠︎5】+大宛【♠︎K】 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:55 | 界曹丕→优香（睡衣） | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_houfa_zhiren_watch:0<-trigger:0<-arrangeTrigger:0]
++06:37:55 | 界曹丕→优香（睡衣） | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♦︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:57 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|横置|诸葛连弩【♣︎A】+仁王盾【♣︎2】+绝影【♠︎5】+大宛【♠︎K】 | 牌[杀【♦︎K】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:58 | 界曹丕→优香（睡衣） | 结算1 | 实际0 | fire | 护甲0|未横置|无装备 | 牌[火杀【♦︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:37:58 | 界曹丕→优香（睡衣） | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎J】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:05 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♠︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:09 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:10 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|横置|诸葛连弩【♣︎A】+白银狮子【♣︎A】+绝影【♠︎5】+大宛【♠︎K】 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:17 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|青釭剑【♠︎6】+白银狮子【♣︎A】+赤兔【♥︎5】 | 牌[杀【♣︎3】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:21 | 界曹丕→优香（睡衣） | 结算2 | 实际2 | 无属性 | 护甲0|未横置|赤兔【♥︎5】 | 牌[杀【♦︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:31 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|赤兔【♥︎5】 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:36 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|横置|丈八蛇矛【♠︎Q】+八卦阵【♠︎2】+绝影【♠︎5】+大宛【♠︎K】+木牛流马【♦︎5】 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:38 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | thunder | 护甲0|未横置|赤兔【♥︎5】 | 牌[雷杀【♠︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:39 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|赤兔【♥︎5】 | 牌[杀] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:43 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|赤兔【♥︎5】 | 牌[杀] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:44 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|横置|丈八蛇矛【♠︎Q】+八卦阵【♠︎2】+绝影【♠︎5】+大宛【♠︎K】+木牛流马【♦︎5】 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:44 | 界曹丕→优香（睡衣） | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:47 | 界曹丕→优香（睡衣） | 结算0 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:48 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:49 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♥︎J】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:52 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:55 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:57 | 界曹丕→优香（睡衣） | 结算0 | 实际0 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♠︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:58 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | fire | 护甲0|未横置|麒麟弓【♥︎5】 | 牌[火杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:38:59 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|麒麟弓【♥︎5】 | 牌[杀【♦︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:02 | 优香（睡衣）→界曹丕 | 结算2 | 实际2 | thunder | 护甲0|未横置|丈八蛇矛【♠︎Q】+大宛【♠︎K】+木牛流马【♦︎5】 | 牌[雷杀【♣︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:03 | 界曹丕→优香（睡衣） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|木牛流马【♦︎5】 | 牌[杀【♣︎J】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:04 | 优香（睡衣）→界曹丕 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+大宛【♠︎K】 | 牌[决斗【♠︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:05 | 界曹丕→优香（睡衣） | 结算1 | 实际0 | 无属性 | 护甲0|未横置|木牛流马【♦︎5】 | 牌[杀] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:10 | 优香（睡衣）→界曹丕 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+隼鳞【♣︎3】+大宛【♠︎K】 | 牌[杀【♣︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:11 | 优香（睡衣）→界曹丕 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+隼鳞【♣︎3】+大宛【♠︎K】 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:22 | 界曹丕→优香（睡衣） | 结算3 | 实际3 | fire | 护甲0|未横置|青釭剑【♠︎6】+藤甲【♣︎2】+木牛流马【♦︎5】 | 牌[火杀【♦︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:23 | 优香（睡衣）→界曹丕 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+隼鳞【♣︎3】+大宛【♠︎K】 | 牌[杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:34 | 神周瑜→界孙休 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|骅骝【♦︎K】 | 牌[杀【♠︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:35 | 莉音→谋杨婉 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→黄皓 | 结算2 | 实际0 | 无属性 | 护甲0|未横置|爪黄飞电【♥︎K】 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→界曹仁 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→界典韦 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→孙亮 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→界孙休 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:36 | 莉音→神周瑜 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|贯石斧【♦︎5】 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:38 | 无来源→界典韦 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:38 | 界典韦→黄皓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|爪黄飞电【♥︎K】 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:39 | 界典韦→黄皓 | 结算1 | 实际0 | fire | 护甲0|横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:39:39 | 界典韦→界曹仁 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火杀【♥︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:40 | 无来源→界典韦 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:40 | 界典韦→界曹仁 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:41 | 界曹仁→界典韦 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|雌雄双股剑【♠︎2】 | 牌[杀【◈】] | 链[sha:0<-useCard:12<-chooseUseTarget:1<-spmingxuan:0<-trigger:0]
++06:39:42 | 谋杨婉→界典韦 | 结算1 | 实际0 | fire | 护甲0|未横置|无装备 | 牌[火攻【♥︎3】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:43 | 孙亮→谋杨婉 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|诸葛连弩【♦︎A】 | 牌[杀【♦︎K】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:57 | 爱丽丝（临战）→赵云 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[] | 链[yomi_ba_huandan2:0<-trigger:0<-arrangeTrigger:0<-useCard:18<-yomi_ba_xinxing:0]
++06:39:58 | 韩当→马岱 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:39:59 | 标潘凤→爱丽丝（临战） | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火攻【♦︎Q】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:00 | 莉音→马岱 | 结算2 | 实际2 | fire | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:40:00 | 莉音→赵云 | 结算2 | 实际2 | fire | 护甲0|未横置|无装备 | 牌[火杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:00 | 莉音→赵云 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♠︎5】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:01 | 赵云→莉音 | 结算2 | 实际2 | thunder | 护甲0|未横置|诸葛连弩【♣︎A】+藤甲【♠︎2】 | 牌[雷杀【♠︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:13 | 秦宓→许攸 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:13 | 秦宓→标乐进 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:13 | 秦宓→曹节 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:14 | 秦宓→许攸 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:14 | 秦宓→标乐进 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:14 | 秦宓→莉音 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:14 | 秦宓→神诸葛亮 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→标乐进 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→莉音 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→谋孙策 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|八卦阵【♣︎2】 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→神诸葛亮 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→秦宓 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:16 | 许攸→曹节 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:17 | 界朱桓→曹节 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[repingkou:0<-trigger:0<-arrangeTrigger:0<-phase:11<-phaseLoop:0]
++06:40:18 | 莉音→谋孙策 | 结算1 | 实际1 | fire | 护甲0|未横置|八卦阵【♣︎2】 | 牌[火杀【♦︎4】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:24 | 许攸→神诸葛亮 | 结算1 | 实际0 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:40:24 | 许攸→秦宓 | 结算1 | 实际1 | thunder | 护甲0|未横置|藤甲【♠︎2】 | 牌[雷杀【♣︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:31 | 秦宓→谋孙策 | 结算1 | 实际1 | 无属性 | 护甲0|横置|八卦阵【♣︎2】 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:34 | 许攸→莉音 | 结算1 | 实际1 | 无属性 | 护甲0|横置|仁王盾【♣︎2】 | 牌[杀【♦︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:35 | 界朱桓→谋孙策 | 结算1 | 实际1 | 无属性 | 护甲0|横置|八卦阵【♣︎2】 | 牌[] | 链[repingkou:0<-trigger:0<-arrangeTrigger:0<-phase:11<-phaseLoop:0]
++06:40:44 | 界诸葛诞→莉音 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♠︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:45 | 日奈（泳装）→界诸葛诞 | 结算0 | 实际0 | fire | 护甲0|未横置|索瑞森大帝之锤【♠︎A】 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:40:46 | 曹操→界诸葛诞 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|索瑞森大帝之锤【♠︎A】 | 牌[杀【♣︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:47 | 界杜畿→界诸葛诞 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|索瑞森大帝之锤【♠︎A】 | 牌[杀【♣︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-reyingshi:0<-trigger:0]
++06:40:48 | 界杜畿→界诸葛诞 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:51 | 谋张辽→界魏延 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:52 | 莉音→界典韦 | 结算2 | 实际2 | 无属性 | 护甲0|横置|无装备 | 牌[杀【♣︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:53 | 界典韦→界杜畿 | 结算1 | 实际1 | fire | 护甲0|未横置|朱雀羽扇【♦︎A】 | 牌[火攻【♥︎3】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:53 | 无来源→界典韦 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:53 | 界典韦→界杜畿 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:53 | 界典韦→日奈（泳装） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[olqiangxi:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:54 | 界典韦→莉音 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火杀【♦︎4】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:40:54 | 日奈（泳装）→界杜畿 | 结算1 | 实际0 | fire | 护甲0|未横置|无装备 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:40:55 | 日奈（泳装）→莉音 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:41:22 | 梓→界李典 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♠︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:22 | 梓→未花（泳装） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_ba_zuandan:0<-useSkill:2<-chooseToUse:4]
++06:41:23 | 梓→未花（泳装） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_ba_zuandan:0<-useSkill:2<-chooseToUse:4]
++06:41:24 | 日奈（泳装）→梓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:24 | 日奈（泳装）→界董卓 | 结算1 | 实际1 | fire | 护甲0|未横置|光刃【♥︎4】 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:41:24 | 界董卓→日奈（泳装） | 结算2 | 实际2 | 无属性 | 护甲0|横置|的卢【♣︎5】 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_houfa_zhiren_watch:0<-trigger:0<-arrangeTrigger:0]
++06:41:24 | 日奈（泳装）→梓 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:41:25 | →日奈（泳装） | 结算2 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++06:41:25 | 无来源→界李儒 | 结算2 | 实际2 | fire | 护甲0|未横置|无装备 | 牌[火杀] | 链[sha:0<-useCard:12<-yomi_ba_zhongmu:0<-useSkill:2<-chooseToUse:4]
++06:41:26 | 界李典→界董卓 | 结算1 | 实际1 | fire | 护甲0|未横置|光刃【♥︎4】 | 牌[火攻【♥︎2】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:26 | 界李典→梓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎4】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:27 | 界夏侯渊→界董卓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|光刃【♥︎4】 | 牌[杀【◈】] | 链[sha:0<-useCard:12<-xinshensu_2:0<-trigger:0<-arrangeTrigger:0]
++06:41:28 | 界夏侯渊→界董卓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【◈】] | 链[sha:0<-useCard:12<-shensu4:0<-trigger:0<-arrangeTrigger:0]
++06:41:29 | 界杜畿→界李典 | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-reyingshi:0<-trigger:0]
++06:41:30 | 未花（泳装）→界董卓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:30 | 未花（泳装）→界李儒 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:30 | 未花（泳装）→界董卓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++06:41:31 | 未花（泳装）→界董卓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9ad6766e0..94917c92e 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3474,7 +3474,9 @@ function yomiJietouSwapRestore() {
+ 	if (_status.auto) {
+ 		_status.auto = false;
+ 		try {
++			// yomiJietouV35：与 ui/click/index.js:4474-4476 的三连复位对齐
+ 			if (ui.auto) ui.auto.classList.remove("glow");
++			if (ui.arena) ui.arena.classList.remove("auto");
+ 		} catch (e) {}
+ 		console.error("[姐头] 已复位超时托管标记（_status.auto=false）");
+ 	}
+@@ -3608,7 +3610,10 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		const info2 = lib.skill[copied] || {};
+ 		let yomiCards = [];
+ 		await yomiJietouRunAs(owner, async () => {
+-			if (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined) {
++			// yomiJietouV35：若原技能自己声明「不弃牌/不失去/视为技」（代价写在 content 里），
++			//   则不要替他收代价牌（否则会弃错张数/种类）。
++			const yomiSelfCost = info2.discard === false || info2.lose === false || !!info2.viewAs;
++			if (!yomiSelfCost && (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined)) {
+ 				// yomiJietouV33：改用 chooseToDiscard —— 它自带 modeSwapPlayer（人在场时问的就是他）
+ 				//   且会走 game.check()/弹框（chooseCard 在出牌阶段会被自动选牌、不弹框，实机表现为「没人弃牌」）。
+ 				const r = await owner

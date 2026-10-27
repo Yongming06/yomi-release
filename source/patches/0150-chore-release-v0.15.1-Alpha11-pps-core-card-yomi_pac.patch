@@ -1,0 +1,214 @@
+From 7ba842277307820d03c9babe347f060ab25590c6 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 28 Oct 2026 00:54:30 +0800
+Subject: [PATCH 150/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha11=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fmeme.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js | 130 ++++++++++++++++++++++---------
+ 1 file changed, 95 insertions(+), 35 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index bb4898fe6..46aced07a 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -971,6 +971,8 @@ export default {
+ 				//   此守卫保留为防御性冗余（与同文件既有写法一致，且不依赖引擎实现细节）。
+ 				const user = trigger.player;
+ 				if (!user || player !== user) return;
++				// 技能栏入口（`yomi_buqiguaile_use`）自己打出的那张牌：本牌已经"一起打出"，不要再问一次
++				if (user.storage.yomi_buqiguaile_skipwatch) return;
+ 				const card = trigger.card;
+ 				if (!card) return;
+ 				// 不对「本牌自己」再次询问（本牌已 enable=false，此处为防御）
+@@ -1015,9 +1017,8 @@ export default {
+ 				if (!ask || !ask.bool) return;
+ 				// 弃置前重新确认（询问期间牌可能已失去）
+ 				if (!has().length) return;
+-				// 六选一（①②③④⑤⑥；④ 于 2026-10-27 补回）
++				// 五选一（②③④⑤⑥；① 已改为技能栏主动技 `yomi_buqiguaile_use`，2026-10-27）
+ 				const choices = [
+-					"①无视距离和次数限制",
+ 					"②不可被响应",
+ 					"③不会被无效",
+ 					"④额外指定一名目标",
+@@ -1026,7 +1027,6 @@ export default {
+ 				];
+ 				const res = await user
+ 					.chooseControl(
+-						"①无视距离和次数限制",
+ 						"②不可被响应",
+ 						"③不会被无效",
+ 						"④额外指定一名目标",
+@@ -1101,25 +1101,10 @@ export default {
+ 					}
+ 				}
+ 
+-				// ① 无视距离和次数限制
+-				//    次数：`mod.cardUsable(card, player, num)` 返回非 number → 引擎按 true 放行
+-				//      （apps/core/noname/library/index.js:11471-11474：
+-				//        `num = game.checkMod(card2, player, num, "cardUsable", player);`
+-				//        `if (typeof num !== "number") return typeof num === "boolean" ? num : true;`；
+-				//        player.js:12651-12653 处 `getCardUsable` 同样 `return Infinity;`）。
+-				//    距离：以 `addTempSkill` 挂一个带 cardUsable 的 mod 技能到使用者，
+-				//      限定对本张牌生效（用 name 判定）。命中范围见
+-				//      library/index.js:11791-11796（attackRange 与 distance 比较）。
+-				if (choice.indexOf("①") === 0) {
+-					const storage = ensureStorage(card);
+-					storage.yomi_buqiguaile_noLimit = true;
+-					player.addTempSkill("yomi_buqiguaile_nolimit", { player: "phaseJieshuBegin" });
+-					player.storage.yomi_buqiguaile_nolimit = card.name;
+-					// 距离：把 attackRange 视为无限（本体等效做法是设巨大值）
+-					const storage2 = ensureStorage(card);
+-					storage2.yomi_buqiguaile_noDistance = true;
+-					game.log(player, "令", card, "无视距离和次数限制");
+-				}
++				// ① 已于 2026-10-27 改成「技能栏里的主动技」`yomi_buqiguaile_use`：
++				//   创作者指出「牌既然已经打出去，距离与次数必然已满足，再无视没有意义」，
++				//   所以 ① 从这里的六选一里移除，改为：点技能 → 选一张牌打出（无视距离/次数）→
++				//   本牌与其一起打出。见下方 `yomi_buqiguaile_use` / `yomi_buqiguaile_apply`。
+ 
+ 				// ② 不可被响应 → cardRespondable 返回 false
+ 				//    ⚠️ storage key 统一全小写 `yomi_buqiguaile_norespond`
+@@ -1178,20 +1163,87 @@ export default {
+ 			},
+ 		},
+ 
+-		// ① 的「无视次数」mod 载体
+-		yomi_buqiguaile_nolimit: {
+-			nopop: true,
+-			forced: true,
++		// ==================================================================
++		// 卡 48【这就不奇怪了】· 技能栏入口（2026-10-27 把「①无视距离和次数」改成主动技）
++		// ==================================================================
++		// 创作者口径：拿着本牌**先打一张牌**再用 ① 没有意义（牌能打出去就说明距离/次数已满足）。
++		// 所以 ① 改为：技能栏点本技能 → 选一张**本来打不出**（距离不够/次数已满）的牌使用 →
++		// 本牌随后与它一起打出（本牌被弃置）。选牌窗口可以取消（取消则什么都不发生）。
++		yomi_buqiguaile_use: {
++			enable: "phaseUse",
++			// 手上真有本牌时按钮才亮；已经用过了就不再亮
++			filter(event, player) {
++				return player.countCards("h", c => c.name === "yomi_buqiguaile") > 0;
++			},
++			async content(event, trigger, player) {
++				const own = () => player.getCards("h", c => c.name === "yomi_buqiguaile");
++				if (!own().length) {
++					return;
++				}
++				// 窗口期间挂上「无视距离与次数」的 mod 载体，并屏蔽观察者（避免同一张牌再问一次）
++				player.addSkill("yomi_buqiguaile_apply");
++				player.storage.yomi_buqiguaile_freeuse = true;
++				player.storage.yomi_buqiguaile_skipwatch = true;
++				let used = false;
++				try {
++					const next = player.chooseToUse();
++					next.set("openskilldialog", "【这就不奇怪了】：选择一张牌使用（无视距离与次数限制）");
++					next.set("prompt", "【这就不奇怪了】：选择一张牌使用（无视距离与次数限制）");
++					const result = await next.forResult();
++					used = !!(result && result.bool);
++				} finally {
++					delete player.storage.yomi_buqiguaile_freeuse;
++					delete player.storage.yomi_buqiguaile_skipwatch;
++					player.removeSkill("yomi_buqiguaile_apply");
++				}
++				if (!used) {
++					return; // 取消：本牌保留在手里
++				}
++				const mine = own();
++				if (mine.length) {
++					await player.discard(mine);
++				}
++				game.log(player, "将", "#y这就不奇怪了", "与上述牌一起打出");
++			},
++			ai: {
++				order: 8,
++				result: { player: 1 },
++			},
++		},
++
++		// 上面那个窗口的 mod 载体：本回合这一次用牌「无视距离与次数」
++		//   · 次数：`mod.cardUsable` 返回 Infinity（引擎按"无限"处理）
++		//   · 距离：`mod.targetInRange` 直接放行（本体先例：美腿之神 dcshentui，character/collab/skill.js:2416）；
++		//     另外把 `globalFrom` 压到 0，连带「距离 1 的牌」（顺手牵羊等）也能指到人
++		yomi_buqiguaile_apply: {
+ 			charlotte: true,
++			forced: true,
++			silent: true,
+ 			popup: false,
++			nopop: true,
+ 			mod: {
+-				cardUsable(card, player, num) {
+-					const name = player.storage.yomi_buqiguaile_nolimit;
+-					if (card && card.name === name) return true;
++				cardUsable(card, player) {
++					if (player.storage.yomi_buqiguaile_freeuse) {
++						return Infinity;
++					}
++				},
++				targetInRange(card, player) {
++					if (player.storage.yomi_buqiguaile_freeuse) {
++						return true;
++					}
++				},
++				globalFrom(from, to, distance) {
++					if (from.storage.yomi_buqiguaile_freeuse) {
++						return 0;
++					}
+ 				},
+ 			},
+ 		},
+ 
++		// ① 的旧「无视次数」mod 载体 —— **2026-10-27 已废弃删除**：
++		//   ① 改成技能栏主动技（`yomi_buqiguaile_use` + `yomi_buqiguaile_apply`）后，
++		//   这个按「牌名」放行的老载体没有任何调用方了。
++
+ 		// ② 的「不可被响应」mod 载体
+ 		yomi_buqiguaile_norespond: {
+ 			nopop: true,
+@@ -1317,10 +1369,10 @@ export default {
+ 		yomi_buqiguaile: "这就不奇怪了",
+ 		yomi_buqiguaile_bg: "怪",
+ 		yomi_buqiguaile_info:
+-			"这张牌不可被响应，不会被无效。你使用另一张牌时，可将本牌一起打出，如此做，那张牌具有以下效果之一：①无视距离和次数限制；②不可被响应；③不会被无效；④额外指定一名目标（合理解释）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌（合理解释）。",
++			"这张牌不可被响应，不会被无效。你可以单独发动本牌：选择一张牌使用（本次无视距离与次数限制），然后本牌与其一起打出。此外，你使用另一张牌时，也可将本牌一起打出，令那张牌获得以下效果之一：②不可被响应；③不会被无效；④额外指定一名目标（合理解释）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌（合理解释）。",
+ 		yomi_buqiguaile_skill: "这就不奇怪了",
+ 		yomi_buqiguaile_skill_info:
+-			"这张牌不可被响应、不会被无效。你使用另一张牌时，可将本牌一起打出，令那张牌获得：①无视距离和次数限制；②不可被响应；③不会被无效；④额外指定一名目标（只能选该牌本来就能指定的角色）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌。",
++			"这张牌不可被响应、不会被无效。技能栏可单独发动：选一张牌使用（无视距离与次数限制），本牌随后与其一起打出。你使用另一张牌时，也可将本牌一起打出，令那张牌获得：②不可被响应；③不会被无效；④额外指定一名目标（只能选该牌本来就能指定的角色）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌。",
+ 		// 内部载体（2026-10-26 补；只补翻译，不改任何逻辑）
+ 		yomi_reshen_watch: "热身·监听",
+ 		yomi_reshen_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+@@ -1334,8 +1386,11 @@ export default {
+ 		yomi_buqiguaile_self_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_watch: "这就不奇怪了·监听",
+ 		yomi_buqiguaile_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+-		yomi_buqiguaile_nolimit: "这就不奇怪了·不限次",
+-		yomi_buqiguaile_nolimit_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++		yomi_buqiguaile_use: "这就不奇怪了",
++		yomi_buqiguaile_use_info:
++			"出牌阶段，若你手牌中有【这就不奇怪了】，你可以选择一张牌使用（本次无视距离与次数限制），然后【这就不奇怪了】与其一起打出（弃置）。",
++		yomi_buqiguaile_apply: "这就不奇怪了·无视限制",
++		yomi_buqiguaile_apply_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_norespond: "这就不奇怪了·不可响应",
+ 		yomi_buqiguaile_norespond_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_nosource: "这就不奇怪了·无来源",
+@@ -1481,9 +1536,14 @@ function _yomiGrantBuqiguaileWatch() {
+ 	if (!game.players || !game.players.length) {
+ 		return;
+ 	}
++	// 两个 per-owner 技能一起挂：
++	//   · `yomi_buqiguaile_watch` —— 用别的牌时询问「是否一起打出」（②③④⑤⑥）
++	//   · `yomi_buqiguaile_use`   —— 技能栏入口（①无视距离与次数，2026-10-27 新增）
+ 	for (const player of game.players) {
+-		if (!player.hasSkill("yomi_buqiguaile_watch")) {
+-			player.addSkill("yomi_buqiguaile_watch");
++		for (const id of ["yomi_buqiguaile_watch", "yomi_buqiguaile_use"]) {
++			if (lib.skill[id] && !player.hasSkill(id)) {
++				player.addSkill(id);
++			}
+ 		}
+ 	}
+ }

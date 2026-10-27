@@ -1,0 +1,77 @@
+From 10f0174d8bfda96e4bf99e59967f158a8b52004e Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 00:24:00 +0800
+Subject: [PATCH 041/150] =?UTF-8?q?improve(dev):=20harness=20v14=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=E5=8D=95=E5=B1=80=E4=B8=8A=E9=99=90=204=20=E5=88=86?=
+ =?UTF-8?q?=E9=92=9F=20+=20=E5=83=B5=E6=8C=81=E6=A3=80=E6=B5=8B=EF=BC=88?=
+ =?UTF-8?q?=E5=AD=98=E6=B4=BB=E4=B8=8E=E8=A1=80=E9=87=8F=20120s=20?=
+ =?UTF-8?q?=E6=97=A0=E5=8F=98=E5=8C=96=E5=8D=B3=E6=8F=90=E5=89=8D=E7=BB=93?=
+ =?UTF-8?q?=E6=9D=9F=EF=BC=89+=20=E6=89=B9=E6=AC=A1=E4=BB=A3=E9=99=85?=
+ =?UTF-8?q?=E4=BF=9D=E6=8A=A4=EF=BC=88=E4=BF=AE=E6=97=A7=E5=BE=AA=E7=8E=AF?=
+ =?UTF-8?q?=E8=A6=86=E7=9B=96=E6=96=B0=E6=89=B9=E6=AC=A1=20state=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_auto_cmd.txt |  1 -
+ apps/core/_yomi_devtools.js  | 20 +++++++++++++++++++-
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/_yomi_auto_cmd.txt b/apps/core/_yomi_auto_cmd.txt
+index a100b9d73..e69de29bb 100644
+--- a/apps/core/_yomi_auto_cmd.txt
++++ b/apps/core/_yomi_auto_cmd.txt
+@@ -1 +0,0 @@
+-run 5
+\ No newline at end of file
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index ab40995c8..87fea35df 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -324,11 +324,25 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		const mt = Date.now();
+ 		let why = "timeout";
+ 		let lastBeat = 0;
+-		const perMatchMax = 9 * 60 * 1000;
++		const perMatchMax = 4 * 60 * 1000; // ① 单局上限 4 分钟（原来 9 分钟，遇僵持纯浪费 ✗）
+ 		let errCount = st.errBase;
+ 		let lastErrCheck = 0;
++		// ② 僵持检测：存活人数与「全体血量之和」连续 120 秒不变 → 判定僵持，提前重开 ✓
++		let stagnantSince = Date.now();
++		let lastSig = "";
+ 		while (Date.now() - mt < perMatchMax) {
+ 			enableAuto();
++			try {
++				const sig = aliveCount() + "/" + game.players.reduce((a, p) => a + (p.hp || 0), 0);
++				if (sig !== lastSig) {
++					lastSig = sig;
++					stagnantSince = Date.now();
++				} else if (Date.now() - stagnantSince > 120000) {
++					await appendText(REPORT, "    ⏸ 僵持 120 秒（存活与血量均无变化）→ 提前结束本局 ✓\n");
++					why = "stagnant";
++					break;
++				}
++			} catch (e) {}
+ 			const nowSec = Math.round((Date.now() - mt) / 1000);
+ 			if (nowSec - lastErrCheck >= 3) {
+ 				lastErrCheck = nowSec;
+@@ -427,14 +441,18 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 			return null;
+ 		}
+ 	}
++	let batchGen = 0;
+ 	async function batchMainInner(verbose) {
+ 		if (running) return;
+ 		running = true;
++		const myGen = ++batchGen;
+ 		const st = loadState();
+ 		if (!st || !st.total) {
+ 			running = false;
+ 			return;
+ 		}
++		// ③ 代际检查：任何 await 回来后若已有更新的批次启动，立刻退出（避免旧循环覆盖新 state ✗）
++		const stale = () => myGen !== batchGen;
+ 		await appendText(REPORT, "  [批次] total=" + st.total + " done=" + st.done + " 本页 " + now() + "\n");
+ 		if (!ready()) {
+ 			const ok = await bootEngine(st, "启动");

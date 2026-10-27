@@ -1,0 +1,43 @@
+From 6904e92fafaf642dafeba6bc4d3879efc1e655c2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:45:58 +0800
+Subject: [PATCH 117/150] fix(BA): jietou v47
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d20672775..4c1e702cf 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3627,7 +3627,9 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 			next.targets = event.targets.slice(0);
+ 			// yomiJietouV43：引擎原生流程会顺带设 `event.target`（单目标技能尤其依赖它），
+ 			//   我方手动建事件时漏了 → 实机崩溃：sb/skill.js:6456 Cannot read 'canUse' of undefined（离间）。
+-			next.target = event.target || next.targets[next.num || 0];
++			// yomiJietouV47：targets 为空时不要设 target（否则仍会是 undefined 并在技能里崩）
++			next.target = event.target || next.targets[next.num || 0] || undefined;
++			if (!next.target) delete next.target;
+ 		}
+ 		if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
+ 		if ("cost_data" in event) next.cost_data = event.cost_data;
+@@ -3893,7 +3895,8 @@ function yomiJietouArm(operator, owner, copied) {
+ 	// yomiJietouV21（②A）：必发技 —— 复制件存在期间就压住原主的原件（用户规则：必发只由莉音发动）
+ 	if (info.forced && info.trigger) yomiJietouSuppressOriginal(owner, copied, true);
+ 	// yomiJietouV21（③）：让复制件在同时机里优先被询问（引擎支持 priority 时生效）
+-	if (info.trigger && shim.priority === undefined) shim.priority = 5;
++	// yomiJietouV47：只有当**原技能自己没写 priority** 时才补 —— 否则会静默覆盖本体的优先级设定。
++	if (info.trigger && info.priority === undefined) shim.priority = 5;
+ 	if (typeof info.content === "function") shim.content = YOMI_JIETOU_CONTENT;
+ 	// 名字与描述沿用原技能（运行时写键，不污染 translate.js）
+ 	lib.skill[sid] = shim;
+@@ -3916,6 +3919,8 @@ function yomiJietouArm(operator, owner, copied) {
+ 		// yomiJietouV38：**保留全部原生声明**（filterCard/selectCard/position/filterTarget/selectTarget/filterOk）——
+ 		//   引擎的 chooseToUse → useSkill 原生流程会据此收代价（莉音发动即莉音支付）并按原判据选目标；
+ 		//   我方 content 只负责「以原主为主体跑原实现」。
++		// yomiJietouV47：代价的**支付者**是壳持有者（莉音）—— 引擎 useSkill 里是 `player.discard(cards)`
++		//   （content.ts:10493），符合用户口径「我发动 → 我弃牌」。
+ 		//   只有原技能自带 cost 函数时（useSkill 不执行 info.cost），才由我方壳的 cost 顶替。
+ 		if (typeof info.cost !== "function") delete shim.cost;
+ 		const bid = `${copied}_yomiJietou_entry`;

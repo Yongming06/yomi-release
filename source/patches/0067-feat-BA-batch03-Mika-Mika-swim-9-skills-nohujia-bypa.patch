@@ -1,0 +1,427 @@
+From 06c7b2fd42a0537143257ec97b6de7102bcd4660 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 22:01:59 +0800
+Subject: [PATCH 067/150] feat(BA batch03): Mika/Mika-swim 9 skills (nohujia
+ bypass, judge-suit modify, star mark)
+
+---
+ apps/core/character/yomi_char_ba/character.js |  15 +
+ .../character/yomi_char_ba/characterTitle.js  |   4 +
+ apps/core/character/yomi_char_ba/skill.js     | 316 ++++++++++++++++++
+ apps/core/character/yomi_char_ba/translate.js |  25 ++
+ 4 files changed, 360 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
+index a2504de14..bb14f37ff 100644
+--- a/apps/core/character/yomi_char_ba/character.js
++++ b/apps/core/character/yomi_char_ba/character.js
+@@ -218,6 +218,21 @@ const characters = {
+ 		skills: ["yomi_ba_zhaoji", "yomi_ba_silei", "yomi_ba_zhengji"],
+ 	},
+ 
++
++	// ——— 批次 03：未花 / 未花（泳装）———
++	yomi_ba_mika: {
++		sex: "female",
++		group: "trinity",
++		hp: 5,
++		skills: ["yomi_ba_qianpai4", "yomi_ba_huanxing", "yomi_ba_xingzhui", "yomi_ba_bibao"],
++	},
++	yomi_ba_mika_swim: {
++		sex: "female",
++		group: "trinity",
++		hp: 4,
++		skills: ["yomi_ba_xingyi", "yomi_ba_huanxing2", "yomi_ba_xingzhui2", "yomi_ba_bibao2"],
++	},
++
+ };
+ 
+ export default characters;
+diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
+index 2dc2e41a0..afb9bf473 100644
+--- a/apps/core/character/yomi_char_ba/characterTitle.js
++++ b/apps/core/character/yomi_char_ba/characterTitle.js
+@@ -34,6 +34,10 @@ const characterTitles = {
+ 	yomi_ba_shiroko_swim: "#y泳装少女",
+ 	yomi_ba_shiroko_terror: "#y恐怖死神",
+ 
++
++	yomi_ba_mika: "#y魔女公主",
++	yomi_ba_mika_swim: "#y泳装公主",
++
+ };
+ 
+ export default characterTitles;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 361be2aec..17c0428bd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3165,6 +3165,66 @@ async function yomiMuniuMoveToNext(from) {
+ 	return yomiMuniuMoveTo(from.getNext(), from);
+ }
+ 
++/** 必暴用的四个花色（chooseControl 的控件名带 2 后缀，本体 standard/skill.js:1744 同款） */
++const YOMI_SUITS = ["heart", "diamond", "club", "spade"];
++/** 花色中文（get.translation("heart") 只给符号 ♥︎，日志里不好读） */
++const YOMI_SUIT_CN = { heart: "红桃", diamond: "方块", club: "梅花", spade: "黑桃" };
++
++/** 必暴（**同名同效果**：0033 未花 / 0034 未花（泳装）→ 工厂函数）
++ *  卡面：影响你造成伤害的判定牌生效前，你可修改其花色。
++ *  判据：判定事件的父链上存在「来源是你」的伤害事件（即该判定服务于你造成的伤害）。
++ */
++function makeBibao(id) {
++	return {
++		[id]: {
++			trigger: { global: "judge" },
++			filter(event, player) {
++				const damage = event.getParent("damage");
++				if (!damage || damage.source !== player) return false;
++				return !!(event.player && event.player.judging && event.player.judging[0]);
++			},
++			check(event, player) {
++				const card = event.player.judging[0];
++				if (!card) return false;
++				const cur = event.judge(card);
++				const old = card.suit;
++				let better = false;
++				for (const suit of YOMI_SUITS) {
++					card.suit = suit;
++					if (event.judge(card) > cur) better = true;
++				}
++				card.suit = old;
++				return better;
++			},
++			async content(event, trigger, player) {
++				const card = trigger.player.judging[0];
++				const old = card.suit;
++				// 先算出最有利的花色（临时改花色试算，最后还原）
++				let best = old;
++				let bestVal = -Infinity;
++				for (const suit of YOMI_SUITS) {
++					card.suit = suit;
++					const val = trigger.judge(card);
++					if (val > bestVal) {
++						bestVal = val;
++						best = suit;
++					}
++				}
++				card.suit = old;
++				const { control } = await player
++					.chooseControl({
++						controls: ["heart2", "diamond2", "club2", "spade2"],
++						prompt: `必暴：修改${get.translation(trigger.player)}判定牌的花色`,
++						ai: () => `${best}2`,
++					})
++					.forResult();
++				const suit = String(control).replace(/2$/, "");
++				card.suit = suit;
++				game.log(player, "发动【必暴】将该判定牌花色改为", YOMI_SUIT_CN[suit] || suit);
++			},
++		},
++	};
++}
+ const skillsBatch03 = {
+ 	// ————————————————————————————————————————————————
+ 	// 0029 白子（hp 4）—— 救济 / 抢劫
+@@ -3612,8 +3672,264 @@ const skillsBatch03 = {
+ 		},
+ 	},
+ 
++
++	// ————————————————————————————————————————————————
++	// 0033 未花（hp 5）—— 前排 / 唤星 / 星坠 / 必暴
++	// ————————————————————————————————————————————————
++	// 前排：与既有 yomi_ba_qianpai ~ 3 卡面逐字相同 → 复用工厂
++	...makeQianpai("yomi_ba_qianpai4"),
++	// 必暴：与 0034 逐字相同 → 工厂（见文件上方 makeBibao）
++	...makeBibao("yomi_ba_bibao"),
++	// 唤星：每当你使用【杀】，你获得一个「星」标记。（上限为三个）
++	//   那张【杀】结算之后，若你的「星」标记达到三个，可以失去三个「星」标记，
++	//   视为你再对那张【杀】的目标使用一张无次数距离限制、无视护甲值的普通【杀】。
++	yomi_ba_huanxing: {
++		forced: true,
++		locked: true,
++		trigger: { player: "useCard" },
++		filter(event, player) {
++			return !!event.card && get.name(event.card) === "sha";
++		},
++		async content(event, trigger, player) {
++			player.setMark("yomi_ba_huanxing", Math.min(3, player.countMark("yomi_ba_huanxing") + 1));
++			game.log(player, `发动【唤星】获得一个「星」标记（${player.countMark("yomi_ba_huanxing")}/3）`);
++		},
++		group: ["yomi_ba_huanxing_extra"],
++	},
++	yomi_ba_huanxing_extra: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		// 「那张【杀】结算之后」→ useCardAfter（引擎通用 After 时机，见 gameEvent.ts:248-292）
++		trigger: { player: "useCardAfter" },
++		// 「无视护甲值」的载体必须由本技能自己 group 上：顶层 sub:true 不会自动挂载，
++		//   不能依赖「同角色上【星坠】也挂了它」这种隐式关系
++		group: ["yomi_ba_nohujia_watch"],
++		filter(event, player) {
++			return (
++				!!event.card &&
++				get.name(event.card) === "sha" &&
++				player.countMark("yomi_ba_huanxing") >= 3 &&
++				!!(event.targets || []).length
++			);
++		},
++		async content(event, trigger, player) {
++			player.setMark("yomi_ba_huanxing", Math.max(0, player.countMark("yomi_ba_huanxing") - 3));
++			const targets = (trigger.targets || []).filter(target => target.isIn());
++			if (!targets.length) return;
++			game.log(player, "发动【唤星】：失去三个「星」标记，再对目标使用一张【杀】");
++			player.storage.yomi_ba_nohujia_active = true;
++			try {
++				for (const target of targets) {
++					if (!target.isIn()) continue;
++					await player.useCard({ name: "sha" }, target).set("addCount", false);
++				}
++			} finally {
++				delete player.storage.yomi_ba_nohujia_active;
++			}
++		},
++	},
++	// 星坠：出牌阶段限一次，你可以弃三张牌，以视为对一名其它角色使用X张无次数距离限制、无视护甲值的普通【杀】。
++	//   （若目标当前体力达到其体力上限，X为3；若目标当前体力不足其体力上限的一半，X为1；此外情况X为2）
++	yomi_ba_xingzhui: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 3,
++		prompt: "星坠：弃三张牌，视为对一名其它角色使用 X 张无次数距离限制、无视护甲值的普通【杀】",
++		filter(event, player) {
++			return player.countCards("he") >= 3 && game.hasPlayer(cur => cur !== player);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "星坠：选择目标（满血敌人 X 最大）",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					// 用户口径：优先满血敌人（此时 X=3）
++					ai: target => {
++						if (target === player) return -1;
++						let num = 2;
++						if (target.hp >= target.maxHp) num = 3;
++						else if (target.hp * 2 < target.maxHp) num = 1;
++						return (1 - get.attitude(player, target)) * num;
++					},
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			let num = 2;
++			if (target.hp >= target.maxHp) num = 3;
++			else if (target.hp * 2 < target.maxHp) num = 1;
++			player.storage.yomi_ba_nohujia_active = true;
++			try {
++				for (let i = 0; i < num; i++) {
++					if (!target.isIn()) break;
++					await player.useCard({ name: "sha" }, target).set("addCount", false);
++				}
++			} finally {
++				delete player.storage.yomi_ba_nohujia_active;
++			}
++			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
++		},
++		ai: { order: 4, result: { player: 1 } },
++		group: ["yomi_ba_nohujia_watch"],
++	},
++	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）
++	yomi_ba_nohujia_watch: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { source: "damageBegin1" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_nohujia_active;
++		},
++		async content(event, trigger, player) {
++			trigger.nohujia = true;
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0034 未花（泳装）（hp 4）—— 星忆 / 唤星 / 星坠 / 必暴
++	// ————————————————————————————————————————————————
++	// 必暴：与 0033 逐字相同 → 工厂
++	...makeBibao("yomi_ba_bibao2"),
++	// 星忆：锁定技，你的【杀】造成伤害或你受到【杀】的伤害时，你摸一张牌。
++	yomi_ba_xingyi: {
++		forced: true,
++		locked: true,
++		trigger: { global: "damageEnd" },
++		filter(event, player) {
++			if (!event.card || get.name(event.card) !== "sha") return false;
++			return event.source === player || event.player === player;
++		},
++		async content(event, trigger, player) {
++			await player.draw(1);
++			game.log(player, "发动【星忆】摸了一张牌");
++		},
++	},
++	// 唤星：出牌阶段限一次，你可以弃一张牌，以使直到本回合结束，「星坠」没有使用次数限制。
++	yomi_ba_huanxing2: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 1,
++		prompt: "唤星：弃一张牌，令「星坠」直到本回合结束没有使用次数限制",
++		filter(event, player) {
++			return player.countCards("he") > 0;
++		},
++		async content(event, trigger, player) {
++			// 本技能只在自己出牌阶段发动 → player.phaseNumber 就是「本回合」的稳定 ID
++			player.storage.yomi_ba_xingzhui2_free = player.phaseNumber;
++			game.log(player, "发动【唤星】：「星坠」本回合没有使用次数限制");
++		},
++		ai: {
++			// 用户口径：唤星 + 星坠是「靠废物手牌堆伤害」的连招 → 手牌越多越值得
++			order(item, player) {
++				return Math.min(6, Math.floor(player.countCards("he") / 2));
++			},
++			result: { player: 1 },
++		},
++	},
++	// 星坠：出牌阶段限一次，你可以弃X张牌，以视为对一名其它角色使用一张无距离次数限制、伤害+1的普通【杀】。
++	//   （本回合本技能第一、二次发动时，X为2；第三、四次发动时，X为3；第五次及以上发动时，X为5）
++	yomi_ba_xingzhui2: {
++		enable: "phaseUse",
++		// 不用 usable:1：要能被【唤星】解除次数限制 → 自己按「本回合」计数
++		filter(event, player) {
++			if (!game.hasPlayer(cur => cur !== player)) return false;
++			const st = player.storage;
++			if (st.yomi_ba_xingzhui2_free === player.phaseNumber) return player.countCards("he") > 0;
++			return st.yomi_ba_xingzhui2_used !== player.phaseNumber && player.countCards("he") > 0;
++		},
++		async content(event, trigger, player) {
++			const st = player.storage;
++			// 本回合内的发动序号（给 X 表用）
++			if (st.yomi_ba_xingzhui2_turn !== player.phaseNumber) {
++				st.yomi_ba_xingzhui2_turn = player.phaseNumber;
++				st.yomi_ba_xingzhui2_n = 0;
++			}
++			st.yomi_ba_xingzhui2_n++;
++			const n = st.yomi_ba_xingzhui2_n;
++			const need = n <= 2 ? 2 : n <= 4 ? 3 : 5;
++			// 弃 X 张
++			const { bool } = await player
++				.chooseToDiscard({
++					prompt: `星坠：弃 ${need} 张牌（本回合第 ${n} 次发动）`,
++					position: "he",
++					selectCard: [need, need],
++				})
++				.set("ai", card => 6 - get.value(card))
++				.forResult();
++			if (!bool) {
++				// 点「取消」→ 回滚发动序号（否则下一次的 X 会被顶到下一档），且不消耗本回合次数
++				st.yomi_ba_xingzhui2_n--;
++				return;
++			}
++			st.yomi_ba_xingzhui2_used = player.phaseNumber;
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "星坠：选择目标",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			// 「伤害+1的普通【杀】」→ 用旗标 + 载体在 damageBegin3 上加 1
++			player.storage.yomi_ba_xingzhui2_power = true;
++			try {
++				await player.useCard({ name: "sha" }, target).set("addCount", false);
++			} finally {
++				delete player.storage.yomi_ba_xingzhui2_power;
++			}
++			game.log(player, `发动【星坠】（本回合第 ${n} 次）弃 ${need} 张牌，对`, target, "使用了一张伤害+1的【杀】");
++		},
++		ai: {
++			// 用户口径：按手牌数判断是否打得动这套连招
++			order(item, player) {
++				const st = player.storage;
++				const n = st.yomi_ba_xingzhui2_turn === player.phaseNumber ? (st.yomi_ba_xingzhui2_n || 0) + 1 : 1;
++				const need = n <= 2 ? 2 : n <= 4 ? 3 : 5;
++				const free = st.yomi_ba_xingzhui2_free === player.phaseNumber;
++				if (!free && st.yomi_ba_xingzhui2_used === player.phaseNumber) return 0;
++				return player.countCards("he") >= need + 2 ? 5 : 0;
++			},
++			result: { player: 1 },
++		},
++		group: ["yomi_ba_xingzhui2_power"],
++	},
++	yomi_ba_xingzhui2_power: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_xingzhui2_power && event.num > 0;
++		},
++		async content(event, trigger, player) {
++			trigger.num++;
++			game.log(player, "的【星坠】令此伤害+1");
++		},
++	},
++
+ };
+ 
+ Object.assign(skills, skillsBatch03);
+ 
++// 批次 03 的「前排4」还没录语音：摘掉工厂继承的 audio（与批次 02 的 qianpai3 同处理，语音接入时补回）
++if (skills.yomi_ba_qianpai4) delete skills.yomi_ba_qianpai4.audio;
++
+ export default skills;
+\ No newline at end of file
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index 1c65acf25..421e423e3 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -598,6 +598,31 @@ const translates = {
+ 	...K("yomi_ba_zhengji_exit", "整机", "（内部载体）结算整机的解除条件、不可发动窗口与到期死亡。"),
+ 	...K("yomi_ba_paohuo", "炮火", "衍生技，你将要造成伤害时，可以进行一次判定，若结果为黑色，此伤害翻倍。"),
+ 
++
++	// —— 批次 03：未花 / 未花（泳装）——
++	yomi_ba_mika: "未花",
++	yomi_ba_mika_swim: "未花（泳装）",
++
++	...skillKeys("yomi_ba_qianpai4", QIANPAI, ["force"]),
++	...K("yomi_ba_bibao", "必暴", "影响你造成伤害的判定牌生效前，你可修改其花色。"),
++	...K("yomi_ba_huanxing", "唤星", "每当你使用【杀】，你获得一个「星」标记。（上限为三个）那张【杀】结算之后，若你的「星」标记达到三个，可以失去三个「星」标记，视为你再对那张【杀】的目标使用一张无次数距离限制、无视护甲值的普通【杀】。"),
++	...K("yomi_ba_huanxing_extra", "唤星", "（内部载体）【杀】结算后消耗三个「星」标记，再对同目标使用一张【杀】。"),
++	...K(
++		"yomi_ba_xingzhui",
++		"星坠",
++		"出牌阶段限一次，你可以弃三张牌，以视为对一名其它角色使用X张无次数距离限制、无视护甲值的普通【杀】。（若目标当前体力达到其体力上限，X为3；若目标当前体力不足其体力上限的一半，X为1；此外情况X为2）"
++	),
++	...K("yomi_ba_nohujia_watch", "星坠", "（内部载体）本次【杀】造成的伤害跳过护甲值吸收。"),
++	...K("yomi_ba_bibao2", "必暴", "影响你造成伤害的判定牌生效前，你可修改其花色。"),
++	...K("yomi_ba_xingyi", "星忆", "锁定技，你的【杀】造成伤害或你受到【杀】的伤害时，你摸一张牌。"),
++	...K("yomi_ba_huanxing2", "唤星", "出牌阶段限一次，你可以弃一张牌，以使直到本回合结束，「星坠」没有使用次数限制。"),
++	...K(
++		"yomi_ba_xingzhui2",
++		"星坠",
++		"出牌阶段限一次，你可以弃X张牌，以视为对一名其它角色使用一张无距离次数限制、伤害+1的普通【杀】。（本回合本技能第一、二次发动时，X为2；第三、四次发动时，X为3；第五次及以上发动时，X为5）"
++	),
++	...K("yomi_ba_xingzhui2_power", "星坠", "（内部载体）本次【杀】的伤害+1。"),
++
+ };
+ 
+ 

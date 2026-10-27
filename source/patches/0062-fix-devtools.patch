@@ -1,0 +1,196 @@
+From 1b3b9f36cef750d5f0fde9470c7de5741886b463 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 22:49:38 +0800
+Subject: [PATCH 062/150] =?UTF-8?q?fix(devtools):=20=E5=90=AF=E5=8A=A8?=
+ =?UTF-8?q?=E6=97=B6**=E6=97=A0=E6=9D=A1=E4=BB=B6**=E5=BC=BA=E5=88=B6?=
+ =?UTF-8?q?=E6=8A=8A=E6=B8=B8=E6=88=8F=E9=80=9F=E5=BA=A6=E6=94=B9=E5=9B=9E?=
+ =?UTF-8?q?=E9=BB=98=E8=AE=A4=EF=BC=88=E5=8E=9F=E6=9D=A5=E6=9C=89=E6=9D=A1?=
+ =?UTF-8?q?=E4=BB=B6=E2=86=92=E5=9C=A8=E4=BD=A0=E6=9C=BA=E5=99=A8=E4=B8=8A?=
+ =?UTF-8?q?=E6=B2=A1=E8=A7=A6=E5=8F=91=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+用户反馈：控制台里根本没有那行自愈 log，速度还是太快。
+
+根因一：旧实现写成 if (config.game_speed === 'vvfast') —— 条件不成立就**什么都不做、
+连日志都不打**，于是「没跑」和「跑了但值本来就对」在外部完全无法区分 ✗。
+根因二：restoreSpeed 依赖 speedBackup，而用户的存量数据里**根本没有备份**
+（旧版就不存）→ 永远走不到还原分支。
+
+修法：
+· 新增 forceNormalSpeed()：不看备份，直接对比 + 写回，并把**每一项的实际改动**打日志；
+  没有任何改动时也打一行（带 game_speed/duration 实际值），便于区分上面两种情况。
+· 启动块改为**无条件执行**（去掉 if 条件），仍放在 IIFE 之外，用 setInterval 轮询
+  等引擎就绪（固定 3s 可能早于 lib.config 装配完），最多等 20 秒。
+· NORMAL_SPEED 增加 duration=500：它直接乘进 game.delay（game/index.js:7325），
+  被改小同样会让全体作动变快——一并纳入看护。
+· restoreSpeed 无备份时改为调 forceNormalSpeed（原来直接写死三个值）。
+---
+ apps/core/_yomi_devtools.js | 128 +++++++++++++++++++++++++++---------
+ 1 file changed, 96 insertions(+), 32 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 9c985a096..68525b371 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -281,8 +281,11 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 	//   就再也没恢复，于是**普通对局也一直很快** ✗。
+ 	//   现在：① 进测试前把用户原值存进 state（跨刷新也不丢）；
+ 	//         ② 测试结束/中止时 restoreSpeed() 原样写回。
+-	const SPEED_KEYS = ["game_speed", "sync_speed", "animation"];
+-
++	const SPEED_KEYS = ["game_speed", "sync_speed", "animation", "low_performance", "duration"];
++	// 正常对局的基准值（用户明确要求：平时就按这个来，**不要再被动等自愈**）
++	// duration=500 是引擎出厂值（init/index.ts:895 config.set("duration", 500)）——
++	// 它直接乘进 game.delay（game/index.js:7325），改小会让全体作动变快。
++	const NORMAL_SPEED = { game_speed: "mid", sync_speed: true, animation: true, low_performance: false, duration: 500 };
+ 	function saveSpeedBackup(st) {
+ 		try {
+ 			if (!st.speedBackup) {
+@@ -303,7 +306,37 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		} catch (e) {}
+ 	}
+ 
++	/**
++	 * 把速度相关设置**强制**写回正常对局基准值。
++	 *
++	 * 与 restoreSpeed 的区别：restoreSpeed 依赖「之前存过备份」；
++	 * 而用户的存量数据里根本没有备份（旧版就不存）→ 永远走不到。
++	 * 所以这里不看备份，直接对比 + 写回，并把每一项的实际改动打到控制台。
++	 *
++	 * @returns {string[]} 实际被改写的项（空数组表示本来就是对的）
++	 */
++	function forceNormalSpeed(tag) {
++		const changed = [];
++		try {
++			for (const k of SPEED_KEYS) {
++				const want = NORMAL_SPEED[k];
++				if (lib.config[k] === want) continue;
++				changed.push(k + ": " + JSON.stringify(lib.config[k]) + " → " + JSON.stringify(want));
++				game.saveConfig(k, want);
++			}
++		} catch (e) {
++			changed.push("异常：" + e);
++		}
++		if (changed.length) {
++			console.log("[自动对局] " + (tag || "") + "已把游戏速度强制改回默认：\n  " + changed.join("\n  "));
++		} else {
++			console.log("[自动对局] " + (tag || "") + "速度设置本来就是默认值（game_speed=" + lib.config.game_speed + "），无需改动。\n  若仍觉得快，请检查「游戏设置→游戏速度」或告诉我 lib.config 的完整快照。");
++		}
++		return changed;
++	}
++
+ 	function restoreSpeed(st) {
++		// 优先按备份还原；无备份（存量数据）→ 直接强制回默认
+ 		try {
+ 			const b = st && st.speedBackup;
+ 			if (b) {
+@@ -315,14 +348,9 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 				saveState(st);
+ 				return "已恢复速度设置";
+ 			}
+-			// 没有备份（例如旧批次残留）→ 回归引擎默认：中速、开动画、关限速
+-			game.saveConfig("game_speed", "mid");
+-			game.saveConfig("sync_speed", true);
+-			game.saveConfig("animation", true);
+-			return "无备份，已重置为默认速度";
+-		} catch (e) {
+-			return "恢复失败：" + e;
+-		}
++		} catch (e) {}
++		forceNormalSpeed("(无备份) ");
++		return "无备份，已强制重置为默认速度";
+ 	}
+ 
+ 	/* 导出：随时手动恢复（控制台 __yomiRestoreSpeed()）*/
+@@ -760,31 +788,67 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ })();
+ 
+ /* ============================================================================
+- * ★ 启动自愈（放在 IIFE 之外·无条件执行，2026-10-09）
++ * ★ 启动时强制把游戏速度改回正常（放在 IIFE 之外·无条件执行，2026-10-09）
++ *
++ * 为什么独立在 IIFE 之外：
++ *   ① 写在 IIFE 里会被 `else if (existing.total)` 分支跳过（有旧批次状态时）✗
++ *   ② 之前用 `if (config.game_speed === "vvfast")` 做条件 → 用户机器上**条件不成立**
++ *      所以什么都没发生、也没日志 ✗（实测：控制台里根本看不到那行 log）
+  *
+- * 为什么独立出来：上面那段自愈在 IIFE 的 `else` 分支里 ——
+- * 若 sessionStorage 里还留着旧批次状态（existing.total 为真）就会走 `else if`
+- * 分支去续跑批次，**永远不会**执行自愈 ✗。
++ * 现在改为 **不设条件**：只要处于「没有批次在跑」的平时状态，就把 4 项速度设置
++ * 直接对齐到 NORMAL_SPEED，并把**实际改动了什么**打到控制台（没改动也打一行，
++ * 便于区分「代码没跑」和「跑了但值本来就对」）。
+  *
+- * 这里改为：只要「当前没有正在跑的批次」且 game_speed 仍是 vvfast，就改回 mid。
+- * 场景：旧版 _yomi_devtools.js 把 vvfast 持久化后从不恢复，用户重启后依然很快。
++ * 待验证（关键）：若日志显示“本来就是默认值”但手感依旧偏快，
++ * 则说明快感来自别处（如引擎的 ui.click.auto 接管、或 duration 被改小），
++ * 需看 lib.config 完整快照 —— NORMAL_SPEED 的 duration 也可在此固定。
+  * ==========================================================================*/
+-setTimeout(() => {
++function yomiForceNormalSpeedOnBoot() {
+ 	try {
+-		if (!window.lib || !window.lib.config || !window.game) return;
+-		const st = (() => {
+-			try {
+-				return JSON.parse(sessionStorage.getItem("_yomi_auto_batch") || "null");
+-			} catch (e) {
+-				return null;
+-			}
+-		})();
++		if (!window.lib || !window.lib.config || !window.game) return false;
+ 		// 有批次在跑 → 加速是「故意的」，不动它
+-		if (st && st.total) return;
+-		if (window.lib.config.game_speed === "vvfast") {
+-			window.game.saveConfig("game_speed", "mid");
+-			window.game.saveConfig("animation", true);
+-			console.log("[自动对局] 检测到测试残留的 vvfast（无批次在跑），已自动恢复为默认中速。可在「游戏设置→游戏速度」自行调整。");
++		try {
++			const st = JSON.parse(sessionStorage.getItem("_yomi_auto_batch") || "null");
++			if (st && st.total) {
++				console.log("[自动对局] 检测到正在跑的批次，保持加速状态。");
++				return false;
++			}
++		} catch (e) {}
++
++		const SPEED_KEYS = ["game_speed", "sync_speed", "animation", "low_performance", "duration"];
++		const NORMAL_SPEED = { game_speed: "mid", sync_speed: true, animation: true, low_performance: false, duration: 500 };
++		const changed = [];
++		for (const k of SPEED_KEYS) {
++			const want = NORMAL_SPEED[k];
++			if (lib.config[k] === want) continue;
++			changed.push(k + ": " + JSON.stringify(lib.config[k]) + " → " + JSON.stringify(want));
++			game.saveConfig(k, want);
+ 		}
+-	} catch (e) {}
+-}, 3000);
++		if (changed.length) {
++			console.log("[自动对局·启动] 已把游戏速度强制改回默认：\n  " + changed.join("\n  "));
++		} else {
++			console.log(
++				"[自动对局·启动] 速度设置本来就是默认（game_speed=" + lib.config.game_speed +
++				", duration=" + lib.config.duration +
++				"）——若仍觉偏快，请把这条 log 发我，说明原因在别处。",
++			);
++		}
++		return true;
++	} catch (e) {
++		console.log("[自动对局·启动] 强制改速失败：" + e);
++		return false;
++	}
++}
++
++// 引擎就绪需要用轮询等（固定 3s 可能太早，那时 lib.config 还没装配完）
++(function yomiBootSpeedWatch() {
++	let tries = 0;
++	const timer = setInterval(() => {
++		tries++;
++		if (yomiForceNormalSpeedOnBoot()) {
++			clearInterval(timer);
++			return;
++		}
++		if (tries > 40) clearInterval(timer); // 最多等 20 秒
++	}, 500);
++})();

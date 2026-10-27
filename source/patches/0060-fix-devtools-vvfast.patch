@@ -1,0 +1,183 @@
+From 09ef2a49c26c916b079bd600260f42c00c522ced Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 22:33:24 +0800
+Subject: [PATCH 060/150] =?UTF-8?q?fix(devtools):=20=E5=8A=A0=E9=80=9F?=
+ =?UTF-8?q?=E5=8F=AA=E5=9C=A8=E6=B5=8B=E8=AF=95=E6=9C=9F=E9=97=B4=E7=94=9F?=
+ =?UTF-8?q?=E6=95=88=E2=80=94=E2=80=94=E8=BF=9B=E6=B5=8B=E8=AF=95=E5=AD=98?=
+ =?UTF-8?q?=E5=A4=87=E4=BB=BD=E3=80=81=E7=BB=93=E6=9D=9F/=E4=B8=AD?=
+ =?UTF-8?q?=E6=AD=A2=E5=8E=9F=E6=A0=B7=E6=81=A2=E5=A4=8D=EF=BC=8C=E5=B9=B6?=
+ =?UTF-8?q?=E8=87=AA=E6=84=88=E6=97=A7=E7=89=88=20vvfast=20=E6=AE=8B?=
+ =?UTF-8?q?=E7=95=99?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+用户反馈：人机出牌太快，没法观察局势。
+
+根因：_yomi_devtools.js 的 applySpeed() 调 game.saveConfig('game_speed','vvfast')，
+而 saveConfig 是**持久化**的（写进浏览器存储，不回写 config.json），旧代码从不恢复
+→ 跑过一次自动测试后，普通对局也一直是最快速度。
+
+修法：
+· saveSpeedBackup(st)：进测试前把 game_speed/sync_speed/animation 原值存入 state
+  （跨刷新也不丢，因为 state 本就在 localStorage）
+· restoreSpeed(st)：跑完/中止时原样写回；无备份时回落到引擎默认（mid/true/true）
+· 两个出口都接上：__yomiAutoStop() 与「AUTO MATCH FINISHED」分支
+· 启动自愈：没有测试在进行却检测到 game_speed==='vvfast'（旧版残留）→ 自动改回 mid
+· 新增 window.__yomiRestoreSpeed() 供随时手动恢复
+
+引擎侧依据（game/index.js:7325-7354）：game.delay/delayx 都读 lib.config.game_speed，
+vvfast → delayx 时间 ×0.2、delay 再 /3。config.json 里 game_speed 未设（默认 mid），
+所以问题只可能来自运行时 saveConfig 的持久化残留。
+---
+ apps/core/_yomi_devtools.js | 83 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 76 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 8dfd5d31c..f6906caab 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -19,10 +19,14 @@
+  * 其他已核实事实：
+  *   · 开局：continue_name(自动选将) + localStorage[directstart]=true + game.reload()
+  *   · 加速：game_speed="vvfast"、sync_speed=false、animation=false
++ *     ⚠️ **只在测试期间加速**（2026-10-09 修）：以前 applySpeed() 把游戏速度改成
++ *     vvfast 就**不恢复了**，而 saveConfig 是持久化的 → 普通对局也很快，
++ *     用户没法观察局势 ✗。现在进测试前存备份、结束/中止时 restoreSpeed() 原样写回；
++ *     若检测到「没测试却在 vvfast」＝旧版残留 → 启动时自愈为默认中速。
+  *   · 引擎的「再来一局」game.reloadCurrent() 会**覆盖** continue_name → 想轮换武将就不能用它 ✗
+  *
+  * 用法：① http://127.0.0.1:8081/?yomiAuto=20  ② __yomiAutoMatch(20)
+- *      ③ 诊断 __yomiSnapshot()  ④ 中止 __yomiAutoStop()
++ *      ③ 诊断 __yomiSnapshot()  ④ 中止 __yomiAutoStop()  ⑤ 手动恢复速度 __yomiRestoreSpeed()
+  * ==========================================================================*/
+ import { lib, game, ui, get, ai, _status } from "noname";
+ 
+@@ -271,15 +275,64 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		return null;
+ 	}
+ 
+-	/* ---------- 加速设置 ---------- */
+-	function applySpeed() {
++/* ---------- 加速设置（仅测试期间生效，结束后**原样恢复**）---------- */
++	// ⚠️ 关键教训（2026-10-09 用户反馈「人机出牌太快，没法观察局势」）：
++	//   game.saveConfig 是**持久化**的 —— 之前 applySpeed() 把 game_speed 改成 vvfast
++	//   就再也没恢复，于是**普通对局也一直很快** ✗。
++	//   现在：① 进测试前把用户原值存进 state（跨刷新也不丢）；
++	//         ② 测试结束/中止时 restoreSpeed() 原样写回。
++	const SPEED_KEYS = ["game_speed", "sync_speed", "animation"];
++
++	function saveSpeedBackup(st) {
++		try {
++			if (!st.speedBackup) {
++				const b = {};
++				for (const k of SPEED_KEYS) b[k] = lib.config[k];
++				st.speedBackup = b;
++				saveState(st);
++			}
++		} catch (e) {}
++	}
++
++	function applySpeed(st) {
+ 		try {
++			if (st) saveSpeedBackup(st);
+ 			if (lib.config.game_speed !== "vvfast") game.saveConfig("game_speed", "vvfast");
+ 			if (lib.config.sync_speed) game.saveConfig("sync_speed", false);
+ 			if (lib.config.animation) game.saveConfig("animation", false);
+ 		} catch (e) {}
+ 	}
+ 
++	function restoreSpeed(st) {
++		try {
++			const b = st && st.speedBackup;
++			if (b) {
++				for (const k of SPEED_KEYS) {
++					if (b[k] === undefined) continue;
++					if (lib.config[k] !== b[k]) game.saveConfig(k, b[k]);
++				}
++				delete st.speedBackup;
++				saveState(st);
++				return "已恢复速度设置";
++			}
++			// 没有备份（例如旧批次残留）→ 回归引擎默认：中速、开动画、关限速
++			game.saveConfig("game_speed", "mid");
++			game.saveConfig("sync_speed", true);
++			game.saveConfig("animation", true);
++			return "无备份，已重置为默认速度";
++		} catch (e) {
++			return "恢复失败：" + e;
++		}
++	}
++
++	/* 导出：随时手动恢复（控制台 __yomiRestoreSpeed()）*/
++	window.__yomiRestoreSpeed = function () {
++		const st = loadState();
++		const msg = restoreSpeed(st || {});
++		console.log("[自动对局] " + msg);
++		return msg;
++	};
++
+ 	/* ---------- 阶段 A：点模式启动引擎 ---------- */
+ 	async function bootEngine(st, label) {
+ 		for (let i = 0; i < 90; i++) {
+@@ -313,7 +366,7 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		}
+ 		saveState(st);
+ 		try {
+-			applySpeed();
++			applySpeed(st);
+ 			const heroes = ourHeroes();
+ 			if (heroes.length) {
+ 				const hero = heroes[(st.done + st.reloads) % heroes.length];
+@@ -431,9 +484,11 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 	/* ---------- 批次 ---------- */
+ 	let running = false;
+ 	window.__yomiAutoStop = function () {
++		const st = loadState();
++		const msg = restoreSpeed(st || {}); // ★ 中止时把用户的游戏速度原样恢复
+ 		clearState();
+ 		running = false;
+-		appendText(REPORT, "===== 用户中止 " + now() + " =====\n");
++		appendText(REPORT, "===== 用户中止 " + now() + " =====（" + msg + "）\n");
+ 	};
+ 
+ 	async function batchMain(verbose) {
+@@ -486,7 +541,7 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 				return;
+ 			}
+ 		}
+-		applySpeed();
++		applySpeed(st || loadState() || {});
+ 		installDamageAudit("批次开始");
+ 		enableAuto();
+ 		// 最多等 9 秒让它自己进局（选将界面就兜底点选）
+@@ -506,7 +561,11 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		const why = await runCurrentMatch(st, verbose);
+ 		await sleep(2000);
+ 		if (st.done >= st.total) {
+-			await appendText(REPORT, "===== AUTO MATCH FINISHED " + now() + " done " + st.done + "/" + st.total + " =====\n");
++			const spd = restoreSpeed(st); // ★ 全部跑完 → 恢复用户的游戏速度
++			await appendText(
++				REPORT,
++				"===== AUTO MATCH FINISHED " + now() + " done " + st.done + "/" + st.total + " =====（" + spd + "）\n",
++			);
+ 			clearState();
+ 			running = false;
+ 			try {
+@@ -696,6 +755,16 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		console.log("[自动对局 v6] 续跑批次 done=" + existing.done + "/" + existing.total);
+ 		batchMain(true);
+ 	} else {
++		// ★ 自愈（2026-10-09）：没有测试在进行，但 game_speed 还停在 vvfast
++		//   → 说明是**旧版** applySpeed 留下的残留（当时不恢复）→ 自动改回默认中速。
++		//   这样用户不用手动去设置里改，刷新一次就好。
++		try {
++			if (lib.config.game_speed === "vvfast") {
++				game.saveConfig("game_speed", "mid");
++				game.saveConfig("animation", true);
++				console.log("[自动对局] 检测到测试残留的 vvfast，已自动恢复为默认中速（§游戏设置→游戏速度 可自行调整）");
++			}
++		} catch (e) {}
+ 		console.log("[自动对局 v6] 就绪：__yomiAutoMatch(20)；诊断 __yomiSnapshot()；中止 __yomiAutoStop()");
+ 	}
+ })();

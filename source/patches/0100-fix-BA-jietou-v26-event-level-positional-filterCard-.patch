@@ -1,0 +1,80 @@
+From a6dc8016add3d04e76e373ee8083513f1ce43e48 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 13:20:46 +0800
+Subject: [PATCH 100/150] fix(BA): jietou v26 - event-level positional
+ filterCard function per review
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 52 ++++++++++-------------
+ 1 file changed, 23 insertions(+), 29 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c35e7ae35..5c4403cfb 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3687,42 +3687,36 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 				console.error("[姐头·诊断] 清理前置态失败：", e);
+ 			}
+ 			const shimInfo = lib.skill[useId] || {};
++			// yomiJietouV26（复查 B 案）：事件级的 filterCard/filterTarget 会被无条件当函数调用
++			//   （check.js:126 / :144），所以只能用真函数；而技能自己的约束要靠 useSkill→backup 生效。
++			//   这里把「区域 + 选牌数」显式搬到事件上，保证选牌范围与数量跟技能语义一致。
++			const yomiPos = shimInfo.position || "he";
++			const yomiSelectCard = shimInfo.selectCard !== undefined ? shimInfo.selectCard : 1;
+ 			const useArgs = {
+ 				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】`,
+ 				skill: useId,
++				position: yomiPos,
++				selectCard: yomiSelectCard,
++				filterCard: function (card, player) {
++					try {
++						if (!player.getCards(yomiPos).includes(card)) return false;
++					} catch (e) {
++						return false;
++					}
++					const orig = shimInfo.filterCard;
++					if (typeof orig === "function") return !!orig(card, player, _status.event);
++					return true; // 壳里 filterCard === true：只需在该区域选牌
++				},
+ 			};
+-			for (const key of [
+-				"filterCard",
+-				"selectCard",
+-				"position",
+-				"filterTarget",
+-				"selectTarget",
+-				"filterOk",
+-				"complexCard",
+-				"complexTarget",
+-				"multitarget",
+-				"multiline",
+-				"selectCard2",
+-			]) {
+-				const val = shimInfo[key];
+-				if (val === undefined) continue;
+-				// yomiJietouV25：filter 类字段必须是**函数**才能挂到事件上。
+-				//   技能里的 `filterCard: true` 只是「需要选牌」的标志位（非函数），
+-				//   挂上去会被 check.js:126 当函数调用 → TypeError（2026-10-11 实机截图）。
+-				if ((key === "filterCard" || key === "filterTarget" || key === "filterOk") && typeof val !== "function") {
+-					console.error("[姐头·诊断] 跳过非函数的 filter 字段：", copied, key, "=", val);
+-					continue;
+-				}
+-				useArgs[key] = val;
+-			}
++			if (shimInfo.selectTarget !== undefined) useArgs.selectTarget = shimInfo.selectTarget;
++			if (typeof shimInfo.filterTarget === "function") useArgs.filterTarget = shimInfo.filterTarget;
++			if (typeof shimInfo.filterOk === "function") useArgs.filterOk = shimInfo.filterOk;
+ 			console.error(
+-				"[姐头·诊断] 指定技能调用：",
+-				useId,
+-				"selectCard=", useArgs.selectCard,
++				"[姐头·诊断] 指定技能调用：", useId,
+ 				"position=", useArgs.position,
+-				"hasFilterCard=", useArgs.filterCard !== undefined,
+-				"hasFilterTarget=", useArgs.filterTarget !== undefined,
++				"selectCard=", useArgs.selectCard,
+ 				"selectTarget=", useArgs.selectTarget,
++				"hasFilterTarget=", !!useArgs.filterTarget,
+ 			);
+ 			const res = await owner.chooseToUse(useArgs);
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);

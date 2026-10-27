@@ -1,8 +1,8 @@
 From 1699c193c1adf514e2e46b7259435a74de208598 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Tue, 6 Oct 2026 20:17:06 +0800
-Subject: [PATCH 01/37] =?UTF-8?q?chore:=20=E5=BF=BD=E7=95=A5=20.electron-c?=
- =?UTF-8?q?ache?=
+Subject: [PATCH 001/150] =?UTF-8?q?chore:=20=E5=BF=BD=E7=95=A5=20.electron?=
+ =?UTF-8?q?-cache?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 3 insertions(+)
 
 diff --git a/.gitignore b/.gitignore
-index 46402f9..583e5d2 100644
+index 46402f9f6..583e5d208 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -20,3 +20,6 @@ Thumbs.db

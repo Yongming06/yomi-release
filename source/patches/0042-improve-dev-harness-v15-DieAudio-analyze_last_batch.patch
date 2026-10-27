@@ -1,0 +1,67 @@
+From d2038122b9ce64d354292e008cac9d9bbd6c97f5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 08:21:32 +0800
+Subject: [PATCH 042/150] =?UTF-8?q?improve(dev):=20harness=20v15=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=E5=B7=B2=E7=9F=A5=E6=9C=AC=E4=BD=93=E5=99=AA=E9=9F=B3?=
+ =?UTF-8?q?=EF=BC=88=E6=9D=8E=E5=85=B8=20DieAudio=EF=BC=89=E4=B8=8D?=
+ =?UTF-8?q?=E5=86=8D=E8=A7=A6=E5=8F=91=E8=B7=B3=E8=BF=87=E6=9C=AC=E5=B1=80?=
+ =?UTF-8?q?=EF=BC=9B=E6=96=B0=E5=A2=9E=20analyze=5Flast=5Fbatch=20?=
+ =?UTF-8?q?=E5=B7=A5=E5=85=B7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_devtools.js | 31 +++++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 87fea35df..18964908c 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -86,6 +86,20 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		} catch (e) {}
+ 	}
+ 	const errLines = async () => (await readText(ERRLOG)).split("\n").length;
++	/** 已知的**本体噪音**：出现这些字样的报错不算「我们的 bug」，也不该让本局被跳过 ✓ */
++	const KNOWN_NOISE = ["when parsing die audio", "Cannot find lidian"];
++	function isKnownNoise(text) {
++		const lines = text.split("\n").filter(l => l.trim());
++		if (!lines.length) return true;
++		// 只要「每一个错误块」都命中噪音清单，就当噪音处理 ✓
++		let bad = 0;
++		for (const l of lines) {
++			if (!/错误|TypeError|ReferenceError|Cannot|Error/.test(l)) continue;
++			if (!KNOWN_NOISE.some(k => l.includes(k)) && !KNOWN_NOISE.some(k => text.includes(k))) bad++;
++		}
++		return bad === 0;
++	}
++
+ 	/** 取错误日志从第 baseLine 行起的**新增原文**，并标注已知的上游噪音 */
+ 	async function newErrText(baseLine) {
+ 		const all = (await readText(ERRLOG)).split("\n");
+@@ -366,11 +380,20 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 				await appendText(REPORT, "    · 心跳 " + el + "s 存活=" + aliveCount() + " auto=" + (_status ? _status.auto : "?") + " over=" + !!(_status && _status.over) + " imchoosing=" + !!(_status && _status.imchoosing) + " 事件=" + evtChain() + "\n");
+ 			}
+ 			// ③ 本局出现报错 → 跳过本局、强制重开（用户要求：出错也继续测其他问题 ✓）
+-			//    原生 alert 已被接管为非阻塞，所以这里能继续跑 ✓
++			//    ⚠️ 但**已知本体噪音**（如李典 DieAudio）不算 → 不跳过，继续把本局跑完 ✓
+ 			if (errCount > st.errBase + 1) {
+-				await appendText(REPORT, "    ⚠️ 本局出现报错（错误日志增长），跳过本局并重开新局 ✓\n");
+-				why = "error-skip";
+-				break;
++				const fresh = await newErrText(st.errBase);
++				if (isKnownNoise(fresh)) {
++					if (!st.noiseNoted) {
++						st.noiseNoted = true;
++						saveState(st);
++						await appendText(REPORT, "    （本局报错全是已知本体噪音，继续跑完本局 ✓）\n");
++					}
++				} else {
++					await appendText(REPORT, "    ⚠️ 本局出现**我方**报错（非本体噪音），跳过本局并重开新局 ✓\n");
++					why = "error-skip";
++					break;
++				}
+ 			}
+ 			if (!ingame()) {
+ 				const hit = driveStartMenu(st.hero);

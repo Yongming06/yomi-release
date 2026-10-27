@@ -1,0 +1,102 @@
+From 373029fd1fcc6ad76484af4aa83d66e6696f595d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:06:25 +0800
+Subject: [PATCH 109/150] fix(BA): jietou v38 - enable path simplified to
+ native engine flow
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 73 +++--------------------
+ 1 file changed, 9 insertions(+), 64 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 50d080140..712a1c428 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3606,67 +3606,11 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 
+ 	// enable 类：完整壳的持有者**就是原主**（按钮壳临时授予）→ 直接按他跑
+ 	// yomiJietouV29c：enable 类 —— 壳由**莉音**使用（她的出牌阶段，按钮正常）；代价向原主收、效果以原主跑。
++	// yomiJietouV38：enable 类 —— 壳由莉音原生使用（她的阶段、按钮正常）；
++	//   代价由引擎原生流程按其声明收取（莉音支付），此处只把「处理」交给原主。
+ 	if (self._yomiEnablePath) {
+-		const info2 = lib.skill[copied] || {};
+-		let yomiCards = [];
+-		await yomiJietouRunAs(owner, async () => {
+-			// yomiJietouV35：若原技能自己声明「不弃牌/不失去/视为技」（代价写在 content 里），
+-			//   则不要替他收代价牌（否则会弃错张数/种类）。
+-			console.error("[姐头·诊断] enable 分支进入：", copied,
+-				"selfCost=", info2.discard === false || info2.lose === false || !!info2.viewAs,
+-				"filterCard=", info2.filterCard, "selectCard=", info2.selectCard, "position=", info2.position,
+-				"cost=", typeof info2.cost, "event.cards=", (get.itemtype(lib.skill[event.skill] && event.skill) && 0) || 0);
+-			const yomiSelfCost = info2.discard === false || info2.lose === false || !!info2.viewAs;
+-			// yomiJietouV36：原技能的代价有**两种**写法 —— ① `cost` 函数（如【光炮】这种，
+-			//   引擎的 useSkill **不会**替我们跑它，必须自己跑）；② filterCard/selectCard/position 选牌。
+-			//   原来只处理了 ②，导致 ① 类技能「没人付代价」（实机：光炮不弃牌）。
+-			let yomiCostDone = false;
+-			if (!yomiSelfCost && typeof info2.cost === "function") {
+-				const costEvent = game.createEvent(`${copied}_cost`);
+-				costEvent.player = owner;
+-				costEvent.triggername = event.triggername;
+-				costEvent.skill = copied;
+-				costEvent.setContent(info2.cost);
+-				const costRes = await costEvent.forResult();
+-				console.error("[姐头·诊断] enable：已跑原技能 cost，结果 =", costRes && costRes.bool, (costRes && costRes.cards && costRes.cards.length) || 0);
+-				if (!costRes || !costRes.bool) {
+-					console.error("[姐头·诊断] enable：cost 未通过（玩家取消或条件不足）→ 不发动");
+-					return;
+-				}
+-				yomiCostDone = true;
+-			}
+-			// yomiJietouV37：壳保留了选牌声明 → 引擎已在 useSkill 流程里替**莉音**收过代价，
+-			//   不再向原主重复收（避免双付）。
+-			const yomiAlreadyPaid = get.itemtype(event.cards) === "cards" && event.cards.length > 0;
+-			if (!yomiAlreadyPaid && !yomiSelfCost && !yomiCostDone && (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined)) {
+-				// yomiJietouV33：改用 chooseToDiscard —— 它自带 modeSwapPlayer（人在场时问的就是他）
+-				//   且会走 game.check()/弹框（chooseCard 在出牌阶段会被自动选牌、不弹框，实机表现为「没人弃牌」）。
+-				const r = await owner
+-					.chooseToDiscard({
+-						prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择要弃置的牌`,
+-						position: info2.position || "he",
+-						selectCard: info2.selectCard !== undefined ? info2.selectCard : 1,
+-						filterCard: typeof info2.filterCard === "function" ? info2.filterCard : undefined,
+-						forced: true,
+-					})
+-					.forResult();
+-				if (!r || !r.bool || !r.cards || !r.cards.length) {
+-					console.error("[姐头·诊断] enable：玩家在选牌阶段取消 → 不发动");
+-					return;
+-				}
+-				yomiCards = r.cards.slice(0);
+-			}
+-			// yomiJietouV30：声明了选牌却没选到 → 明确中止（避免「免费发动」且与「选了 0 张」不可分）
+-			if (!yomiCards.length && (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined)) {
+-				console.error("[姐头·诊断] enable：未取得代价牌，已中止发动：", copied);
+-				return;
+-			}
+-			// yomiJietouV33：牌已由 chooseToDiscard 弃置（它就是「弃置」语义），此处只记录
+-			if (yomiCards.length) console.error("[姐头·诊断] enable：已由原主弃置", yomiCards.length, "张");
+-			// yomiJietouV33：enable 路径**不要**抑制原主的原件 —— 本路径要以原主为主体重跑原实现，
+-			//   而 v21 的抑制会把原件封掉一整个回合，导致原实现的门禁不过、整段不跑（实机：开幕没人弃牌）。
+-			await runContent(owner);
+-		});
++		console.error("[姐头·诊断] enable 分支进入：", copied, "event.cards=", (event.cards && event.cards.length) || 0);
++		await yomiJietouRunAs(owner, () => runContent(owner));
+ 		return;
+ 	}
+ 	// 触发类：触发时机跟莉音，但结算以原主为主体、选择由你来做
+@@ -3931,10 +3875,11 @@ function yomiJietouArm(operator, owner, copied) {
+ 			shim.discard = false;
+ 			shim.lose = false;
+ 		}
+-		// 三种选牌声明**保留**：引擎据此收代价（莉音发动 → 由莉音支付，即「我发动我就得弃」）
+-		delete shim.filterTarget; // 目标由原技能 content 自己问（以原主为主体）
+-		delete shim.selectTarget;
+-		delete shim.filterOk;
++		// yomiJietouV38：**保留全部原生声明**（filterCard/selectCard/position/filterTarget/selectTarget/filterOk）——
++		//   引擎的 chooseToUse → useSkill 原生流程会据此收代价（莉音发动即莉音支付）并按原判据选目标；
++		//   我方 content 只负责「以原主为主体跑原实现」。
++		//   只有原技能自带 cost 函数时（useSkill 不执行 info.cost），才由我方壳的 cost 顶替。
++		if (typeof info.cost !== "function") delete shim.cost;
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",

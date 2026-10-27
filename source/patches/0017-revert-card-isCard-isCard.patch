@@ -1,7 +1,7 @@
 From 43a2d1d81593e1efd19f1209ca295ae113c16e63 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 12:50:11 +0800
-Subject: [PATCH 17/37] =?UTF-8?q?revert(card):=20=E6=92=A4=E9=94=80?=
+Subject: [PATCH 017/150] =?UTF-8?q?revert(card):=20=E6=92=A4=E9=94=80?=
  =?UTF-8?q?=E3=80=8C=E5=8E=BB=E6=8E=89=20isCard=E3=80=8D=E7=9A=84=E6=94=B9?=
  =?UTF-8?q?=E5=8A=A8=EF=BC=88=E5=AD=90=E4=BB=A3=E7=90=86=E5=A4=8D=E6=9F=A5?=
  =?UTF-8?q?=E8=AF=81=E6=98=8E=E5=9B=A0=E6=9E=9C=E4=B8=8D=E6=88=90=E7=AB=8B?=
@@ -16,7 +16,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 7 insertions(+)
 
 diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
-index 6983472..27c1015 100644
+index 698347212..27c101539 100644
 --- a/apps/core/card/yomi_pack_reactive.js
 +++ b/apps/core/card/yomi_pack_reactive.js
 @@ -186,6 +186,11 @@ function respondFinish(player, card) {

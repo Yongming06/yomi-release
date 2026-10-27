@@ -1,0 +1,24 @@
+From 70a48311c14a9248173ce7bcfaaaa15df3fca936 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:42:16 +0800
+Subject: [PATCH 116/150] fix(BA): jietou v46 - optional hardening
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 03eabf24c..d20672775 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3618,6 +3618,10 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		next.type = "card";
+ 		next.baseDamage = event.baseDamage;
+ 		next.preResult = event.preResult;
++		// yomiJietouV46（复查的可选加固）：母事件带 customArgs/directHit 时不复制会丢效果
++		//   （如「无距离限制」「不可被响应」这类目标特化）。
++		if (event.customArgs) next.customArgs = event.customArgs;
++		if (event.directHit) next.directHit = event.directHit.slice(0);
+ 		next.setContent(info.content);
+ 		if (get.itemtype(event.targets) == "players") {
+ 			next.targets = event.targets.slice(0);

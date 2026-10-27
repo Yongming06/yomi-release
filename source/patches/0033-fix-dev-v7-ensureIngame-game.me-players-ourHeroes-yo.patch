@@ -1,7 +1,7 @@
 From 82fec2781ad31397f40e43710385cd30acb73ad8 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 21:43:14 +0800
-Subject: [PATCH 33/37] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
+Subject: [PATCH 033/150] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
  =?UTF-8?q?=E5=B1=80=20v7=E2=80=94=E2=80=94=E4=BF=AE=E3=80=8C=E4=B8=80?=
  =?UTF-8?q?=E5=B1=80=E7=BB=93=E6=9D=9F=E5=90=8E=E5=8D=A1=E5=9C=A8=E6=88=98?=
  =?UTF-8?q?=E6=96=97=E5=A4=B1=E8=B4=A5=E7=95=8C=E9=9D=A2=E3=80=8D=EF=BC=9A?=
@@ -22,7 +22,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 20 insertions(+), 5 deletions(-)
 
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
-index 3196271..33e0df4 100644
+index 319627111..33e0df43a 100644
 --- a/apps/core/_yomi_devtools.js
 +++ b/apps/core/_yomi_devtools.js
 @@ -167,17 +167,30 @@ import { lib, game, ui, get, ai, _status } from "noname";

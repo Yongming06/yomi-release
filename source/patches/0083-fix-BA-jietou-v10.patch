@@ -1,0 +1,104 @@
+From 82e48a68870f536beb8a4c56b0ee1fc780500801 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 02:52:59 +0800
+Subject: [PATCH 083/150] fix(BA): jietou v10
+
+---
+ apps/core/_yomi_damage_log.txt            | 54 +++++++++++++++++++++++
+ apps/core/character/yomi_char_ba/skill.js | 14 ++++++
+ 2 files changed, 68 insertions(+)
+
+diff --git a/apps/core/_yomi_damage_log.txt b/apps/core/_yomi_damage_log.txt
+index 969256fdc..e90c785a0 100644
+--- a/apps/core/_yomi_damage_log.txt
++++ b/apps/core/_yomi_damage_log.txt
+@@ -3537,3 +3537,57 @@
+ 18:51:38 | 典韦→妮露（制服） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
+ 18:51:39 | 典韦→陆抗 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[] | 链[qiangxix:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
+ 18:51:40 | 李严→陆抗 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:44 | 典韦→妮露（制服） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗] | 链[juedou:0<-useCard:12<-yomi_ba_sijue:0<-useSkill:2<-chooseToUse:4]
++18:51:44 | 妮露（制服）→典韦 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|藤甲【♠︎2】 | 牌[决斗] | 链[juedou:0<-useCard:12<-yomi_ba_duijue_watch:0<-trigger:0<-arrangeTrigger:0]
++18:51:46 | 王基→陆抗 | 结算1 | 实际0 | fire | 护甲0|未横置|骅骝【♦︎K】 | 牌[火攻【♥︎3】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:47 | 谋曹丕→李严 | 结算1 | 实际1 | fire | 护甲0|未横置|的卢【♣︎5】 | 牌[火攻【♦︎Q】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:48 | 谋曹丕→界曹叡 | 结算1 | 实际1 | thunder | 护甲0|未横置|八卦阵【♣︎2】 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++18:51:48 | 谋曹丕→典韦 | 结算1 | 实际0 | thunder | 护甲0|未横置|藤甲【♠︎2】 | 牌[雷杀【♠︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:48 | 典韦→谋曹丕 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_houfa_zhiren_watch:0<-trigger:0<-arrangeTrigger:0]
++18:51:54 | 张让→伊籍 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♠︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:59 | 曹操→界公孙渊 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:51:59 | 曹操→高顺 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:00 | 爱丽丝→秦宓 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:00 | 爱丽丝→高顺 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♠︎K】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:00 | 爱丽丝→张让 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[决斗【♣︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:00 | 爱丽丝→秦宓 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++18:52:00 | 爱丽丝→张让 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火杀【♥︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:02 | 界夏侯渊→张让 | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【◈】] | 链[sha:0<-useCard:12<-xinshensu_2:0<-trigger:0<-arrangeTrigger:0]
++18:52:03 | 界公孙渊→高顺 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[决斗【♦︎A】] | 链[juedou:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:03 | 界公孙渊→高顺 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:06 | 曹操→张让 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♦︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:06 | 爱丽丝→张让 | 结算3 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[yomi_ba_guangpao2:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:06 | 爱丽丝→秦宓 | 结算3 | 实际3 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[yomi_ba_guangpao2:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:07 | 爱丽丝→伊籍 | 结算3 | 实际3 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[yomi_ba_guangpao2:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:07 | 爱丽丝→界公孙渊 | 结算3 | 实际3 | thunder | 护甲0|未横置|青龙偃月刀【♠︎5】 | 牌[] | 链[yomi_ba_guangpao2:0<-useSkill:2<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:08 | 界夏侯渊→秦宓 | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎7】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:13 | 界满宠→爱丽丝（临战） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|木牛流马【♦︎5】 | 牌[杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:14 | 王平→界满宠 | 结算1 | 实际1 | fire | 护甲0|未横置|青龙偃月刀【♠︎5】 | 牌[火攻【♥︎2】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:15 | 马岱→爱丽丝（临战） | 结算1 | 实际1 | 无属性 | 护甲0|未横置|木牛流马【♦︎5】 | 牌[杀【♣︎10】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:18 | 界司马朗→岑昏 | 结算2 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_respond_watch:0<-trigger:0<-arrangeTrigger:0]
++18:52:18 | 岑昏→界司马朗 | 结算2 | 实际2 | 无属性 | 护甲0|未横置|无装备 | 牌[杀] | 链[sha:0<-useCard:12<-yomi_houfa_zhiren_watch:0<-trigger:0<-arrangeTrigger:0]
++18:52:19 | 爱丽丝（临战）→界满宠 | 结算2 | 实际1 | 无属性 | 护甲0|未横置|青龙偃月刀【♠︎5】 | 牌[杀【♦︎K】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:19 | 爱丽丝（临战）→马岱 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+隼鳞【♣︎3】 | 牌[] | 链[yomi_ba_huandan2:0<-trigger:0<-arrangeTrigger:0<-useCard:18<-yomi_ba_xinxing:0]
++18:52:20 | 界满宠→王平 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:20 | 界满宠→界诸葛亮 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:20 | 界满宠→界司马朗 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:20 | 界满宠→岑昏 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:21 | 界满宠→王平 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:21 | 界满宠→马岱 | 结算0 | 实际0 | 无属性 | 护甲0|未横置|丈八蛇矛【♠︎Q】+隼鳞【♣︎3】 | 牌[万箭齐发【♥︎A】] | 链[wanjian:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:21 | 界满宠→爱丽丝（临战） | 结算1 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♠︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:22 | 王平→界满宠 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|青龙偃月刀【♠︎5】 | 牌[杀【♣︎2】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:23 | 界韩浩史涣→马岱 | 结算1 | 实际1 | 无属性 | 护甲0|横置|丈八蛇矛【♠︎Q】 | 牌[杀【♥︎J】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:25 | 界满宠→爱丽丝（临战） | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♠︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:26 | 界韩浩史涣→马岱 | 结算1 | 实际1 | 无属性 | 护甲0|横置|无装备 | 牌[杀【♣︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:28 | 马岱→岑昏 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♦︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:29 | 界诸葛亮→岑昏 | 结算1 | 实际0 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎J】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:30 | 爱丽丝（临战）→马岱 | 结算3 | 实际3 | thunder | 护甲0|未横置|无装备 | 牌[] | 链[_lianhuan:2<-trigger:0<-arrangeTrigger:0<-damage:7<-sha:0]
++18:52:30 | 爱丽丝（临战）→界满宠 | 结算2 | 实际1 | thunder | 护甲0|未横置|无装备 | 牌[雷杀【♣︎8】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:33 | 王平→界诸葛亮 | 结算1 | 实际1 | fire | 护甲0|未横置|无装备 | 牌[火攻【♥︎3】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:34 | 界诸葛亮→岑昏 | 结算1 | 实际0 | 无属性 | 护甲0|未横置|寒冰剑【♠︎2】 | 牌[杀【♠︎9】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:35 | 爱丽丝（临战）→界诸葛亮 | 结算2 | 实际2 | thunder | 护甲0|未横置|无装备 | 牌[雷杀] | 链[sha:0<-useCard:12<-yomi_ba_xinxing:0<-useSkill:2<-chooseToUse:4]
++18:52:52 | 曹操→伊籍 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:52 | 曹操→甄宓 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[南蛮入侵【♣︎7】] | 链[nanman:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:53 | 凯伊→曹操 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|无装备 | 牌[杀【♣︎6】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:57 | 甄宓→刘备 | 结算1 | 实际0 | fire | 护甲0|未横置|无装备 | 牌[火攻【♥︎2】] | 链[huogong:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
++18:52:57 | 甄宓→诸葛瞻 | 结算1 | 实际1 | 无属性 | 护甲0|未横置|索瑞森大帝之锤【♠︎A】 | 牌[杀【♣︎4】] | 链[sha:0<-useCard:12<-chooseToUse:4<-phaseUse:3<-phase:9]
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 26ee3d359..12072cd7d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3535,6 +3535,18 @@ function yomiJietouArm(operator, owner, copied) {
+ 			return yomiJietouPassFilter(origFilter).call(this, event, who, ...rest);
+ 		};
+ 	}
++	// yomiJietouV10（中①）：filterCard / filterTarget 与 filter 对齐，都以**原主**为 player 求值
++	for (const key of ["filterCard", "filterTarget"]) {
++		if (typeof info[key] === "function") {
++			const orig = info[key];
++			shim[key] = function (a, b, ...rest) {
++				const ow = shim._yomiOwner;
++				// filterCard(card, player, event…) / filterTarget(card, player, target)
++				const who = ow && ow.isIn() ? ow : b;
++				return orig.call(this, a, who, ...rest);
++			};
++		}
++	}
+ 	shim._yomiEnablePath = !!info.enable;
+ 	shim._yomiCopied = copied;
+ 	shim._yomiOwner = owner;
+@@ -3556,6 +3568,8 @@ function yomiJietouArm(operator, owner, copied) {
+ 			_yomiOwner: owner,
+ 			_yomiUseId: sid,
+ 			_yomiEntry: true,
++			// yomiJietouV10（中②）：入口只能由人类本人点；自动对局/托管下 AI 不该自己发动复制来的技能
++			filter: (event, player) => !!game.me && player === game.me && !_status.auto,
+ 			content: yomiJietouEntryContent,
+ 		};
+ 		lib.translate[bid] = lib.translate[copied] || copied;

@@ -1,7 +1,7 @@
 From 445d458b525e772d43c9864dafaf029ff4da4674 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Tue, 6 Oct 2026 20:17:07 +0800
-Subject: [PATCH 03/37] =?UTF-8?q?feat(character):=20=E8=87=AA=E5=88=B6?=
+Subject: [PATCH 003/150] =?UTF-8?q?feat(character):=20=E8=87=AA=E5=88=B6?=
  =?UTF-8?q?=E6=AD=A6=E5=B0=86=E5=8C=85=20=E5=8E=9F=E7=A5=9E(3)=20/=20?=
  =?UTF-8?q?=E6=B5=8B=E8=AF=95(1)=20/=20BA(21)=20+=20=E5=A4=B4=E5=83=8F=202?=
  =?UTF-8?q?4=20=E5=BC=A0=20+=20=E8=AF=AD=E9=9F=B3=20118=20=E6=9D=A1?=
@@ -37280,7 +37280,7 @@ HcmV?d00001
 
 diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
 new file mode 100644
-index 0000000..688490a
+index 000000000..688490a81
 --- /dev/null
 +++ b/apps/core/character/yomi_char_ba/character.js
 @@ -0,0 +1,181 @@
@@ -37467,7 +37467,7 @@ index 0000000..688490a
 +export default characters;
 diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
 new file mode 100644
-index 0000000..f02c4c4
+index 000000000..f02c4c437
 --- /dev/null
 +++ b/apps/core/character/yomi_char_ba/characterTitle.js
 @@ -0,0 +1,30 @@
@@ -37503,7 +37503,7 @@ index 0000000..f02c4c4
 +export default characterTitles;
 diff --git a/apps/core/character/yomi_char_ba/index.js b/apps/core/character/yomi_char_ba/index.js
 new file mode 100644
-index 0000000..b835290
+index 000000000..b835290ea
 --- /dev/null
 +++ b/apps/core/character/yomi_char_ba/index.js
 @@ -0,0 +1,35 @@
@@ -37544,7 +37544,7 @@ index 0000000..b835290
 +});
 diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
 new file mode 100644
-index 0000000..71ae5c6
+index 000000000..71ae5c6f6
 --- /dev/null
 +++ b/apps/core/character/yomi_char_ba/skill.js
 @@ -0,0 +1,2948 @@
@@ -40499,7 +40499,7 @@ index 0000000..71ae5c6
 \ No newline at end of file
 diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
 new file mode 100644
-index 0000000..677b8b8
+index 000000000..677b8b832
 --- /dev/null
 +++ b/apps/core/character/yomi_char_ba/translate.js
 @@ -0,0 +1,429 @@
@@ -40934,7 +40934,7 @@ index 0000000..677b8b8
 +export default translates;
 diff --git a/apps/core/character/yomi_char_genshin/character.js b/apps/core/character/yomi_char_genshin/character.js
 new file mode 100644
-index 0000000..4ac2cb3
+index 000000000..4ac2cb349
 --- /dev/null
 +++ b/apps/core/character/yomi_char_genshin/character.js
 @@ -0,0 +1,44 @@
@@ -40984,7 +40984,7 @@ index 0000000..4ac2cb3
 +export default characters;
 diff --git a/apps/core/character/yomi_char_genshin/characterTitle.js b/apps/core/character/yomi_char_genshin/characterTitle.js
 new file mode 100644
-index 0000000..da4d77a
+index 000000000..da4d77a98
 --- /dev/null
 +++ b/apps/core/character/yomi_char_genshin/characterTitle.js
 @@ -0,0 +1,9 @@
@@ -40999,7 +40999,7 @@ index 0000000..da4d77a
 +export default characterTitles;
 diff --git a/apps/core/character/yomi_char_genshin/index.js b/apps/core/character/yomi_char_genshin/index.js
 new file mode 100644
-index 0000000..d1f0142
+index 000000000..d1f0142c3
 --- /dev/null
 +++ b/apps/core/character/yomi_char_genshin/index.js
 @@ -0,0 +1,17 @@
@@ -41022,7 +41022,7 @@ index 0000000..d1f0142
 +});
 diff --git a/apps/core/character/yomi_char_genshin/skill.js b/apps/core/character/yomi_char_genshin/skill.js
 new file mode 100644
-index 0000000..a0756ef
+index 000000000..a0756ef2e
 --- /dev/null
 +++ b/apps/core/character/yomi_char_genshin/skill.js
 @@ -0,0 +1,624 @@
@@ -41652,7 +41652,7 @@ index 0000000..a0756ef
 +export default skills;
 diff --git a/apps/core/character/yomi_char_genshin/translate.js b/apps/core/character/yomi_char_genshin/translate.js
 new file mode 100644
-index 0000000..e6c4988
+index 000000000..e6c49884d
 --- /dev/null
 +++ b/apps/core/character/yomi_char_genshin/translate.js
 @@ -0,0 +1,83 @@
@@ -41741,7 +41741,7 @@ index 0000000..e6c4988
 +export default translates;
 diff --git a/apps/core/character/yomi_char_test/character.js b/apps/core/character/yomi_char_test/character.js
 new file mode 100644
-index 0000000..fda751c
+index 000000000..fda751ce7
 --- /dev/null
 +++ b/apps/core/character/yomi_char_test/character.js
 @@ -0,0 +1,31 @@
@@ -41778,7 +41778,7 @@ index 0000000..fda751c
 +export default characters;
 diff --git a/apps/core/character/yomi_char_test/characterTitle.js b/apps/core/character/yomi_char_test/characterTitle.js
 new file mode 100644
-index 0000000..a7bf825
+index 000000000..a7bf825d1
 --- /dev/null
 +++ b/apps/core/character/yomi_char_test/characterTitle.js
 @@ -0,0 +1,7 @@
@@ -41791,7 +41791,7 @@ index 0000000..a7bf825
 +export default characterTitles;
 diff --git a/apps/core/character/yomi_char_test/index.js b/apps/core/character/yomi_char_test/index.js
 new file mode 100644
-index 0000000..63ab547
+index 000000000..63ab5475b
 --- /dev/null
 +++ b/apps/core/character/yomi_char_test/index.js
 @@ -0,0 +1,17 @@
@@ -41814,7 +41814,7 @@ index 0000000..63ab547
 +});
 diff --git a/apps/core/character/yomi_char_test/skill.js b/apps/core/character/yomi_char_test/skill.js
 new file mode 100644
-index 0000000..0dde127
+index 000000000..0dde127c7
 --- /dev/null
 +++ b/apps/core/character/yomi_char_test/skill.js
 @@ -0,0 +1,326 @@
@@ -42146,7 +42146,7 @@ index 0000000..0dde127
 +export default skills;
 diff --git a/apps/core/character/yomi_char_test/translate.js b/apps/core/character/yomi_char_test/translate.js
 new file mode 100644
-index 0000000..863842f
+index 000000000..863842ff1
 --- /dev/null
 +++ b/apps/core/character/yomi_char_test/translate.js
 @@ -0,0 +1,43 @@

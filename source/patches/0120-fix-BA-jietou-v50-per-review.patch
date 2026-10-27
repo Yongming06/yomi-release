@@ -1,0 +1,44 @@
+From 51224bafe7b2b2500e791df9bcf5471060c01651 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 16:11:53 +0800
+Subject: [PATCH 120/150] fix(BA): jietou v50 per review
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index ec3389f8e..85467a26c 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3635,7 +3635,9 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 			next.target = event.target || next.targets[next.num || 0] || undefined;
+ 			if (!next.target) delete next.target;
+ 		}
+-		if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
++		if (get.itemtype(event.cards) === "cards" && event.cards.length) next.cards = event.cards.slice(0);
++		// yomiJietouV50：enable 路径的代价牌由原主在 content 里支付，事件上没有 cards —— 这里补上
++		else if (typeof yomiEnablePaid !== "undefined" && yomiEnablePaid.length) next.cards = yomiEnablePaid.slice(0);
+ 		if ("cost_data" in event) next.cost_data = event.cost_data;
+ 		if ("indexedData" in event) next.indexedData = event.indexedData; // v8
+ 		await next;
+@@ -3682,7 +3684,8 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 				yomiEnablePaid = r.cards.slice(0);
+ 			}
+ 			await runContent(owner);
+-		});
++		}, true); // yomiJietouV50：keep=true —— 切权保持到「代价收完 + content 跑完」
++		yomiJietouSwapRestore(); // 再显式归位（上述 keep 不会自动归位）
+ 		return;
+ 	}
+ 	// 触发类：触发时机跟莉音，但结算以原主为主体、选择由你来做
+@@ -3947,6 +3950,9 @@ function yomiJietouArm(operator, owner, copied) {
+ 		//   等于告诉引擎「这个技能不用付代价」，于是【光炮】这类用 position/filterCard/selectCard
+ 		//   声明代价的技能**没人弃牌**（实机）。只有原技能自带 `cost` 函数（代价自付）时才免掉引擎弃牌。
+ 		if (typeof info.cost === "function") {
++		// yomiJietouV50：enable 壳不要 cost —— 原 cost 已在 content 里以原主为 player 跑过，
++		//   否则 runContent 建同名事件时引擎会再跑一次 → 原主被收两次代价。
++		delete shim.cost;
+ 			shim.discard = false;
+ 			shim.lose = false;
+ 		}

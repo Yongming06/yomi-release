@@ -1,0 +1,211 @@
+From fb01bb84fe46ce211eeea71be337bff590f6bddd Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 22:40:44 +0800
+Subject: [PATCH 144/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha05=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fcrossover.js,?=
+ =?UTF-8?q?=20apps/core/card/yomi=5Fpack=5Fsanguo.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_crossover.js | 22 ++++---
+ apps/core/card/yomi_pack_sanguo.js    | 87 +++++++++++++++++++++++++--
+ 2 files changed, 98 insertions(+), 11 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index fb8503b7e..37f88ecfd 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -1147,8 +1147,10 @@ export default {
+ 					return false;
+ 				}
+ 				if (triggername === "recoverBegin") {
+-					// 没有「其他角色」可指派 ⇒ 不发动、不 cancel（回退成正常回复）
+-					return (event.num || 0) > 0 && game.hasPlayer(target => target !== player && target.isAlive());
++					// 【2026-10-27 创作者裁定·极端局面】「改为对一名其他角色造成伤害」在**没有可选目标**时
++					//   （例如场上只剩自己和正在休整的角色）⇒ **效果空发**：回复被吃掉、也不造成伤害。
++					//   所以这里不再"无目标就回退正常回复"，只要回复量 >0 就接管。
++					return (event.num || 0) > 0;
+ 				}
+ 				// damageAfter 分支：只认「你使用的普通【杀】」造成的伤害
+ 				if (!event.card || get.name(event.card) !== "sha") {
+@@ -1165,6 +1167,13 @@ export default {
+ 					if (num <= 0) {
+ 						return;
+ 					}
++					// 可选目标 = 其他存活角色，且**排除正在休整（isOut）的人** —— 创作者裁定：
++					//   场上只剩休整角色时，按「没有可选目标」处理。
++					const canTarget = target => target !== player && target.isAlive() && !target.isOut();
++					if (!game.players.some(canTarget)) {
++						trigger.cancel(); // 空发：本应把回复改成伤害，没有对象 ⇒ 回复也没了
++						return;
++					}
+ 					// 锁定技：forced 选人（人类也不能取消）
+ 					// 创作者 2026-10-26 定：卡面写「其他角色」，选人不在 filterTarget 里硬排除队友，
+ 					// 只用 ai 给队友负分（本包纪律：负面效果不硬禁队友）。
+@@ -1177,7 +1186,7 @@ export default {
+ 						.chooseTarget({
+ 							prompt: "伊格诺斯之翼：将本次回复改为对一名其他角色造成等量伤害",
+ 							prompt2: "伤害量 " + num + " 点",
+-							filterTarget: (card, self, target) => target !== self && target.isAlive(),
++							filterTarget: (card, self, target) => canTarget(target),
+ 							forced: true,
+ 							ai(target) {
+ 								const me = _status.event.player;
+@@ -1188,11 +1197,10 @@ export default {
+ 						})
+ 						.forResult();
+ 					const target = result.targets && result.targets[0];
+-					if (!target) {
+-						return; // 无合法目标 ⇒ 不 cancel，正常回复
+-					}
+ 					trigger.cancel();
+-					await target.damage(num, player);
++					if (target) {
++						await target.damage(num, player);
++					}
+ 					return;
+ 				}
+ 				// 吸血：回复量 = 本次实际伤害值
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 4f4a49647..9b5a7c490 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -128,6 +128,52 @@ function yomi_youkaHasGhost(player) {
+ 	return yomi_youkaNodes(player).some(node => node.classList && node.classList.contains("emptyequip"));
+ }
+ 
++/**
++ * 【2026-10-27 v2 · 创作者实机反馈】幽灵「回来」：
++ *   创作者口径：顶掉新坐骑之后**游卡之马必须重新出现**（可以再顶下一次），
++ *   且不管对方装多少坐骑都要顶 —— 也就是「常驻幽灵」。
++ *
++ * 之前只有 DOM 一条命：贴图被引擎的装备区重排/顶替弄掉后，`yomi_youkaHasGhost()` 变假，
++ * 于是观察者 `filter` 再也不通过 ⇒ 坐骑不再被顶（实机：用「测试·指挥」装坐骑时复现）。
++ * 现在改成 **逻辑旗标 + 贴图自愈** 两层：
++ *   · `player.storage.yomi_youka_ghost === true` 是唯一真相（不依赖 DOM）；
++ *   · 需要时用 `game.createCard()` 现造一张同名卡元素（自带 name/suit/number），
++ *     加 `emptyequip` 塞回装备区 ⇒ 贴图随时能补回来。
++ */
++function yomi_youkaEnsureGhost(player) {
++	try {
++		if (!player || !player.storage || !player.storage.yomi_youka_ghost) {
++			return false;
++		}
++		if (yomi_youkaHasGhost(player)) {
++			return true;
++		}
++		if (!player.node || !player.node.equips) {
++			return false;
++		}
++		const el = game.createCard(YOMI_YOUKA_ZHIMA, "heart", 2);
++		el.name = YOMI_YOUKA_ZHIMA; // createCard 已设好，这里显式写死，防引擎改
++		el.classList.add("emptyequip");
++		const width = el.offsetWidth || 60;
++		el.style.transform = `translateX(${Math.round(width * 0.6)}px)`; // 第二坐骑栏（纯视觉）
++		player.node.equips.appendChild(el);
++		return true;
++	} catch (e) {
++		console.warn("[yomi] 游卡之马 · 幽灵补回失败（逻辑不受影响）", e);
++		return false;
++	}
++}
++
++/** 清掉逻辑旗标 + 贴图（本卡真正离开游戏时用） */
++function yomi_youkaClearAll(player) {
++	try {
++		if (player && player.storage) {
++			delete player.storage.yomi_youka_ghost;
++		}
++	} catch (e) {}
++	yomi_youkaClearGhost(player);
++}
++
+ /** 「突然闪现」：给幽灵加一次高亮动画类，600ms 后撤掉 */
+ function yomi_youkaFlash(player) {
+ 	for (const node of yomi_youkaNodes(player)) {
+@@ -206,6 +252,9 @@ export default {
+ 				await target.equip(event.card);
+ 				// 「视为不存在」+ 留幽灵贴图
+ 				yomi_youkaGhost(target, event.card, event.cards);
++				// 【v2】逻辑旗标：幽灵的"存在"不再依赖 DOM，顶掉新坐骑后可以随时补回来
++				target.storage.yomi_youka_ghost = true;
++				yomi_youkaEnsureGhost(target);
+ 				// ④ 顶人观察者
+ 				target.addSkill("yomi_youka_zhima_watch");
+ 			},
+@@ -885,6 +934,12 @@ export default {
+ 		//   `..._prevent` 只保留日志。本技能保留 `respond` 计数、摘掉 `useCard1`。
+ 		// 游卡之马 · 顶人（内部载体，由卡的 content `addSkill` 挂到持有者身上）
+ 		// 卡面：「你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。」
++		// 【2026-10-27 v2 · 创作者实机反馈修正】
++		//   · 判定改看**逻辑旗标** `storage.yomi_youka_ghost`（不再依赖 DOM 贴图在不在 ——
++		//     实机里用「测试·指挥」装坐骑时贴图被装备区重排弄丢，观察者从此永不触发）；
++		//   · 顶完之后**幽灵要回来**（创作者口径：可以再顶下一次，装多少顶多少），
++		//     所以这里 **不再** `yomiClearGhost` / `removeSkill`，改为 `yomi_youkaEnsureGhost()` 把贴图补回；
++		//   · 只有持有者阵亡/清场时才由 `yomi_youkaClearAll()` 收尾。
+ 		yomi_youka_zhima_watch: {
+ 			charlotte: true,
+ 			silent: true,
+@@ -892,6 +947,7 @@ export default {
+ 			popup: false,
+ 			nopop: true,
+ 			trigger: { player: "equipAfter" },
++			group: ["yomi_youka_zhima_clear"],
+ 			filter(event, player) {
+ 				const card = event.card;
+ 				if (!card) {
+@@ -904,18 +960,39 @@ export default {
+ 				if (get.name(card) === YOMI_YOUKA_ZHIMA) {
+ 					return false;
+ 				}
+-				// 只有幽灵还在时才会「闪现并消失」
+-				return yomi_youkaHasGhost(player);
++				// 逻辑旗标在 ⇒ 幽灵就"在"（贴图丢没丢都不影响判定）
++				return !!player.storage.yomi_youka_ghost;
+ 			},
+ 			async content(event, trigger, player) {
+-				// 闪现 → 顶掉新坐骑（实体牌进弃牌堆）→ 幽灵消失 → 摘掉本载体
++				// 闪现 → 顶掉新坐骑（实体牌进弃牌堆）→ 幽灵回来
+ 				yomi_youkaFlash(player);
+ 				const vcard = trigger.card;
+ 				const lost = (vcard && vcard.cards) || trigger.cards || [];
+ 				if (lost.length) {
+ 					await player.discard(lost);
++				} else if (vcard) {
++					// 虚拟坐骑（如「测试·指挥」直接 useCard 出来的）没有实体牌：把虚拟装备摘掉
++					try {
++						player.removeVirtualEquip(vcard);
++					} catch (e) {}
+ 				}
+-				yomi_youkaClearGhost(player);
++				yomi_youkaEnsureGhost(player);
++			},
++		},
++		// 游卡之马 · 收尾（持有者阵亡/本卡彻底离场时清旗标与贴图，避免"死了还在吞坐骑"）
++		yomi_youka_zhima_clear: {
++			charlotte: true,
++			silent: true,
++			forced: true,
++			forceDie: true,
++			popup: false,
++			nopop: true,
++			trigger: { player: "dieAfter" },
++			filter(event, player) {
++				return !!player.storage.yomi_youka_ghost;
++			},
++			content(event, trigger, player) {
++				yomi_youkaClearAll(player);
+ 				player.removeSkill("yomi_youka_zhima_watch");
+ 			},
+ 		},
+@@ -1847,6 +1924,8 @@ export default {
+ 			"重铸。+0/-0。这张坐骑可给其它角色装备，同时占两个坐骑栏。你装备此坐骑时，其视为不存在。你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。",
+ 		yomi_youka_zhima_watch: "游卡之马·顶掉",
+ 		yomi_youka_zhima_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++		yomi_youka_zhima_clear: "游卡之马·收尾",
++		yomi_youka_zhima_clear_info: "（内部载体：持有者阵亡时清掉幽灵记录，不单独显示说明）",
+ 
+ 		yomi_caoshibingfa_zhanwubusheng: "曹氏兵法：战无不胜",
+ 		yomi_caoshibingfa_zhanwubusheng_bg: "胜",

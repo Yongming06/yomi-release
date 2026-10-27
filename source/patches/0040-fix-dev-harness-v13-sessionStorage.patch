@@ -1,0 +1,61 @@
+From 681e0885d030d680d8c0916a6183528788bf5ace Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 00:12:36 +0800
+Subject: [PATCH 040/150] =?UTF-8?q?fix(dev):=20harness=20v13=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=E6=96=87=E4=BB=B6=E5=91=BD=E4=BB=A4=E6=B6=88=E8=B4=B9?=
+ =?UTF-8?q?=E5=90=8E=E7=AB=8B=E5=8D=B3=E6=B8=85=E7=A9=BA=E5=B9=B6=E8=AE=B0?=
+ =?UTF-8?q?=E5=85=A5=20sessionStorage=EF=BC=88=E4=BF=AE=E3=80=8C=E6=AF=8F?=
+ =?UTF-8?q?=E6=AC=A1=E7=83=AD=E9=87=8D=E8=BD=BD=E9=87=8D=E5=A4=8D=E6=89=A7?=
+ =?UTF-8?q?=E8=A1=8C=E5=90=8C=E4=B8=80=E5=91=BD=E4=BB=A4=E3=80=8D=E5=AF=BC?=
+ =?UTF-8?q?=E8=87=B4=E6=89=B9=E6=AC=A1=E5=8F=8D=E5=A4=8D=E9=87=8D=E5=90=AF?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_auto_cmd.txt |  1 +
+ apps/core/_yomi_devtools.js  | 15 +++++++++++++++
+ 2 files changed, 16 insertions(+)
+ create mode 100644 apps/core/_yomi_auto_cmd.txt
+
+diff --git a/apps/core/_yomi_auto_cmd.txt b/apps/core/_yomi_auto_cmd.txt
+new file mode 100644
+index 000000000..a100b9d73
+--- /dev/null
++++ b/apps/core/_yomi_auto_cmd.txt
+@@ -0,0 +1 @@
++run 5
+\ No newline at end of file
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index f09fa9510..ab40995c8 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -482,12 +482,27 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 
+ 	/* ---------- 文件命令通道：助手可远程发起/停止测试 ---------- */
+ 	const CMD_FILE = "_yomi_auto_cmd.txt";
++	const CMD_KEY = "_yomi_auto_lastcmd";
+ 	let lastCmd = "";
++	try {
++		lastCmd = sessionStorage.getItem(CMD_KEY) || "";
++	} catch (e) {}
+ 	async function pollCommand() {
+ 		try {
+ 			const raw = (await readText(CMD_FILE)).trim();
+ 			if (!raw || raw === lastCmd) return;
+ 			lastCmd = raw;
++			// ⚠️ 立刻把命令文件清空并把已消费内容记到 sessionStorage：
++			//    否则页面每次热重载都会重置 lastCmd → 同一条命令被反复执行（批次不停重启 ✗）
++			try {
++				sessionStorage.setItem(CMD_KEY, raw);
++			} catch (e) {}
++			await appendText("");
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: CMD_FILE, data: [] }),
++			});
+ 			const line = raw.split("\n").pop().trim();
+ 			if (/^stop/i.test(line)) {
+ 				window.__yomiAutoStop();

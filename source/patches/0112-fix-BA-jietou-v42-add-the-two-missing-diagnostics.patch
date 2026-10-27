@@ -1,0 +1,37 @@
+From f02ce9285d7e01b71a4f9e979e360715623782e2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:23:47 +0800
+Subject: [PATCH 112/150] fix(BA): jietou v42 - add the two missing diagnostics
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index eedbc6475..c00fe6a6f 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3574,7 +3574,13 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	const copied = self._yomiCopied || meta.copied || player.storage.yomi_ba_jietou_copied;
+ 	const owner = self._yomiOwner || meta.owner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
+-	if (!info || !owner || !owner.isIn() || typeof info.content !== "function") return;
++	// yomiJietouV42：这里原来是**裸 return**（点了没反应时无从判断）——补日志，区分「没跑」与「跑了但条件不满足」
++	if (!info || !owner || !owner.isIn() || typeof info.content !== "function") {
++		console.error("[姐头·诊断] content 前置校验失败：", copied,
++			"hasInfo=", !!info, "ownerIn=", !!(owner && owner.isIn()),
++			"hasContent=", !!(info && typeof info.content === "function"));
++		return;
++	}
+ 
+ 	const runContent = async who => {
+ 		game.log(who, "发动了", `【${get.translation(copied)}】`, "（由姐头复制而来）");
+@@ -3840,6 +3846,8 @@ function yomiJietouArm(operator, owner, copied) {
+ 		shim.filter = function (event, player, ...rest) {
+ 			const ow = shim._yomiOwner;
+ 			const who = ownerEval && ow && ow.isIn() ? ow : player;
++			// yomiJietouV42：启用分支下打一行，区分「壳没进 filter」与「判据主体错位」
++			if (ownerEval) console.error("[姐头·filter] enable=", ownerEval, "holder=", player && player.name, "who=", who && who.name);
+ 			return yomiJietouPassFilter(origFilter).call(this, event, who, ...rest);
+ 		};
+ 	}

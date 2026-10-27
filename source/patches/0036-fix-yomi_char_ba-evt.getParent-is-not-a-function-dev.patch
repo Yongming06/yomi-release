@@ -1,7 +1,7 @@
 From 9a7524bbd0af40c9599ad725e124cd7b0ceaf867 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 22:08:03 +0800
-Subject: [PATCH 36/37] =?UTF-8?q?fix:=20yomi=5Fchar=5Fba=20=E4=B8=89?=
+Subject: [PATCH 036/150] =?UTF-8?q?fix:=20yomi=5Fchar=5Fba=20=E4=B8=89?=
  =?UTF-8?q?=E4=B8=AA=E7=88=B6=E4=BA=8B=E4=BB=B6=E9=81=8D=E5=8E=86=E8=BE=85?=
  =?UTF-8?q?=E5=8A=A9=E5=87=BD=E6=95=B0=E5=8A=A0=E5=85=A5=E5=8F=A3=E9=98=B2?=
  =?UTF-8?q?=E5=BE=A1=EF=BC=88=E4=BF=AE=E5=AE=9E=E6=9C=BA=20evt.getParent?=
@@ -21,7 +21,7 @@ Content-Transfer-Encoding: 8bit
  4 files changed, 103 insertions(+), 88 deletions(-)
 
 diff --git a/apps/core/_yomi_auto_report.txt b/apps/core/_yomi_auto_report.txt
-index c999fe7..2c47355 100644
+index c999fe717..2c4735501 100644
 --- a/apps/core/_yomi_auto_report.txt
 +++ b/apps/core/_yomi_auto_report.txt
 @@ -1,79 +1,23 @@
@@ -124,7 +124,7 @@ index c999fe7..2c47355 100644
 -第 20/20 局：✅ over 用时 11s 新增报错行 0 存活 5 武将：花子（泳装） / 袁术 / 标乐进 / 甄宓 / 夏侯惇
 -===== AUTO MATCH FINISHED 2026-10-08T13:54:14.726Z done 20/20 =====
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
-index 807dbdd..c3285c3 100644
+index 807dbdd62..c3285c3bd 100644
 --- a/apps/core/_yomi_devtools.js
 +++ b/apps/core/_yomi_devtools.js
 @@ -29,6 +29,35 @@ import { lib, game, ui, get, ai, _status } from "noname";
@@ -217,7 +217,7 @@ index 807dbdd..c3285c3 100644
  		await ensureIngame(st, "下一局");
  		running = false;
 diff --git a/apps/core/_yomi_errors.log b/apps/core/_yomi_errors.log
-index 5412b6d..657c9db 100644
+index 5412b6db4..657c9dbeb 100644
 --- a/apps/core/_yomi_errors.log
 +++ b/apps/core/_yomi_errors.log
 @@ -1,14 +1,31 @@
@@ -265,7 +265,7 @@ index 5412b6d..657c9db 100644
 +    at async http://127.0.0.1:8081/noname/library/element/gameEvent.ts:287:9
  当时事件链: (无 _status.event)
 diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
-index d47d0c0..2c8fb89 100644
+index d47d0c04e..2c8fb899e 100644
 --- a/apps/core/character/yomi_char_ba/skill.js
 +++ b/apps/core/character/yomi_char_ba/skill.js
 @@ -1599,6 +1599,9 @@ function isDamageCard(card) {

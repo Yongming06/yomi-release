@@ -1,0 +1,39 @@
+From 4317513c8ac0b3982a0ed8f3cb9c4332bd7635d4 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 11:28:43 +0800
+Subject: [PATCH 088/150] fix(BA): jietou v15 unify watch removal
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 19 ++-----------------
+ 1 file changed, 2 insertions(+), 17 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 1de852c69..d990c609f 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5038,23 +5038,8 @@ const skillsBatch03 = {
+ 			for (const g of subs) player.removeSkill(g);
+ 			// v8：摘壳时顺手删掉运行时注册的键；v9：整段**幂等**（enable 路径下 watch 会先摘一次，
+ 			//     随后按钮壳的 finally 还会再摘一次 → 第二次时库里已无该技能，必须安全跳过）
+-			const shimIds = [player.storage.yomi_ba_jietou_shim, player.storage.yomi_ba_jietou_entry].filter(Boolean);
+-			for (const id of shimIds) {
+-				try {
+-					if (player.hasSkill(id)) player.removeSkill(id);
+-				} catch (e) {
+-					console.error("[姐头] 摘壳失败（已忽略）：", id, e);
+-				}
+-			}
+-			game.broadcastAll(ids => {
+-				for (const id of ids) {
+-					delete lib.skill[id];
+-					delete lib.translate[id];
+-					delete lib.translate[`${id}_info`];
+-				}
+-			}, shimIds);
+-			player.storage.yomi_ba_jietou_shim = null;
+-			player.storage.yomi_ba_jietou_entry = null;
++			// yomiJietouV15：统一走 yomiJietouLoseCopy（不再是旧的内联摘除 + delete lib.skill）
++			yomiJietouLoseCopy(player);
+ 			player.removeSkill(copied);
+ 			player.removeSkill("yomi_ba_jietou_discount");
+ 			delete player.storage.yomi_ba_jietou_shim;

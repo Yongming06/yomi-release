@@ -1,0 +1,62 @@
+From e92e3e3e122e27200ac737025e79988dc3fa2013 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 8 Oct 2026 23:15:33 +0800
+Subject: [PATCH 038/150] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
+ =?UTF-8?q?=E5=B1=80=20v11=E2=80=94=E2=80=94=E4=BF=AE=20harness=20?=
+ =?UTF-8?q?=E8=87=AA=E8=BA=AB=20ReferenceError=EF=BC=88why=20is=20not=20de?=
+ =?UTF-8?q?fined=EF=BC=8C=E4=B8=80=E5=B1=80=E5=90=8E=E4=B8=AD=E6=96=AD?=
+ =?UTF-8?q?=EF=BC=89=EF=BC=9Bharness=20=E5=BC=82=E5=B8=B8=E6=94=B9?=
+ =?UTF-8?q?=E4=B8=BA=E4=B8=8D=E7=BB=88=E6=AD=A2=E6=89=B9=E6=AC=A1=E3=80=81?=
+ =?UTF-8?q?=E7=BB=A7=E7=BB=AD=E8=B7=91=E4=B8=8B=E4=B8=80=E5=B1=80=EF=BC=88?=
+ =?UTF-8?q?=E6=9C=80=E5=A4=9A=E5=AE=B9=E5=BF=8D5=E6=AC=A1=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_devtools.js | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index c3285c3bd..165f1796f 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -382,6 +382,7 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		st.done = idx;
+ 		delete st.errBase;
+ 		delete st.reloads;
++		delete st.harnessErrors; // 正常跑完一局 → 清零异常计数
+ 		saveState(st);
+ 		return why;
+ 	}
+@@ -404,6 +405,20 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 				await appendText(REPORT, "  ❌ [harness 异常] " + msg + "\n" + window.__yomiSnapshot() + "\n");
+ 			} catch (e2) {}
+ 			console.error("[yomi 自动对局] harness 异常：", e);
++			// ★ 不终止批次：写完后**继续跑下一局**（最多容忍 5 次，防死循环）
++			const st2 = loadState();
++			if (st2 && st2.total) {
++				st2.harnessErrors = (st2.harnessErrors || 0) + 1;
++				if (st2.harnessErrors <= 5) {
++					st2.forceRestart = true;
++					saveState(st2);
++					running = false;
++					await appendText(REPORT, "  ↻ harness 异常第 " + st2.harnessErrors + " 次，5 秒后继续下一局\n");
++					setTimeout(() => batchMain(true), 5000);
++					return null;
++				}
++				await appendText(REPORT, "  ❌ harness 异常累计 " + st2.harnessErrors + " 次，停止批次\n");
++			}
+ 			running = false;
+ 			return null;
+ 		}
+@@ -441,7 +456,8 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 			return;
+ 		}
+ 		await appendText(REPORT, "  [进局] 存活=" + aliveCount() + " auto=" + _status.auto + " 事件=" + evtChain() + "\n");
+-		await runCurrentMatch(st, verbose);
++		// ⚠️ 必须接收返回值：下面要用 why 判断「是否因报错/超时跳过本局」✗（曾漏掉 → why is not defined）
++		const why = await runCurrentMatch(st, verbose);
+ 		await sleep(2000);
+ 		if (st.done >= st.total) {
+ 			await appendText(REPORT, "===== AUTO MATCH FINISHED " + now() + " done " + st.done + "/" + st.total + " =====\n");

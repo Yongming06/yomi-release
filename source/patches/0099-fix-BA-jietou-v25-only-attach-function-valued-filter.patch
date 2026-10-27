@@ -1,0 +1,32 @@
+From 4e782e12d267e660323238167b9594e022cdcd1e Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 13:16:16 +0800
+Subject: [PATCH 099/150] fix(BA): jietou v25 - only attach function-valued
+ filter fields to the use event
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 17a6d0a64..c35e7ae35 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3704,7 +3704,16 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 				"multiline",
+ 				"selectCard2",
+ 			]) {
+-				if (shimInfo[key] !== undefined) useArgs[key] = shimInfo[key];
++				const val = shimInfo[key];
++				if (val === undefined) continue;
++				// yomiJietouV25：filter 类字段必须是**函数**才能挂到事件上。
++				//   技能里的 `filterCard: true` 只是「需要选牌」的标志位（非函数），
++				//   挂上去会被 check.js:126 当函数调用 → TypeError（2026-10-11 实机截图）。
++				if ((key === "filterCard" || key === "filterTarget" || key === "filterOk") && typeof val !== "function") {
++					console.error("[姐头·诊断] 跳过非函数的 filter 字段：", copied, key, "=", val);
++					continue;
++				}
++				useArgs[key] = val;
+ 			}
+ 			console.error(
+ 				"[姐头·诊断] 指定技能调用：",

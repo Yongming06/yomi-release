@@ -1,7 +1,7 @@
 From da72b53d48bee7d873cf424c8ae6a85bb9a8acb9 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 21:38:30 +0800
-Subject: [PATCH 32/37] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
+Subject: [PATCH 032/150] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
  =?UTF-8?q?=E5=B1=80=20v6=E2=80=94=E2=80=94=E6=94=B9=E7=94=A8=E5=BC=95?=
  =?UTF-8?q?=E6=93=8E=E8=87=AA=E5=B7=B1=E7=9A=84=20ui.click.auto()=EF=BC=88?=
  =?UTF-8?q?=E5=90=AB=20game.resume=EF=BC=8C=E4=BF=AE=E3=80=8C=E8=BF=9B?=
@@ -21,7 +21,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 99 insertions(+), 92 deletions(-)
 
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
-index ba107c3..3196271 100644
+index ba107c3a2..319627111 100644
 --- a/apps/core/_yomi_devtools.js
 +++ b/apps/core/_yomi_devtools.js
 @@ -1,23 +1,28 @@

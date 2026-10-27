@@ -1,0 +1,261 @@
+From 37007e5015745c792c4e9571b42735f2df777f22 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 21:36:16 +0800
+Subject: [PATCH 057/150] =?UTF-8?q?fix(ba):=20=E4=BF=AE=E3=80=90=E6=83=B9?=
+ =?UTF-8?q?=E6=80=92=E3=80=91=E6=B0=B8=E4=B8=8D=E5=8F=91=E5=8A=A8=20+=20?=
+ =?UTF-8?q?=E3=80=90=E5=AF=92=E3=80=91=E8=A7=92=E6=A0=87=E4=B8=8D=E6=98=BE?=
+ =?UTF-8?q?=E7=A4=BA=EF=BC=88=E6=AF=8F=E6=8A=80=E8=83=BD=E8=90=BD=E5=9C=B0?=
+ =?UTF-8?q?=E5=8D=B3=E5=A4=8D=E6=9F=A5=E9=A6=96=E6=88=98=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+本轮按「工作流 v3」对 BA 包做逐技能 ECNU 复查，并用**引擎源码逐条验证**
+复查结论（不轻信），最终确认 2 个真 bug、驳回 3 个误报。
+
+────────────────────────────────────────
+真 bug ①【惹怒】yomi_ba_renu 永不发动（高危）
+────────────────────────────────────────
+根因链（全部对照源码确认）：
+  1. expire 与 renu 的 trigger 和 filter **完全同构**
+     （都是 [phaseUseBegin, phaseAfter] + `phaseNumber >= end`）
+  2. arrangeTrigger（content.ts:4035-4045）在相同优先级时**优先执行 silent 的技能**，
+     expire 带 silent、renu 不带 → expire 恒定先跑
+  3. expire 旧代码删掉 storage.yomi_ba_zengfu_end
+  4. 循环回到 content.ts:4026 **重算** filterTrigger
+     → library/index.js:11095 `if (info.filter && !info.filter(...)) return false`
+     → renu 的 filter 重算为 false → 被移出 todoList → **永不发动**
+
+修法：把「关窗口」和「结算惹怒」解耦
+  · expire 不再删 targets/end，只置 yomi_ba_zengfu_ended 旗标
+  · renu.filter 改读旗标（与 expire 不再同构，谁先跑都不影响）
+  · renu.content 加幂等门（进门先摘旗标）→ 杜绝同回合 phaseAfter 二次发动
+  · 清理（bingjian/targets/end）挪到 renu 内、先于任何 return
+  · zengfu 开新窗口时防御性重置旗标
+  · bingjian.filter 增加「窗口已关则不再累积」
+
+────────────────────────────────────────
+真 bug ②【寒】yomi_ba_han_buff 角标永远不显示数字
+────────────────────────────────────────
+根因（player.js updateMark）：角标取数字的顺序是
+  intro.markcount(函数) → markcount==="expansion" → storage[技能id+"_markcount"](数字)
+  → ghujia → storage[技能id](数字) → ...
+旧代码把计数写在 storage.yomi_ba_han_count，**不在这个查找链上** → 角标恒空。
+
+修法：计数改存 storage["yomi_ba_han_buff"]（即 storage[技能id]），
+      并加 intro.markcount: storage => storage || 0；
+      满 4 次用 removeSkill(id, true)（内部 unmarkSkill 会连带删该键）。
+      另：旧版 `delete storage.yomi_ba_han_count` 是无效清理——unmarkSkill 删的是
+      storage[技能id]，不是 storage[技能id_count]（两个不同键），这也是坑。
+
+────────────────────────────────────────
+驳回的误报（复查提出但经源码验证不成立）
+────────────────────────────────────────
+① 「judge.bool 恒真 → 主效果永不触发」✗
+   content.ts:13056 `event.result.judge = event.judge(event.result)`，
+   bool 就是**我们传入回调**的返回值符号：>0→true、<0→false、==0→**null**。
+   回调写 `? 1 : 0` 时，黑→true、红→null(falsy)，`if (judge.bool)` 逻辑正确。
+   （红牌给的是 null 而非 false，但两者在 if 里等价，无害。）
+
+② 「evt.set("yomi_ba_renu") 无人读 → 卡面未落地」✗
+   makeDamageLock 生成的 yomi_ba_renu_lock 正是读它：
+   damageBegin3 记 num、damageBegin4 还原 → 「数值不受其它效果影响」已落地。
+
+③ 「ai.order: 1 过低 → AI 不用」✗
+   get.order（get/index.js:6797）：ai.order 未定义才返回 -1，写了 1 就是正值。
+   本体全库 order=1 出现 **158 次**（standard 包最常用就是 1）→ 1 是常规值。
+   BA 包 order ⊆ {1,2,3} 属保守，但不构成 bug → **不改**。
+
+────────────────────────────────────────
+自检
+────────────────────────────────────────
+· node --check skill.js ✓
+· node tools/check_pack.mjs yomi_char_ba → ✅8 ⚠️11 ❌0 ✓
+· python tools/_audit_voice_pairs.py → 四节全 0 ✓
+· python tools/audit_skill_spec.py --pack yomi_char_ba → 0 条 ✓
+· tools\skill.cmd rebuild → 6814 技能已重建 ✓
+· 新增 tools/_verify_renu_fixed.py：9 项断言全过（含对照源码位置的注释）
+
+工具修复（本轮前置）：tools/dump_skills_for_review.py 抽描述 0% → 100%
+（根因见上一提交；没有它复查只能凭代码猜卡面）
+---
+ apps/core/character/yomi_char_ba/skill.js | 108 +++++++++++++---------
+ 1 file changed, 65 insertions(+), 43 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 09fd858cb..fb4b61e85 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -481,24 +481,30 @@ const skills = {
+ 	},
+ 	yomi_ba_han_buff: {
+ 		sub: true,
++		mark: true,
+ 		marktext: "寒",
++		// ★ 计数存在 storage[技能id]（= storage.yomi_ba_han_buff），并用 intro.markcount 读出——
++		//   引擎 updateMark 只认 intro.markcount / storage[技能id]，旧版把数字写在
++		//   storage.yomi_ba_han_count 上 → 角标永远显示不出数字（2026-10-09 修复）
+ 		intro: {
+ 			name: "寒",
++			// 用函数读自己传入的 storage（= storage["yomi_ba_han_buff"] 的值），
++			// 不要写 "expansion"（那是「按 gaintag 数牌」的专用值，与数字计数无关）
++			markcount: storage => storage || 0,
+ 			content(storage, player) {
+-				return `已判定 ${player.storage.yomi_ba_han_count || 0}/4 次`;
++				return `已判定 ${storage || 0}/4 次`;
+ 			},
+ 		},
+ 		trigger: { player: "phaseJieshuBegin" },
+ 		forced: true,
+ 		async content(event, trigger, player) {
+-			player.storage.yomi_ba_han_count = (player.storage.yomi_ba_han_count || 0) + 1;
++			player.storage.yomi_ba_han_buff = (player.storage.yomi_ba_han_buff || 0) + 1;
++			player.markSkill("yomi_ba_han_buff");
+ 			const judge = await player.judge(card => (get.color(card) === "black" ? 1 : 0)).forResult();
+ 			if (judge.bool) await player.damage(1);
+-			if (player.storage.yomi_ba_han_count >= 4) {
+-				delete player.storage.yomi_ba_han_count; // removeSkill 已内部 unmarkSkill，无需再手动取消
+-				player.removeSkill("yomi_ba_han_buff");
+-			} else {
+-				player.markSkill("yomi_ba_han_buff");
++			if (player.storage.yomi_ba_han_buff >= 4) {
++				// removeSkill 内部走 unmarkSkill，会一并删掉 storage["yomi_ba_han_buff"]
++				player.removeSkill("yomi_ba_han_buff", true);
+ 			}
+ 		},
+ 	},
+@@ -1633,32 +1639,32 @@ function nearestTargetsEvent(event) {
+ 	return null;
+ }
+ 
+-/** 向上找最近一个带数字 shanRequired 的祖先事件（本体【杀】的每目标事件，名字＝卡名 "sha"）
+- *  ⚠️ 不能用 getParent("useCardToPlayered")：那是 useCard 的**兄弟**事件，不在 damage 的祖先链上
+- *  （祖先链是 damage → sha（卡名事件）→ useCard，见 content.ts:10343 与 10368-10375） */
+-function shanRequiredEvent(event) {
+-	let evt = event.getParent();
+-	for (let i = 0; i < 6 && evt; i++) {
+-		if (typeof evt.shanRequired === "number") return evt;
+-		evt = evt.getParent();
+-	}
+-	return null;
+-}
+-
+-/** 造成「技能伤害」：0 点伤害会被引擎的 filterStop 直接 finish（damageBegin1~4 根本不触发），
+- *  所以若来源拥有本包【解放】，必须在 damage() 返回后、await 之前把 num 抬到 1，并打标记让解放跳过二次 +1。 */
+-function damageSkill(target, num, source, nature) {
+-	let n = num;
+-	let pre = false;
+-	if (source && source.hasSkill("yomi_ba_jiefang")) {
+-		n += 1;
+-		pre = true;
+-	}
+-	const evt = target.damage(n, source, nature);
+-	if (pre) evt.set("yomi_ba_jiefang_pre", true);
+-	return evt;
+-}
+-
++/** 向上找最近一个带数字 shanRequired 的祖先事件（本体【杀】的每目标事件，名字＝卡名 "sha"）
++ *  ⚠️ 不能用 getParent("useCardToPlayered")：那是 useCard 的**兄弟**事件，不在 damage 的祖先链上
++ *  （祖先链是 damage → sha（卡名事件）→ useCard，见 content.ts:10343 与 10368-10375） */
++function shanRequiredEvent(event) {
++	let evt = event.getParent();
++	for (let i = 0; i < 6 && evt; i++) {
++		if (typeof evt.shanRequired === "number") return evt;
++		evt = evt.getParent();
++	}
++	return null;
++}
++
++/** 造成「技能伤害」：0 点伤害会被引擎的 filterStop 直接 finish（damageBegin1~4 根本不触发），
++ *  所以若来源拥有本包【解放】，必须在 damage() 返回后、await 之前把 num 抬到 1，并打标记让解放跳过二次 +1。 */
++function damageSkill(target, num, source, nature) {
++	let n = num;
++	let pre = false;
++	if (source && source.hasSkill("yomi_ba_jiefang")) {
++		n += 1;
++		pre = true;
++	}
++	const evt = target.damage(n, source, nature);
++	if (pre) evt.set("yomi_ba_jiefang_pre", true);
++	return evt;
++}
++
+ /** 该次伤害是否来自「本回合使用的第一张牌」 */
+ function isFirstCardDamage(event, player) {
+ 	const evt = parentUseCard(event);
+@@ -2168,6 +2174,8 @@ const skillsBatch02 = {
+ 				})
+ 				.forResult();
+ 			if (!targets || !targets.length) return;
++			// ★ 防御性重置：清掉上一窗口可能残留的「已结束」旗标（防旧值污染新一轮）
++			delete player.storage.yomi_ba_zengfu_ended;
+ 			player.storage.yomi_ba_zengfu_targets = targets.slice();
+ 			player.storage.yomi_ba_zengfu_end = player.phaseNumber + 1;
+ 			for (const t of targets) {
+@@ -2221,8 +2229,13 @@ const skillsBatch02 = {
+ 					delete t.storage.yomi_ba_zengfu_caster;
+ 				}
+ 			}
+-			delete player.storage.yomi_ba_zengfu_targets;
+-			delete player.storage.yomi_ba_zengfu_end;
++			// ★ 关键：**不在这里删** targets / end（旧版在这里删，导致【惹怒】被连带丢掉）
++			//   引擎事实（content.ts:4026 每轮循环重算 filterTrigger → library/index.js:11095 调 info.filter）：
++			//   arrangeTrigger 相同优先级时**优先执行 silent 的那个**（content.ts:4035-4045），
++			//   expire 带 silent、renu 不带 → expire 先跑并删掉 end → renu 的 filter 重算为 false
++			//   → renu 被从 todoList 剔除，**永不发动** ✗（本包真实高危 bug，2026-10-09 查出）
++			//   现改为：只置「已结束」旗标，数据留给 renu 用完再清。
++			player.storage.yomi_ba_zengfu_ended = true;
+ 			player.removeSkill("yomi_ba_zengfu_expire");
+ 			game.log(player, "的【增幅】已结束");
+ 		},
+@@ -2236,6 +2249,8 @@ const skillsBatch02 = {
+ 			const list = player.storage.yomi_ba_zengfu_targets;
+ 			const end = player.storage.yomi_ba_zengfu_end;
+ 			if (!list || !list.length || typeof end !== "number") return false;
++			// ★ 窗口已关（expire 已跑）→ 不再累积（卡面是「增幅结束后」结算，此后的伤害不计入）
++			if (player.storage.yomi_ba_zengfu_ended) return false;
+ 			if (player.phaseNumber > end) return false;
+ 			return event.num > 0 && list.includes(event.source);
+ 		},
+@@ -2251,15 +2266,22 @@ const skillsBatch02 = {
+ 		locked: true,
+ 		trigger: { player: ["phaseUseBegin", "phaseAfter"] },
+ 		filter(event, player) {
+-			const end = player.storage.yomi_ba_zengfu_end;
+-			return typeof end === "number" && player.phaseNumber >= end;
++			// ★ 读「已结束」旗标，**不再读 zengfu_end**。
++			//   旧版 filter = `typeof end === "number" && phaseNumber >= end`，与 expire
++			//   完全同构 → 被 expire 先跑后重算为 false → 永不发动 ✗（2026-10-09 修复）
++			return player.storage.yomi_ba_zengfu_ended === true;
+ 		},
+ 		async content(event, trigger, player) {
++			// ★ 幂等门：进门先摘旗标，杜绝同一回合 phaseAfter 再次发动
++			if (!player.storage.yomi_ba_zengfu_ended) return;
++			delete player.storage.yomi_ba_zengfu_ended;
++
+ 			const list = player.storage.yomi_ba_zengfu_targets || [];
+ 			const x = Math.floor(player.storage.yomi_ba_bingjian || 0);
+-			// ⚠️ 只清「并肩」累积值：targets / end 交给 yomi_ba_zengfu_expire 清
+-			//   （两者同触发同 filter，若这里把 end 删了，expire 会被 arrangeTrigger 重新求值丢掉 → 增幅 buff 永不过期）
++			// ★ 清理挪到这里（expire 已不再删）：先于任何 return，保证不残留
+ 			delete player.storage.yomi_ba_bingjian;
++			delete player.storage.yomi_ba_zengfu_targets;
++			delete player.storage.yomi_ba_zengfu_end;
+ 			if (!game.hasPlayer(t => t.isIn() && !list.includes(t))) {
+ 				// 没有合法目标：不弹强制空框，直接结束（expire 会照常清窗口）
+ 				game.log(player, "的【惹怒】没有合法目标");
+@@ -3026,10 +3048,10 @@ const skillsBatch02 = {
+ 	},
+ };
+ 
+-Object.assign(skills, skillsBatch02);
+-
+-// 批次 02 的语音尚未录入：先摘掉「前排3」继承自工厂的 audio 字段
+-// （否则 check_pack 会报「缺少 audio/skill/yomi_ba_qianpai31.ogg」；语音接入时再补回）
++Object.assign(skills, skillsBatch02);
++
++// 批次 02 的语音尚未录入：先摘掉「前排3」继承自工厂的 audio 字段
++// （否则 check_pack 会报「缺少 audio/skill/yomi_ba_qianpai31.ogg」；语音接入时再补回）
+ if (skills.yomi_ba_qianpai3) delete skills.yomi_ba_qianpai3.audio;
+ // ================================================================
+ // 批次 02 语音（2026-10-07 用户放好音频）

@@ -1,0 +1,52 @@
+From b23c9c68271ceb5dd998f08b1fe63d022631d1a0 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 16:34:30 +0800
+Subject: [PATCH 121/150] fix(BA): jietou v51 - structurally leak-proof control
+ session
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 85467a26c..a84c5fd02 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3434,13 +3434,16 @@ async function yomiJietouRunAs(owner, fn, keep) {
+ 		_status.yomiJietouSwapFrom = game.me;
+ 		game.swapPlayer(owner);
+ 	}
++	let yomiOk = false; // yomiJietouV51：只有正常完成才允许 keep 保持会话，异常一律归位
+ 	try {
+-		return await fn();
++		const yomiRet = await fn();
++		yomiOk = true;
++		return yomiRet;
+ 	} finally {
+ 		// yomiJietouV31：keep=true 表示「本次调用结束后继续握权」——此时**不能**减 depth，
+ 		//   否则下一阶段（content）会误判为新会话，把「当前已是原主的视角」当成还原目标，
+ 		//   导致结算后视角停在原主、且引擎把莉音当托管自动出牌（2026-10-11 实机）。
+-		if (!keep) {
++		if (!keep || !yomiOk) {
+ 			yomiJietouSwapDepth--;
+ 			yomiJietouSwapStack.pop(); // v32：只弹自己这一层
+ 			if (yomiJietouSwapDepth <= 0) {
+@@ -3658,6 +3661,7 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		const info2 = lib.skill[copied] || {};
+ 		console.error("[姐头·诊断] enable 分支进入：", copied, "cost=", typeof info2.cost,
+ 			"filterCard=", info2.filterCard, "selectCard=", info2.selectCard, "position=", info2.position);
++		try { // yomiJietouV51：归位放进 finally —— 提前 return/异常都不会漏
+ 		await yomiJietouRunAs(owner, async () => {
+ 			const selfCost = info2.discard === false || info2.lose === false || !!info2.viewAs;
+ 			if (!selfCost && typeof info2.cost === "function") {
+@@ -3685,7 +3689,9 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 			}
+ 			await runContent(owner);
+ 		}, true); // yomiJietouV50：keep=true —— 切权保持到「代价收完 + content 跑完」
+-		yomiJietouSwapRestore(); // 再显式归位（上述 keep 不会自动归位）
++		} finally {
++			yomiJietouSwapRestore(); // yomiJietouV51：正常/异常/提前 return 都归位
++		}
+ 		return;
+ 	}
+ 	// 触发类：触发时机跟莉音，但结算以原主为主体、选择由你来做

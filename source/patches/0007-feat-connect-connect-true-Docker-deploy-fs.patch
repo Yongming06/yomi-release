@@ -1,7 +1,7 @@
 From e4a94d6060aba45d3cda5f3c12ae322a8832d100 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 15:33:19 +0800
-Subject: [PATCH 07/37] =?UTF-8?q?feat(connect):=20=E8=87=AA=E5=88=B6?=
+Subject: [PATCH 007/150] =?UTF-8?q?feat(connect):=20=E8=87=AA=E5=88=B6?=
  =?UTF-8?q?=E5=8C=85=E6=94=AF=E6=8C=81=E8=81=94=E6=9C=BA=EF=BC=88connect:?=
  =?UTF-8?q?=20true=EF=BC=89+=20=E8=81=94=E6=9C=BA=E8=87=AA=E5=BB=BA?=
  =?UTF-8?q?=E6=9C=8D=E5=8A=A1=E7=AB=AF=20Docker=20=E5=8C=96=EF=BC=88deploy?=
@@ -36,7 +36,7 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/.dockerignore b/.dockerignore
 new file mode 100644
-index 0000000..551ff37
+index 000000000..551ff3718
 --- /dev/null
 +++ b/.dockerignore
 @@ -0,0 +1,12 @@
@@ -53,7 +53,7 @@ index 0000000..551ff37
 +_worklog
 +deploy/_crop_tmp
 diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
-index 0f9caa4..e2c8138 100644
+index 0f9caa44e..e2c8138d4 100644
 --- a/apps/core/card/yomi_pack_core.js
 +++ b/apps/core/card/yomi_pack_core.js
 @@ -67,6 +67,8 @@ function damageKind(event) {
@@ -66,7 +66,7 @@ index 0f9caa4..e2c8138 100644
  	card: {
  		// 还魂仙药：CSV id=1。「重铸。若你的当前体力上限低于武将初始体力上限，则使其变回初始体力上限。」
 diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
-index f13c9f9..b35da90 100644
+index f13c9f9a7..b35da90d8 100644
 --- a/apps/core/card/yomi_pack_crossover.js
 +++ b/apps/core/card/yomi_pack_crossover.js
 @@ -32,6 +32,8 @@ export const type = "card";
@@ -79,7 +79,7 @@ index f13c9f9..b35da90 100644
  	card: {
  		// 索瑞森大帝之锤：CSV id=13。武器，攻击范围 1。
 diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
-index 5c706d9..a116b9d 100644
+index 5c706d9a7..a116b9dae 100644
 --- a/apps/core/card/yomi_pack_meme.js
 +++ b/apps/core/card/yomi_pack_meme.js
 @@ -25,6 +25,8 @@ export const type = "card";
@@ -92,7 +92,7 @@ index 5c706d9..a116b9d 100644
  	card: {
  		// 猎马风暴：CSV id=31。「弃置场上所有的坐骑。」
 diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
-index 74593e8..6983472 100644
+index 74593e8a9..698347212 100644
 --- a/apps/core/card/yomi_pack_reactive.js
 +++ b/apps/core/card/yomi_pack_reactive.js
 @@ -427,6 +427,8 @@ lib.yomiRespond = {
@@ -105,7 +105,7 @@ index 74593e8..6983472 100644
  	card: {
  		// ★【奥秘】的**公共虚拟卡**：用于让"暗置奥秘"这个动作在字幕／日志里显示为「奥秘」，
 diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
-index c092c93..6af6c7e 100644
+index c092c93dc..6af6c7ee8 100644
 --- a/apps/core/card/yomi_pack_sanguo.js
 +++ b/apps/core/card/yomi_pack_sanguo.js
 @@ -36,6 +36,8 @@ export const type = "card";
@@ -118,7 +118,7 @@ index c092c93..6af6c7e 100644
  	card: {
  		// 曹氏兵法：倾城而出：CSV id=6。宝物（equip5）。
 diff --git a/apps/core/character/yomi_char_ba/index.js b/apps/core/character/yomi_char_ba/index.js
-index b835290..e9468c6 100644
+index b835290ea..e9468c63f 100644
 --- a/apps/core/character/yomi_char_ba/index.js
 +++ b/apps/core/character/yomi_char_ba/index.js
 @@ -27,6 +27,8 @@ lib.groupnature.millennium = "wu"; // 用户 2026-10-06 指定：千禧年配色
@@ -131,7 +131,7 @@ index b835290..e9468c6 100644
  		characterTitle: { ...characterTitles },
  		skill: { ...skills },
 diff --git a/apps/core/character/yomi_char_genshin/index.js b/apps/core/character/yomi_char_genshin/index.js
-index d1f0142..909646d 100644
+index d1f0142c3..909646dbc 100644
 --- a/apps/core/character/yomi_char_genshin/index.js
 +++ b/apps/core/character/yomi_char_genshin/index.js
 @@ -9,6 +9,8 @@ import characterTitles from "./characterTitle.js";
@@ -144,7 +144,7 @@ index d1f0142..909646d 100644
  		characterTitle: { ...characterTitles },
  		skill: { ...skills },
 diff --git a/apps/core/character/yomi_char_test/index.js b/apps/core/character/yomi_char_test/index.js
-index 63ab547..ae52d5e 100644
+index 63ab5475b..ae52d5e70 100644
 --- a/apps/core/character/yomi_char_test/index.js
 +++ b/apps/core/character/yomi_char_test/index.js
 @@ -9,6 +9,8 @@ import characterTitles from "./characterTitle.js";
@@ -158,7 +158,7 @@ index 63ab547..ae52d5e 100644
  		skill: { ...skills },
 diff --git a/deploy/Dockerfile.online b/deploy/Dockerfile.online
 new file mode 100644
-index 0000000..4310632
+index 000000000..43106329b
 --- /dev/null
 +++ b/deploy/Dockerfile.online
 @@ -0,0 +1,41 @@
@@ -205,7 +205,7 @@ index 0000000..4310632
 +CMD ["/app/start.sh"]
 diff --git a/deploy/docker-compose.yml b/deploy/docker-compose.yml
 new file mode 100644
-index 0000000..5188ebd
+index 000000000..5188ebdbf
 --- /dev/null
 +++ b/deploy/docker-compose.yml
 @@ -0,0 +1,39 @@
@@ -250,7 +250,7 @@ index 0000000..5188ebd
 +        restart: unless-stopped
 diff --git a/deploy/package.docker.json b/deploy/package.docker.json
 new file mode 100644
-index 0000000..5e19d05
+index 000000000..5e19d05f3
 --- /dev/null
 +++ b/deploy/package.docker.json
 @@ -0,0 +1,15 @@
@@ -271,7 +271,7 @@ index 0000000..5e19d05
 +}
 diff --git a/deploy/start.sh b/deploy/start.sh
 new file mode 100644
-index 0000000..426e7dc
+index 000000000..426e7dc7a
 --- /dev/null
 +++ b/deploy/start.sh
 @@ -0,0 +1,42 @@
@@ -318,7 +318,7 @@ index 0000000..426e7dc
 +echo "[noname] a child process exited, stopping container"
 +stop
 diff --git a/packages/fs/src/entry.ts b/packages/fs/src/entry.ts
-index 0464cbe..c352f82 100644
+index 0464cbe5a..c352f821b 100644
 --- a/packages/fs/src/entry.ts
 +++ b/packages/fs/src/entry.ts
 @@ -1,13 +1,15 @@
@@ -351,7 +351,7 @@ index 0464cbe..c352f82 100644
 +	}) as any
 +);
 diff --git a/packages/fs/src/index.ts b/packages/fs/src/index.ts
-index f9bd245..ce64430 100644
+index f9bd24575..ce6443069 100644
 --- a/packages/fs/src/index.ts
 +++ b/packages/fs/src/index.ts
 @@ -1,222 +1,225 @@

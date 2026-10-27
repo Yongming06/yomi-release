@@ -1,0 +1,66 @@
+From 77f1f1a6e1e7d5eb211e026a2c80de25ac4e0d08 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 12:10:18 +0800
+Subject: [PATCH 093/150] fix(BA): jietou v19 - wrap trigger cost in control
+ swap
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 31 +++++++++++++++--------
+ 1 file changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d08686ffc..e06404208 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3345,7 +3345,7 @@ const YOMI_SHIM_KEYS = [
+ 	"position",
+ 	"filterTarget",
+ 	"selectTarget",
+-	"filterTargetCards",
++	"filterTargetCards",
+ 	"filterOk", // v18：离间等技能靠它约束「已选牌数/目标数」
+ 	"line",
+ 	"complexCard",
+@@ -3464,14 +3464,18 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 		return;
+ 	}
+ 	if (typeof info.cost === "function") {
+-		const next = game.createEvent(`${copied}_cost`);
+-		next.player = owner; // v6b：真 Player，避免引擎同一性判定静默失配
+-		next._trigger = trigger;
+-		next.triggername = event.triggername;
+-		next.skill = copied;
+-		if ("indexedData" in event) next.indexedData = event.indexedData; // v8
+-		next.setContent(info.cost);
+-		event.result = await next.forResult();
++		// yomiJietouV19：cost 也必须切操作权 —— 否则「是否发动/选谁」会交给原主的 AI 去答，
++		//   像【放逐】这种 cost 里带可选择 chooseTarget 的技能，AI 一取消就整条没了（玩家看不到任何提示）。
++		event.result = await yomiJietouRunAs(owner, async () => {
++			const next = game.createEvent(`${copied}_cost`);
++			next.player = owner; // v6b：真 Player，避免引擎同一性判定静默失配
++			next._trigger = trigger;
++			next.triggername = event.triggername;
++			next.skill = copied;
++			if ("indexedData" in event) next.indexedData = event.indexedData; // v8
++			next.setContent(info.cost);
++			return await next.forResult();
++		});
+ 	} else {
+ 		const check = typeof info.check === "function" ? info.check : null;
+ 		const { bool } = await yomiJietouRunAs(owner, () =>
+@@ -3544,7 +3548,14 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 	// yomiJietouV11：**不再静默返回** —— 每种失败都打日志（会落进 _yomi_errors.log），便于外部区分
+ 	//   「没跑」与「跑了但条件不满足」。
+ 	if (!copied || !useId) {
+-		console.error("[姐头] 入口壳缺 copied/useId：", event.skill, copied, useId);
++		console.error("[姐头] 入口壳缺 copied/useId（多为 v14 之前装配的过期副本）：", event.skill);
++		// yomiJietouV19：这样的按钮点了也没用，直接摘掉，别让它一直留在技能栏
++		try {
++			if (player.hasSkill(event.skill)) player.removeSkill(event.skill);
++			if (player.storage.yomi_ba_jietou_entry === event.skill) player.storage.yomi_ba_jietou_entry = null;
++		} catch (e) {
++			console.error("[姐头] 摘除过期入口壳失败：", e);
++		}
+ 		return;
+ 	}
+ 	if (!owner) {

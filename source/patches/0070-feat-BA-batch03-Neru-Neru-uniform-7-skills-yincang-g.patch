@@ -1,0 +1,437 @@
+From 8d42a4917bee5ccb2733335784ca865b4cc3c735 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 22:40:57 +0800
+Subject: [PATCH 070/150] feat(BA batch03): Neru/Neru-uniform 7 skills
+ (yincang/geimu/tuxi/wuxu/duijue/sijue/baqi)
+
+---
+ apps/core/character/yomi_char_ba/character.js |  15 +
+ .../character/yomi_char_ba/characterTitle.js  |   4 +
+ apps/core/character/yomi_char_ba/skill.js     | 337 ++++++++++++++++++
+ apps/core/character/yomi_char_ba/translate.js |  17 +
+ 4 files changed, 373 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
+index 0ce8bf13c..ddf00aff8 100644
+--- a/apps/core/character/yomi_char_ba/character.js
++++ b/apps/core/character/yomi_char_ba/character.js
+@@ -248,6 +248,21 @@ const characters = {
+ 		skills: ["yomi_ba_houpai5", "yomi_ba_qingre", "yomi_ba_huazhan2"],
+ 	},
+ 
++
++	// ——— 批次 03：妮露 / 妮露（制服）———
++	yomi_ba_neru: {
++		sex: "female",
++		group: "millennium",
++		hp: 4,
++		skills: ["yomi_ba_yincang", "yomi_ba_geimu", "yomi_ba_tuxi"],
++	},
++	yomi_ba_neru_uniform: {
++		sex: "female",
++		group: "millennium",
++		hp: 4,
++		skills: ["yomi_ba_wuxu", "yomi_ba_duijue", "yomi_ba_sijue", "yomi_ba_baqi"],
++	},
++
+ };
+ 
+ export default characters;
+diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
+index e77f8c0e6..3a8ea84bd 100644
+--- a/apps/core/character/yomi_char_ba/characterTitle.js
++++ b/apps/core/character/yomi_char_ba/characterTitle.js
+@@ -42,6 +42,10 @@ const characterTitles = {
+ 	yomi_ba_wakamo: "#y七囚人之首",
+ 	yomi_ba_wakamo_swim: "#y泳装囚首",
+ 
++
++	yomi_ba_neru: "#y战斗女仆长",
++	yomi_ba_neru_uniform: "#y制服",
++
+ };
+ 
+ export default characterTitles;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index ebf70faae..9d692ced7 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3227,6 +3227,63 @@ function makeBibao(id) {
+ 		},
+ 	};
+ }
++/** 隐藏（**同名同效果**：0037 妮露 / 0041 妮露（邦尼）→ 工厂函数）
++ *  卡面：首轮，你使用或打出牌前，你不会受到伤害。
++ *  判据：game.roundNumber <= 1 且本局首轮内自己还没使用/打出过牌。
++ */
++function makeYincang(id) {
++	const watch = `${id}_watch`;
++	return {
++		[id]: {
++			forced: true,
++			locked: true,
++			trigger: { player: "damageBegin3" },
++			filter(event, player) {
++				return event.num > 0 && game.roundNumber <= 1 && !player.storage[`${watch}_used`];
++			},
++			async content(event, trigger, player) {
++				// 归零即可：引擎在 num == 0 时走 damageZero 分支，不会实际扣血（content.ts:12147）
++				const before = trigger.num;
++				trigger.num = 0;
++				game.log(player, `的【隐藏】令 ${before} 点伤害无效（首轮、尚未出牌）`);
++			},
++			group: [watch],
++		},
++		[watch]: {
++			sub: true,
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			trigger: { player: ["useCard", "respond"] },
++			filter(event, player) {
++				return game.roundNumber <= 1 && !player.storage[`${watch}_used`];
++			},
++			async content(event, trigger, player) {
++				player.storage[`${watch}_used`] = true;
++				game.log(player, "的【隐藏】结束（已使用或打出牌）");
++			},
++		},
++	};
++}
++
++/** 解除「对决」状态（双方都清）：发牌方在自己回合开始判定到期，或任一方死亡时调用 */
++function yomiClearDuijue(player) {
++	if (!player) return;
++	const partner = player.storage.yomi_ba_duijue_partner;
++	for (const cur of [player, partner]) {
++		if (!cur) continue;
++		delete cur.storage.yomi_ba_duijue_partner;
++		delete cur.storage.yomi_ba_duijue_until;
++		cur.removeSkill("yomi_ba_duijue_watch");
++		cur.removeSkill("yomi_ba_duijue_sha");
++	}
++	// 霸气第 2 句：到期时失去所有「霸」标记，并重置计数
++	player.setMark("yomi_ba_ba", 0);
++	player.removeSkill("yomi_ba_ba");
++	delete player.storage.yomi_ba_baqi_gained;
++}
+ const skillsBatch03 = {
+ 	// ————————————————————————————————————————————————
+ 	// 0029 白子（hp 4）—— 救济 / 抢劫
+@@ -4127,6 +4184,286 @@ const skillsBatch03 = {
+ 		},
+ 	},
+ 
++
++	// ————————————————————————————————————————————————
++	// 0037 妮露（hp 4，千禧年）—— 隐藏 / 给木 / 突袭
++	// ————————————————————————————————————————————————
++	...makeYincang("yomi_ba_yincang"),
++	// 给木：出牌阶段限一次，你可以选择一名有手牌的其它角色，你与其拼点（本拼点中，你亮牌后其再选牌），
++	//   若其没赢，你摸两张牌。
++	yomi_ba_geimu: {
++		enable: "phaseUse",
++		usable: 1,
++		filter(event, player) {
++			return player.countCards("h") > 0 && game.hasPlayer(cur => cur !== player && cur.countCards("h") > 0);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "给木：选择一名有手牌的其它角色拼点",
++					filterTarget: (card, p, target) => target !== p && target.countCards("h") > 0,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			// ① 我先亮牌（本体拼点没有「先亮」选项，故手写流程）
++			const mine = await player
++				.chooseCard({ prompt: "给木：选择一张手牌亮出", position: "h", selectCard: 1 })
++				.set("ai", card => get.number(card))
++				.forResult();
++			if (!mine.bool || !mine.cards || !mine.cards.length) return;
++			await player.showCards(mine.cards, "给木");
++			const myNum = get.number(mine.cards[0]);
++			// ② 对方看到我的牌之后再选
++			const theirs = await target
++				.chooseCard({
++					prompt: `给木：${get.translation(player)}亮出了【${get.translation(mine.cards[0])}】（点数 ${myNum}），请选择一张手牌拼点`,
++					position: "h",
++					selectCard: 1,
++				})
++				.set("ai", card => (get.number(card) > myNum ? 6 - get.value(card) / 4 : -1))
++				.forResult();
++			if (!theirs.bool || !theirs.cards || !theirs.cards.length) return;
++			await target.showCards(theirs.cards, "给木");
++			const theirNum = get.number(theirs.cards[0]);
++			game.log(player, `的【给木】拼点：${myNum} vs ${theirNum}`);
++			// ③ 其没赢 → 我摸两张
++			if (theirNum <= myNum) {
++				await player.draw(2);
++				game.log(player, "的【给木】拼点获胜，摸两张牌");
++			}
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	// 突袭：锁定技，若你于本回合中未造成伤害也未受到过伤害，你使用的伤害牌具有伤害+1。
++	yomi_ba_tuxi: {
++		forced: true,
++		locked: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			if (event.num <= 0 || !event.card) return false;
++			// 「伤害牌」：普通伤害牌走 get.tag；trick 类（【决斗】）的 tag 不一定带 damage，并列补牌名
++			if (!get.tag(event.card, "damage") && get.name(event.card) !== "juedou") return false;
++			// getHistory 只统计本回合
++			return !player.getHistory("damage").length && !player.getHistory("sourceDamage").length;
++		},
++		async content(event, trigger, player) {
++			trigger.num++;
++			game.log(player, "的【突袭】令此伤害+1");
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0038 妮露（制服）（hp 4，千禧年）—— 无虚 / 对决 / 死决 / 霸气
++	// ————————————————————————————————————————————————
++	// 「霸」标记的载体（挂在妮露（制服）自己身上，只为显示；逻辑在无虚/霸气）
++	yomi_ba_ba: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		intro: {
++			name: "霸",
++			markcount: storage => storage || 0,
++			content: "【无虚】按「霸」的数量放大你造成的伤害；「对决」到期时全部失去。（上限 5）",
++		},
++	},
++	// 无虚：锁定技，你造成的伤害加算提升(X+1)/3倍。（X为你持有的「霸」标记数，四舍五入）
++	//   用户确认口径：独立乘区，基础值 1 → 最终伤害 = round(【1 + (X+1)/3】× Y)
++	yomi_ba_wuxu: {
++		forced: true,
++		locked: true,
++		// 加算类技能都在 damageBegin3 改 num；这里用更晚的 damageBegin4 做「独立乘区」
++		trigger: { source: "damageBegin4" },
++		filter(event, player) {
++			return event.num > 0;
++		},
++		async content(event, trigger, player) {
++			const x = player.countMark("yomi_ba_ba");
++			const before = trigger.num;
++			trigger.num = Math.round(before * (1 + (x + 1) / 3));
++			game.log(player, `的【无虚】以「霸」×${x} 结算伤害：${before} → ${trigger.num}`);
++		},
++	},
++	// 对决：出牌阶段限一次，你可以弃一张牌，以获得一个「霸」标记（上限为五个），
++	//   直到你的下下下个回合开始，与一名其它角色进入「对决」状态。
++	//   「对决」状态下，你与其各自在出牌阶段结束时视为对对方使用一张【决斗】；
++	//   进行【决斗】时，你可以将任意手牌当作【杀】打出。
++	//   （有处于「对决」状态的角色死亡时，此状态解除；你处于「对决」状态时不能发动本技能）
++	yomi_ba_duijue: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 1,
++		prompt: "对决：弃一张牌，获得一个「霸」标记，并与一名其它角色进入「对决」状态",
++		filter(event, player) {
++			return (
++				player.countCards("he") > 0 &&
++				!player.storage.yomi_ba_duijue_partner &&
++				game.hasPlayer(cur => cur !== player)
++			);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "对决：选择对手",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			player.addSkill("yomi_ba_ba");
++			player.setMark("yomi_ba_ba", Math.min(5, player.countMark("yomi_ba_ba") + 1));
++			player.storage.yomi_ba_baqi_gained = player.phaseNumber;
++			// 双方互记为对手；发起方记到期回合
++			player.storage.yomi_ba_duijue_partner = target;
++			target.storage.yomi_ba_duijue_partner = player;
++			player.storage.yomi_ba_duijue_until = player.phaseNumber + 3;
++			player.addSkill("yomi_ba_duijue_watch");
++			target.addSkill("yomi_ba_duijue_watch");
++			player.addSkill("yomi_ba_duijue_sha");
++			target.addSkill("yomi_ba_duijue_sha");
++			game.log(player, "与", target, `进入「对决」状态（直到`, player, `的下下下个回合开始）`);
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	// 「对决」状态机：出牌阶段结束的决斗、死亡解除、到期解除（含霸气「失去所有霸标记」）
++	yomi_ba_duijue_watch: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { global: ["phaseUseEnd", "dieAfter"], player: "phaseBegin" },
++		filter(event, player, triggername) {
++			if (!player.storage.yomi_ba_duijue_partner) return false;
++			if (triggername === "dieAfter") {
++				// 任一方死亡 → 解除（注意：dieAfter 的事件名是 die，触发名只能取第三参）
++				return event.player === player || event.player === player.storage.yomi_ba_duijue_partner;
++			}
++			return true;
++		},
++		async content(event, trigger, player) {
++			const st = player.storage;
++			const partner = st.yomi_ba_duijue_partner;
++			// 到期（只有发起方持有 until）：无论是否到期都在这里收口，
++			//   ⚠️ 不能往下穿透到「出牌阶段结束的决斗」分支（否则对方的载体会在别人回合开始时误触发决斗）
++			if (event.triggername === "phaseBegin") {
++				const until = player.storage.yomi_ba_duijue_until;
++				if (typeof until === "number" && player.phaseNumber >= until) {
++					game.log(player, "的「对决」状态到期解除");
++					yomiClearDuijue(player);
++				}
++				return;
++			}
++			if (event.triggername === "dieAfter") {
++				game.log(player, "的「对决」状态因", trigger.player, "死亡而解除");
++				yomiClearDuijue(player);
++				return;
++			}
++			// 出牌阶段结束：该角色视为对对方使用一张【决斗】
++			const actor = trigger.player;
++			const foe = actor.storage.yomi_ba_duijue_partner;
++			if (!foe || !foe.isIn() || actor === player) return;
++			// ⚠️ 这里**不能** addTempSkill + removeSkill：
++			//   【对决】启动时已给双方 addSkill("yomi_ba_duijue_sha")（常驻到对决结束），
++			//   addTempSkill 会因「技能已存在且未登记 tempSkills」早退，而随后的 removeSkill
++			//   会把常驻的视为技直接摘掉 → 第一次决斗之后就再也「当作【杀】打出」不了。
++			//   对决期间的挂载与摘除统一由 对决 启动 / yomiClearDuijue 负责。
++			await actor.useCard({ name: "juedou" }, foe).set("addCount", false);
++			game.log(actor, "的「对决」：视为对", foe, "使用一张【决斗】");
++		},
++	},
++	// 「对决」期间：可以把任意手牌当作【杀】打出（只在【决斗】结算中使用）
++	yomi_ba_duijue_sha: {
++		enable: ["chooseToRespond", "chooseToUse"],
++		filterCard: () => true,
++		position: "h",
++		viewAs: { name: "sha" },
++		prompt: "对决：将一张手牌当作【杀】打出",
++		filter(event, player) {
++			if (!player.storage.yomi_ba_duijue_partner) return false;
++			// 只在【决斗】结算中可用：向上找 useCard 事件且其牌名为 juedou
++			let evt = event;
++			while (evt) {
++				if (evt.name === "useCard" && evt.card && get.name(evt.card) === "juedou") return true;
++				evt = evt.parent;
++			}
++			return false;
++		},
++	},
++	// 死决：若你处于「对决」状态下，你可以弃两张牌，以获得一个「霸」标记，视为你对对方使用一张【决斗】。
++	//   你发动本技能后，只有再使用或打出三张牌后能再次发动本技能。
++	yomi_ba_sijue: {
++		enable: "phaseUse",
++		position: "he",
++		filterCard: true,
++		selectCard: 2,
++		prompt: "死决：弃两张牌，获得一个「霸」标记，视为你对对方使用一张【决斗】",
++		filter(event, player) {
++			return (
++				!!player.storage.yomi_ba_duijue_partner &&
++				player.storage.yomi_ba_duijue_partner.isIn() &&
++				player.countCards("he") >= 2 &&
++				!player.storage.yomi_ba_sijue_used
++			);
++		},
++		async content(event, trigger, player) {
++			const foe = player.storage.yomi_ba_duijue_partner;
++			if (!foe || !foe.isIn()) return;
++			player.addSkill("yomi_ba_ba");
++			player.setMark("yomi_ba_ba", Math.min(5, player.countMark("yomi_ba_ba") + 1));
++			player.storage.yomi_ba_baqi_gained = player.phaseNumber;
++			player.storage.yomi_ba_sijue_used = true;
++			player.storage.yomi_ba_sijue_cards = 0;
++			await player.useCard({ name: "juedou" }, foe).set("addCount", false);
++			game.log(player, "发动【死决】视为对", foe, "使用【决斗】");
++		},
++		ai: { order: 3, result: { player: 1 } },
++		group: ["yomi_ba_sijue_watch"],
++	},
++	yomi_ba_sijue_watch: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { player: ["useCard", "respond"] },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_sijue_used;
++		},
++		async content(event, trigger, player) {
++			player.storage.yomi_ba_sijue_cards = (player.storage.yomi_ba_sijue_cards || 0) + 1;
++			if (player.storage.yomi_ba_sijue_cards >= 3) {
++				delete player.storage.yomi_ba_sijue_used;
++				delete player.storage.yomi_ba_sijue_cards;
++				game.log(player, "的【死决】冷却结束（已再使用或打出三张牌）");
++			}
++		},
++	},
++	// 霸气：结束阶段，若本回合中你获得过「霸」标记，可以摸两张牌。
++	//   你发动「对决」后你的下下下个回合开始时，你失去所有「霸」标记。那之后，重置该计数。
++	yomi_ba_baqi: {
++		trigger: { player: "phaseJieshu" },
++		filter(event, player) {
++			return player.storage.yomi_ba_baqi_gained === player.phaseNumber;
++		},
++		async content(event, trigger, player) {
++			await player.draw(2);
++			game.log(player, "发动【霸气】摸了两张牌");
++		},
++		ai: { check: () => true },
++	},
++
+ };
+ 
+ Object.assign(skills, skillsBatch03);
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index bb6f27561..4a30ef6e6 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -638,6 +638,23 @@ const translates = {
+ 	...K("yomi_ba_huazhan2", "花占", "出牌阶段限一次，你可以弃三张牌，以对一名其它角色造成一点伤害。那之后，令你本阶段对其造成的下一次伤害+X。（X为你本局游戏中发动「花占」的次数，且至多为3）"),
+ 	...K("yomi_ba_huazhan2_buff", "花占", "（内部载体）本阶段对指定目标的下一次伤害+X（用掉即清）。"),
+ 
++
++	// —— 批次 03：妮露 / 妮露（制服）（千禧年）——
++	yomi_ba_neru: "妮露",
++	yomi_ba_neru_uniform: "妮露（制服）",
++
++	...skillKeys("yomi_ba_yincang", { name: "隐藏", info: "首轮，你使用或打出牌前，你不会受到伤害。" }, ["watch"]),
++	...K("yomi_ba_geimu", "给木", "出牌阶段限一次，你可以选择一名有手牌的其它角色，你与其拼点（本拼点中，你亮牌后其再选牌），若其没赢，你摸两张牌。"),
++	...K("yomi_ba_tuxi", "突袭", "锁定技，若你于本回合中未造成伤害也未受到过伤害，你使用的伤害牌具有伤害+1。"),
++	...K("yomi_ba_ba", "霸", "「霸」标记：【无虚】按数量放大你造成的伤害；「对决」到期时全部失去。（上限 5）"),
++	...K("yomi_ba_wuxu", "无虚", "锁定技，你造成的伤害加算提升(X+1)/3倍。（X为你持有的「霸」标记数，你造成的伤害四舍五入）"),
++	...K("yomi_ba_duijue", "对决", "出牌阶段限一次，你可以弃一张牌，以获得一个「霸」标记（上限为五个），直到你的下下下个回合开始，与一名其它角色进入「对决」状态。「对决」状态下，你与其各自在出牌阶段结束时视为对对方使用一张【决斗】；进行【决斗】时，你可以将任意手牌当作【杀】打出。（有处于「对决」状态的角色死亡时，此状态解除；你处于「对决」状态时不能发动本技能）"),
++	...K("yomi_ba_duijue_watch", "对决", "（内部载体）结算「对决」的出牌阶段末决斗、死亡解除与到期解除。"),
++	...K("yomi_ba_duijue_sha", "对决", "（内部载体）「对决」期间可将任意手牌当作【杀】打出（仅限【决斗】结算中）。"),
++	...K("yomi_ba_sijue", "死决", "若你处于「对决」状态下，你可以弃两张牌，以获得一个「霸」标记，视为你对对方使用一张【决斗】。你发动本技能后，只有再使用或打出三张牌后能再次发动本技能。"),
++	...K("yomi_ba_sijue_watch", "死决", "（内部载体）统计发动后「再使用或打出三张牌」的冷却。"),
++	...K("yomi_ba_baqi", "霸气", "结束阶段，若本回合中你获得过「霸」标记，可以摸两张牌。你发动「对决」后你的下下下个回合开始时，你失去所有「霸」标记。那之后，重置该计数。"),
++
+ };
+ 
+ 

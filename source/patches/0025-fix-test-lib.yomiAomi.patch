@@ -1,12 +1,12 @@
 From 1a642aef5300f6f83c738685d0d9cdcd14cc055f Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 19:52:20 +0800
-Subject: [PATCH 25/37] =?UTF-8?q?fix(test):=20=E8=A1=A5=E4=B8=8A=20lib.yom?=
- =?UTF-8?q?iAomi=20=E5=AF=BC=E5=87=BA=EF=BC=88=E4=B8=8A=E4=B8=80=E6=8F=90?=
- =?UTF-8?q?=E4=BA=A4=E9=94=9A=E7=82=B9=E7=BC=A9=E8=BF=9B=E4=B8=8D=E7=AC=A6?=
- =?UTF-8?q?=E6=BC=8F=E6=8E=89=EF=BC=89=E2=80=94=E2=80=94=E6=8C=87=E6=8C=A5?=
- =?UTF-8?q?=C3=97=E5=A5=A5=E7=A7=98=E7=89=8C=E7=9C=9F=E6=AD=A3=E5=8F=AF?=
- =?UTF-8?q?=E6=8C=82?=
+Subject: [PATCH 025/150] =?UTF-8?q?fix(test):=20=E8=A1=A5=E4=B8=8A=20lib.y?=
+ =?UTF-8?q?omiAomi=20=E5=AF=BC=E5=87=BA=EF=BC=88=E4=B8=8A=E4=B8=80?=
+ =?UTF-8?q?=E6=8F=90=E4=BA=A4=E9=94=9A=E7=82=B9=E7=BC=A9=E8=BF=9B=E4=B8=8D?=
+ =?UTF-8?q?=E7=AC=A6=E6=BC=8F=E6=8E=89=EF=BC=89=E2=80=94=E2=80=94=E6=8C=87?=
+ =?UTF-8?q?=E6=8C=A5=C3=97=E5=A5=A5=E7=A7=98=E7=89=8C=E7=9C=9F=E6=AD=A3?=
+ =?UTF-8?q?=E5=8F=AF=E6=8C=82?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -16,7 +16,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 12 insertions(+)
 
 diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
-index cdb03cd..d6f7721 100644
+index cdb03cd5f..d6f772107 100644
 --- a/apps/core/card/yomi_pack_reactive.js
 +++ b/apps/core/card/yomi_pack_reactive.js
 @@ -430,6 +430,18 @@ lib.yomiRespond = {

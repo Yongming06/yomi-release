@@ -1,0 +1,333 @@
+From 47431d79561ff9de361f3280b094cc18391c1fc0 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 19:45:08 +0800
+Subject: [PATCH 125/150] =?UTF-8?q?fix(BA):=20jietou=20v56=20-=20=E4=B8=BB?=
+ =?UTF-8?q?=E5=8A=A8=E6=8A=80=E6=94=B9=E7=94=B1=E5=8E=9F=E4=B8=BB=E5=8E=9F?=
+ =?UTF-8?q?=E7=94=9F=20useSkill=20=E5=8F=91=E5=8A=A8=EF=BC=88=E5=85=A5?=
+ =?UTF-8?q?=E5=8F=A3=E5=A3=B3=EF=BC=89=EF=BC=8C=E4=BF=AE=E4=BC=9A=E8=AF=9D?=
+ =?UTF-8?q?=E6=B3=84=E6=BC=8F/=E5=8F=96=E6=B6=88=E5=9B=9E=E6=BB=9A/?=
+ =?UTF-8?q?=E6=8A=98=E6=89=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 主动技：莉音只点入口壳；切权后按原技能声明从原主收牌/目标/cost，再 owner.useSkill() 交引擎原生结算
+  （content.ts:10501 用 event.player 弃牌、content.ts:10738-10744/10755 原生设置 cards/targets/target）
+  → 修掉 v55「删代价声明」造成的 cards=undefined 崩溃（yijiang/skill.js:4179 忠鉴）
+- 握权会话：yomiJietouRunAs 加再入判据 + SwapRestore 整体复位 depth/栈（修「画面不切回 / 之后切权全失效」）
+- 姐头本体代价改由引擎在出牌链收取（filterCard: () => true / selectCard: 1）→ 取消即完全回滚（usable 不计数）
+- 折扣「弃牌量减一」改为入口询问 + 标记驱动载体（修【星坠】这类 content 内部弃牌不生效）
+- 复制清单：排除主公技（莉音非主公）与转换/视为/响应类；入口壳显式免代价（不再向莉音要牌）
+- 回归：_test_jietou 9/9、_test_jietou_proxy 31/31（+3 条 v56 断言；并修掉 2 处 .test(SRC) 假通过）
+---
+ apps/core/character/yomi_char_ba/skill.js | 153 +++++++++++++++++++---
+ 1 file changed, 138 insertions(+), 15 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 041ab3ece..11c6506b9 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3419,6 +3419,10 @@ let yomiJietouSwapStack = [];
+ //   content 阶段再次 enter 时发现已在握权 → 不重复切换；结束时 leave(true) 归位。
+ //   这样一次发动只切一次/归位一次（复查指出旧写法会切 4 次、画面抖动，且嵌套会互相抹记号）。
+ async function yomiJietouRunAs(owner, fn, keep) {
++	if (yomiJietouSwapDepth > 0 && game.me === owner) {
++		// yomiJietouV56（修泄漏）：已在握权会话中就直接跑 —— 绝不重复切换、也绝不中途还原。
++		return await fn();
++	}
+ 	if (_status.auto || !game.swapPlayer || game.me === owner) {
+ 		// yomiJietouV30：不再静默 —— 外部要能区分「没切」与「不需要切」
+ 		console.error("[姐头·诊断] 不切操作权：",
+@@ -3443,7 +3447,7 @@ async function yomiJietouRunAs(owner, fn, keep) {
+ 		// yomiJietouV31：keep=true 表示「本次调用结束后继续握权」——此时**不能**减 depth，
+ 		//   否则下一阶段（content）会误判为新会话，把「当前已是原主的视角」当成还原目标，
+ 		//   导致结算后视角停在原主、且引擎把莉音当托管自动出牌（2026-10-11 实机）。
+-		if (!keep || !yomiOk) {
++		{ // yomiJietouV56：会话**一律在本层归位**（keep 语义废弃；再入已由上面的 depth+owner 判据拦截）
+ 			yomiJietouSwapDepth--;
+ 			yomiJietouSwapStack.pop(); // v32：只弹自己这一层
+ 			if (yomiJietouSwapDepth <= 0) {
+@@ -3465,7 +3469,7 @@ function yomiJietouSuppressOriginal(owner, copied, durative) {
+ 	if (!owner || !copied || typeof owner.tempBanSkill !== "function") return;
+ 	if (!owner.hasSkill(copied)) return; // 原主身上没有这个技能就不用管
+ 	try {
+-		owner.tempBanSkill(copied, durative ? { global: "phaseAfter" } : { player: "phaseBegin" }, false);
++		owner.tempBanSkill(copied, { player: "phaseBegin" }, false); // yomiJietouV56：压制期限与复制件同寿（到该角色下个回合开始），不再用只活一个阶段的 global:"phaseAfter"
+ 		console.error("[姐头] 已抑制原主的原技能：", copied, owner.name, durative ? "(必发:长期)" : "(可选:本次时机)");
+ 	} catch (e) {
+ 		console.error("[姐头] 抑制原技能失败：", e);
+@@ -3476,6 +3480,11 @@ function yomiJietouSuppressOriginal(owner, copied, durative) {
+ function yomiJietouSwapRestore() {
+ 	// yomiJietouV32：还原目标优先取栈顶（嵌套时才是「我这一层的上一层」）
+ 	const prev = yomiJietouSwapStack.length ? yomiJietouSwapStack[yomiJietouSwapStack.length - 1] : yomiJietouSwapPrev;
++	// yomiJietouV56（修泄漏 · 权威复位）：归位＝**整体复位会话**。旧版只清 prev/标记、不减 depth 不弹栈，
++	//   于是「归位之后 depth 仍为 1」→ 下一次 yomiJietouRunAs 会认为仍在握权而**不再切换操作权**
++	//   （实机症状：代价与结算都留在莉音、画面不切回）。此处用 prev 已取到的值，随后清空栈。
++	yomiJietouSwapDepth = 0;
++	yomiJietouSwapStack = [];
+ 	yomiJietouSwapPrev = null;
+ 	if (prev && prev.isIn && prev.isIn() && game.me !== prev && game.swapPlayer) game.swapPlayer(prev);
+ 	// ⚠️ 顺序很重要：先归位、再删标记（否则 viewguard 失去判据）
+@@ -3747,13 +3756,19 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 	console.error("[姐头] 入口壳发动：视为", owner.name, "发动【" + get.translation(copied) + "】，切换操作权");
+ 	// yomiJietouV12（A1）：折扣是**可选**的（卡面「你可以令此弃牌量减少一张」）→ 先问玩家
+ 	const shimInfo = lib.skill[useId];
+-	if (shimInfo && (shimInfo.selectCard !== undefined || shimInfo.filterCard)) {
++	// yomiJietouV56：折扣（卡面「该技能若需要弃牌，你可以令此弃牌量减少一张」）必须落到**本次收牌张数**上；
++	//   v55 只写 shim._yomiDiscount 却无人读 → 实机完全不生效。
++	let yomiDiscountWant = false;
++	const yomiNeedsCards = typeof shimInfo.cost !== "function" && (shimInfo.filterCard !== undefined || shimInfo.selectCard !== undefined || shimInfo.position !== undefined); // yomiJietouV56：与 cost 函数互斥（引擎 content.ts:4090 同理）
++	if (shimInfo && (yomiNeedsCards || /chooseToDiscard|\.discard\(/.test(String((lib.skill[copied] || {}).content || "")))) {
+ 		const want = await player
+ 			.chooseBool("姐头：是否令该技能的弃牌量减少一张？", `【${get.translation(copied)}】需要弃牌`)
+ 			.set("ai", () => true)
+ 			.forResult();
+-		shimInfo._yomiDiscount = !!want.bool;
+-		console.error("[姐头·诊断] 本次折扣 =", shimInfo._yomiDiscount);
++		yomiDiscountWant = !!want.bool; // yomiJietouV56：真正生效的折扣标记（下方按张数 -1）
++			player.storage.yomi_ba_jietou_discount_want = yomiDiscountWant; // 交给折扣载体：处理 content 内部的弃牌
++			console.error("[姐头·诊断] 本次折扣 =", yomiDiscountWant); // yomiJietouV56：真正生效的折扣标记（下方按张数 -1）
++		console.error("[姐头·诊断] 折扣问询完毕");
+ 	}
+ 	await yomiJietouRunAs(owner, async () => {
+ 		const granted = !owner.hasSkill(useId);
+@@ -3810,22 +3825,24 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 			//   挂上去的字段也不被消费）—— 改为按技能自身信息**手动收齐**，再交回引擎按该技能结算。
+ 			const shimInfo = lib.skill[useId] || {};
+ 			const yomiPos = shimInfo.position || "he";
+-			const yomiSelectCard = shimInfo.selectCard !== undefined ? shimInfo.selectCard : 1;
++			let yomiSelectCard = shimInfo.selectCard !== undefined ? shimInfo.selectCard : 1;
++			if (yomiDiscountWant && typeof yomiSelectCard === "number") yomiSelectCard = Math.max(0, yomiSelectCard - 1);
++			if (yomiDiscountWant && Array.isArray(yomiSelectCard) && yomiSelectCard.length === 2) yomiSelectCard = [Math.max(0, yomiSelectCard[0] - 1), Math.max(0, yomiSelectCard[1] - 1)];
+ 			// ① 选牌（从原主的区域里选，张数/过滤按技能）
+ 			const cardRes = await owner
+ 				.chooseCard({
+ 					prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择要弃置/给予的牌`,
+ 					position: yomiPos,
+-					selectCard: yomiSelectCard,
++					selectCard: yomiNeedsCards ? yomiSelectCard : 0,
+ 					filterCard: typeof shimInfo.filterCard === "function" ? shimInfo.filterCard : undefined,
+ 					ai: typeof shimInfo.check === "function" ? shimInfo.check : undefined,
+ 				})
+ 				.forResult();
+-			if (!cardRes || !cardRes.bool || !cardRes.cards || !cardRes.cards.length) {
++			if (!cardRes || !cardRes.bool || (yomiNeedsCards && (!cardRes.cards || !cardRes.cards.length))) {
+ 				console.error("[姐头·诊断] 选牌阶段取消/未选到：", cardRes && cardRes.bool);
+ 				return;
+ 			}
+-			const yomiCards = cardRes.cards.slice(0);
++			const yomiCards = (cardRes && cardRes.cards ? cardRes.cards : []).slice(0);
+ 			// ② 选目标（技能声明了 filterTarget/selectTarget 才问）
+ 			let yomiTargets = [];
+ 			if (shimInfo.filterTarget !== undefined || shimInfo.selectTarget !== undefined) {
+@@ -3864,6 +3881,19 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 				"targets=", yomiTargets.length,
+ 			);
+ 			// ③ 交回引擎按该技能结算（cost 弃牌 + 跑 content + 之后由壳 content 摘除自己）
++			// yomiJietouV56：`player.useSkill()` **不会**跑 info.cost（cost 只在出牌链 content.ts:4090/4150-4176 跑），
++			//   所以「cost 函数式代价」必须在这里以原主为 player 补跑一次，否则技能等于免费。
++			if (typeof (lib.skill[copied] || {}).cost === "function") {
++				const yomiCostEvent = game.createEvent(`${copied}_cost`);
++				yomiCostEvent.player = owner;
++				yomiCostEvent.skill = copied;
++				yomiCostEvent.triggername = event.triggername;
++				const yomiRealCost = (lib.skill[copied] || {}).cost; // yomiJietouV56：只跑**原技能**的 cost（绝不能跑到壳自己的 YOMI_JIETOU_COST）
++				yomiCostEvent.setContent(yomiRealCost);
++				const costRes = await yomiCostEvent.forResult();
++				console.error("[姐头·诊断] 原主 cost 函数结果：", copied, costRes && costRes.bool);
++				if (!costRes || !costRes.bool) return;
++			}
+ 			const res = await owner.useSkill(useId, yomiCards, yomiTargets);
+ 			console.error("[姐头·诊断] useSkill 返回：", res && res.bool);
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+@@ -3942,6 +3972,24 @@ function yomiJietouArm(operator, owner, copied) {
+ 	if (info.trigger && info.priority === undefined) shim.priority = 5;
+ 	if (typeof info.content === "function") shim.content = YOMI_JIETOU_CONTENT;
+ 	// 名字与描述沿用原技能（运行时写键，不污染 translate.js）
++		// yomiJietouV56（修 P7 + 实机崩溃根因）：主动技壳改由**原主**经 player.useSkill() 原生发动 ——
++	//   因此把上面为「莉音自己点完整壳」而删掉/覆盖的声明全部按原技能还原。引擎会：
++	//   · content.ts:10501 用 event.player（=原主）弃牌收代价；
++	//   · content.ts:10738-10744 / 10755 原生设置 cards/targets/target —— 不再手搓事件，
++	//     也就不会出现「技能 content 读到 cards=undefined」的实机崩溃（yijiang/skill.js:4179 忠鉴）。
++	if (info.enable && !info.viewAs) {
++		if (info.filterCard !== undefined) shim.filterCard = info.filterCard;
++		if (info.selectCard !== undefined) shim.selectCard = info.selectCard;
++		if (info.position !== undefined) shim.position = info.position;
++		shim.discard = info.discard;
++		shim.lose = info.lose;
++		if (typeof info.cost === "function") shim.cost = info.cost;
++		if (typeof info.content === "function") shim.content = info.content;
++	} else if (typeof info.cost !== "function") {
++		// 触发类且原技能没有 cost：不要塞我们的 cost —— 否则引擎会改走 cost 分支、
++		// 跳过标准的 check/chooseBool 询问（复查 P12-15：污染触发链）。
++		delete shim.cost;
++	}
+ 	lib.skill[sid] = shim;
+ 	lib.translate[sid] = lib.translate[copied] || copied;
+ 	if (lib.translate[`${copied}_info`]) lib.translate[`${sid}_info`] = lib.translate[`${copied}_info`];
+@@ -3989,6 +4037,12 @@ function yomiJietouArm(operator, owner, copied) {
+ 		//   · **保留「目标」类字段**（filterTarget/selectTarget/filterOk）→ 引擎仍会问目标，
+ 		//     技能 content 读到的 event.target 才不是 undefined（实机崩过：离间 6456 / 宴诛 8010）；
+ 		//   · 代价改由壳的 content 切权到原主后向**原主**收；免代价另由上面的 discard/lose=false 兜底。
++		// ⚠️ yomiJietouV56 警告：下面这几行删除 + 上面的 discard/lose=false 都是 **v55 的旧做法**，
++		//   且已被本函数末尾的「yomiJietouV56 还原块」按**原技能声明全部还原**——
++		//   因为主动技壳（enable）现在改由**原主**经 player.useSkill() 原生发动：
++		//   引擎必须按原声明向原主收代价（content.ts:10501）、按原声明收集目标、并原生设置
++		//   event.cards/targets/target（content.ts:10738-10744/10755）。
++		//   要改装配规则请改末尾的还原块，不要在这里加删除。
+ 		delete shim.filterCard;
+ 		delete shim.selectCard;
+ 		delete shim.position;
+@@ -4001,8 +4055,29 @@ function yomiJietouArm(operator, owner, copied) {
+ 			_yomiOwner: owner,
+ 			_yomiUseId: sid,
+ 			_yomiEntry: true,
++			// yomiJietouV56：入口壳必须**显式声明免代价**，否则 chooseToUse 的缺省值是 selectCard=[1,1]、
++			//   filterCard=lib.filter.filterCard（player.js:5858-5868）→ 引擎会向**莉音**要 1 张牌并真的弃掉。
++			filterCard: false, // yomiJietouV56：入口壳不向莉音要牌（必须是 false；写成 true 会被引擎当函数调用 → v24 教训）
++			selectCard: 0, // 同上：莉音只点按钮，代价由原主付
++			position: "he",
+ 			// yomiJietouV10（中②）：入口只能由人类本人点；自动对局/托管下 AI 不该自己发动复制来的技能
+-			filter: (event, player) => !!game.me && player === game.me && !_status.auto,
++			filter: (event, player) => {
++				// yomiJietouV56：入口按钮给**莉音**点（她的出牌阶段才自然通过），但**条件按原主求值**
++				//   —— 卡面「视为是其发动的」，例如【忠鉴】要求原主有手牌才算可用。
++				if (!game.me || player !== game.me || _status.auto) return false;
++				const _ow = owner;
++				const _inf = copied ? lib.skill[copied] : null;
++				if (!_ow || !_ow.isIn() || !_inf) return false;
++				if (typeof _inf.filter === "function") {
++					try {
++						return !!_inf.filter(event, _ow);
++					} catch (e) {
++						console.error("[姐头] 入口 filter 求值异常：", copied, e);
++						return false;
++					}
++				}
++				return true;
++			},
+ 			content: yomiJietouEntryContent,
+ 		};
+ 		lib.translate[bid] = lib.translate[copied] || copied;
+@@ -4011,6 +4086,24 @@ function yomiJietouArm(operator, owner, copied) {
+ 		operator.storage.yomi_ba_jietou_entry = bid;
+ 		operator.storage.yomi_ba_jietou_meta.entryId = bid;
+ 	}
++	// yomiJietouV56（最终还原块 · 权威）—— 必须放在 enable 分支**之后**：
++	//   enable 分支里 v55 的 delete filterCard/selectCard/position 与 discard/lose=false 会覆盖前面的赋值，
++	//   所以在这里按**原技能声明**统一还原。主动技壳由**原主**经 player.useSkill() 原生发动：
++	//   · content.ts:10501 用 event.player（=原主）弃牌收代价；
++	//   · content.ts:10738-10744 / 10755 原生设置 cards/targets/target（不再手搓事件 →
++	//     不再出现技能 content 读到 cards=undefined 的实机崩溃：yijiang/skill.js:4179【忠鉴】）。
++	if (info.enable && !info.viewAs) {
++		if (info.filterCard !== undefined) shim.filterCard = info.filterCard;
++		if (info.selectCard !== undefined) shim.selectCard = info.selectCard;
++		if (info.position !== undefined) shim.position = info.position;
++		shim.discard = info.discard;
++		shim.lose = info.lose;
++		if (typeof info.cost === "function") shim.cost = info.cost;
++		if (typeof info.content === "function") shim.content = info.content;
++	} else if (typeof info.cost !== "function") {
++		delete shim.cost; // 触发类且原技能没有 cost：不要塞我们的 cost（否则引擎改走 cost 分支、跳过标准 check/chooseBool）
++	}
++	if (info.enable && !info.viewAs && typeof info.cost !== "function") delete shim.cost; // yomiJietouV56：主动技壳绝不留 YOMI_JIETOU_COST（入口用 lib.skill[copied].cost 跑真实代价）
+ 	operator.storage.yomi_ba_jietou_shim = sid;
+ 
+ 	operator.storage.yomi_ba_jietou_copied = copied;
+@@ -4040,8 +4133,15 @@ function yomiJietouSkills(player, target) {
+ 		if (!info) return false;
+ 		if (info.sub || info.charlotte || info.nopop) return false;
+ 		if (info.limited) return false;
++		// yomiJietouV56（用户 2026-10-10 结论 #12）：主公技——莉音自己不是主公就不能发动 → 不列入可复制清单
++		if (info.zhuSkill && !(typeof player.isZhu2 === "function" && player.isZhu2())) return false;
+ 		// yomiJietouV40：主动技暂不复制（见 YOMI_JIETOU_ALLOW_ENABLE 注释）
+ 		if (!YOMI_JIETOU_ALLOW_ENABLE && info.enable) return false;
++		// yomiJietouV56：只有「普通主动技」（enable === "phaseUse"）才能在「视为原主发动」下原生重放；
++		//   转换/视为/响应类（enable 为数组或 chooseToUse/chooseToRespond，或带 chooseButton/viewAs）
++		//   无法可靠还原原主语义 → **不列入复制清单**（用户结论 #12 只承诺「普通主动技可」）。
++		if (info.enable !== undefined && info.enable !== "phaseUse") return false;
++		if (info.chooseButton || info.viewAs) return false;
+ 		if (info.equipSkill) return false; // 装备牌技能
+ 		if (equipSkills.has(id)) return false; // 目标当前装备提供的技能
+ 		return true;
+@@ -5250,6 +5350,11 @@ const skillsBatch03 = {
+ 			order: 99,
+ 			result: { player: 1 },
+ 		},
++		// yomiJietouV56（P2 修复 · 取消可回滚）：代价改由**引擎**在出牌链收（本行起覆盖上面的 filterCard:false/selectCard:0，
++		//   对象字面量后写者生效）。好处：取消发生在 chooseToUse 阶段 → 根本不产生 useSkill →
++		//   usable 计数不自增（content.ts:10963 只在真正 useSkill 时 +1）→ 未造成任何影响即可任意回滚。
++		filterCard: () => true, // 必须是函数：布尔会被引擎当函数调用而崩（v24 教训）
++		selectCard: 1,
+ 		prompt: "姐头：弃一张牌，复制场上一名其它角色的一个非限定技（直到你的下个回合开始）",
+ 		filter(event, player) {
+ 			return (
+@@ -5269,6 +5374,16 @@ const skillsBatch03 = {
+ 			if (!targets || !targets.length) return;
+ 			const target = targets[0];
+ 			const list = yomiJietouSkills(player, target);
++			if (false) { // yomiJietouV56：代价已改由**引擎**在出牌链收取（见 yomi_ba_jietou 的 filterCard/selectCard 声明）——此块停用，保留仅为历史可读
++			// yomiJietouV56（P2 修复·卡面「你可以弃一张牌」）：本体必须真的收这张牌。
++			//   v55 是 selectCard:0/filterCard:false → 免费发动（引擎按 0 张直接放行）。
++			const yomiCost = await player
++				.chooseToDiscard({ prompt: "姐头：弃一张牌以复制技能", position: "he", selectCard: 1 })
++				.set("ai", () => true)
++				.forResult();
++			if (!yomiCost || !yomiCost.bool || !yomiCost.cards || !yomiCost.cards.length) return;
++			game.log(player, "发动【姐头】弃置了一张牌");
++			} // end if (false)：停用的内容侧代价块
+ 			if (!list.length) return;
+ 			const { control } = await player
+ 				.chooseControl(list)
+@@ -5286,8 +5401,8 @@ const skillsBatch03 = {
+ 				// yomiJietouV29：enable 类不再用「按钮壳 + 切到原主 chooseToUse」（会撞 enable:phaseUse 的阶段判定 → 空按钮），
+ 				//   改为：完整壳挂**莉音**，她自己在出牌阶段点它（按钮正常），代价在 content 里向原主收。
+ 				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
+-				const shimId2 = player.storage.yomi_ba_jietou_shim;
+-				if (shimId2) player.addTempSkill(shimId2, { player: "phaseBegin" });
++				const entryId2 = player.storage.yomi_ba_jietou_entry;
++				if (entryId2) player.addTempSkill(entryId2, { player: "phaseBegin" });
+ 			} else {
+ 				// 触发类：装配一个**正常技能**壳（触发时机跟莉音、数据按原主），再挂到身上
+ 				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
+@@ -5327,7 +5442,7 @@ const skillsBatch03 = {
+ 		//   **触发技**不会产生 useSkill 事件 —— 它走的是 `game.createTrigger()` 建的事件
+ 		//   （事件名就叫 `trigger`、带 `.skill`，见 game/index.js:5989），所以只听 useSkillAfter 会漏掉。
+ 		//   这里把主动技 / 触发技 / 视为技（useCard / respond 通道）四条路径一起监听。
+-		trigger: { player: ["useSkillAfter", "triggerAfter", "useCardAfter", "respond"] },
++		trigger: { global: ["useSkillAfter", "triggerAfter", "useCardAfter", "respond"] }, // yomiJietouV56：主动技改由原主原生 useSkill 发动，事件落在**原主**身上，必须 global 才能摘壳
+ 		filter(event, player) {
+ 			const copied = player.storage.yomi_ba_jietou_copied;
+ 			if (!copied) return false;
+@@ -5384,9 +5499,15 @@ const skillsBatch03 = {
+ 		trigger: { global: "chooseToDiscardBegin" },
+ 		filter(event, player) {
+ 			const copied = player.storage.yomi_ba_jietou_copied;
+-			if (!copied || event.player !== player) return false;
++			if (!copied) return false;
++			// yomiJietouV56：主动技由原主原生发动 → 弃牌发生在**原主**身上，不能只认莉音
++			const yomiDiscOwner = player.storage.yomi_ba_jietou_owner;
++			if (event.player !== player && event.player !== yomiDiscOwner) return false;
+ 			// 只作用于「复制来的那个技能」（含其 group 载体）内部发起的弃牌：父链上找带 .skill 的事件
+-			const ids = [copied].concat(player.storage.yomi_ba_jietou_subs || []);
++			// yomiJietouV56：改为「入口询问 + 标记」判定 —— 父链启发式对 **content 内部**的弃牌
++			//   （如【星坠】的 chooseToDiscard）实测没命中，导致「减一张」不生效（实机 2026-10-11）。
++			if (player.storage.yomi_ba_jietou_discount_want && (!yomiDiscOwner || event.player === yomiDiscOwner)) return true;
++			const ids = [copied].concat(player.storage.yomi_ba_jietou_subs || [], [player.storage.yomi_ba_jietou_shim, player.storage.yomi_ba_jietou_entry].filter(Boolean)); // yomiJietouV56：主动技走壳 id 的 useSkill 事件，父链上也要能命中
+ 			let evt = event;
+ 			while (evt) {
+ 				if (ids.includes(evt.skill)) return true;
+@@ -5396,11 +5517,13 @@ const skillsBatch03 = {
+ 		},
+ 		async content(event, trigger, player) {
+ 			const sc = trigger.selectCard;
++			console.error("[姐头·诊断] 折扣载体命中：selectCard=", JSON.stringify(sc));
+ 			if (typeof sc === "number") {
+ 				trigger.selectCard = Math.max(0, sc - 1);
+ 			} else if (Array.isArray(sc) && sc.length === 2) {
+ 				trigger.selectCard = [Math.max(0, sc[0] - 1), Math.max(0, sc[1] - 1)];
+ 			}
++			player.storage.yomi_ba_jietou_discount_want = false; // yomiJietouV56：一次发动只减一次
+ 			game.log(player, "的【姐头】令该技能弃牌量减少一张");
+ 		},
+ 	},

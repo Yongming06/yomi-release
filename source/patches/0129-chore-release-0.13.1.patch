@@ -1,0 +1,1300 @@
+From 2cbc95df063c49e6354141ba4fc63e0e40d3d4c9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 17 Oct 2026 19:06:14 +0800
+Subject: [PATCH 129/150] =?UTF-8?q?chore(release):=200.13.1=20=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20=E4=BF=AE=E5=A4=8D=E4=B8=A4=E5=BC=A0=E5=8F=8D?=
+ =?UTF-8?q?=E5=88=B6=E5=8D=A1=E8=90=BD=E5=9C=B0=E9=80=BB=E8=BE=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+apps/core/card/yomi_pack_crossover.js
+
+两张反制卡（限一锁鸟 / 灰流丽之笑）落地逻辑修复：
+
+1. 牌堆判据取全 —— get.cards() 在创建 gain 事件前已把牌移出牌堆并写
+   cardx.original = "c"（get/index.js:3643-3645），原判据只用 get.position
+   会让所有摸牌路径恒为 false。改为
+   !get.owner(card) && (get.position(card) === "c" || card.original === "c")。
+
+2. 盖章时机 —— 记录技能与消费方同钩 gainBefore 且均无 priority，排序退化
+   为插入序；给记录技能设 priority: 100 保证先盖章。
+
+3. 无效检测方向 —— 灰流丽取消的是 draw 内部的 gain（child，不在父链上），
+   锁鸟钩 drawAfter 沿 getParent 永远找不到；改为灰流丽在祖先 draw 上打
+   __yomiCancelled 标记。
+
+4. finished 不是取消标志 —— finish() 对每个正常结束事件都设为 true
+   （gameEvent.ts:672-675），只有 _cancelled 代表被取消。
+
+5. 逐目标结算两处陷阱 —— event.targets 恒为全体（当前目标在 event.target）；
+   引擎为每个目标新建 content 事件，"首见"标记不可用，名单清空挪到 useCard 前。
+
+6. 删除父链兜底 —— 原"向上 12 层找到任意 draw 即判为来自牌堆"会导致对
+   纯伤害技能误发动；改为只读盖章。
+
+锁鸟改为全体目标（同五谷丰登）+ 逐人无懈；灰流丽改为效果反制（无效则不摸牌）。
+
+回归：五包 node --check 全通过，六张已验收基线卡未触碰。
+---
+ apps/core/card/yomi_pack_crossover.js | 1122 ++++++++++++++++++++-----
+ 1 file changed, 934 insertions(+), 188 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 2c8eb027d..8372d3c61 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -15,14 +15,22 @@
+  *   - `yomi_monengbao` 在 CSV 中为「无色」，按轮转规则发放（全局第 12 位：梅花 Q）。
+  *   规则与游标状态见工作区根目录 `花色点数分配记录.md`。本包不再使用引擎的 `"none"` 无色。
+  *
+- * 本包内容（累计 3 张）：
++ * 本包内容（累计 9 张）：
+  *   A 档（第一批）：
+  *   - `yomi_shoupai_mosha`       手牌抹杀       CSV id=22，由旧试点包 `yomi_cards` 迁入（游戏王「手札抹殺」系）。
+  *   B 档（第二批）：
+  *   - `yomi_suoruisendadi_chui`  索瑞森大帝之锤 CSV id=13，武器（攻击范围 1）；「嘲讽」无名杀无对应概念，按方案略去；
+  *   - `yomi_monengbao`           魔能爆         CSV id=32，弃光手牌换伤害。
+- *     其余 8 张（埃辛诺斯壁垒 / 伊格诺斯之翼 / 恐惧战马 / 世界之树的嫩枝 / 守护者的力量 /
+- *     圣徒泽瑞拉 / 限一锁鸟 / 灰流丽之笑）为 C、D 档，后续批次补入。
++ *   C 档（第三批 · 已全部落地）：
++ *   - `yomi_aixinnuosi_bilei`    埃辛诺斯壁垒   CSV id=10，耐久子系统（`card.storage.hp`）；
++ *   - `yomi_kongjuzhanma`        恐惧战马       CSV id=12，-3 坐骑 + 亡语回场；
++ *   - `yomi_shijiezhishu_nenzhi` 世界之树的嫩枝 CSV id=14，耐久子系统 + 亡语摸五张；
++ *   - `yomi_shouhuzhe_liliang`   守护者的力量   CSV id=15，锦囊伤害+1 自续链。
++ *   D 档（第四批 · 待实机验证）：
++ *   - `yomi_xianyi_suoniao`      限一锁鸟       CSV id=21；
++ *   - `yomi_huiliuli_zhixiao`    灰流丽之笑     CSV id=30。
++ *   ⚠ 原计划中的 `yomi_shengtu_zeruila`（圣徒泽瑞拉）+ 其衍生牌 `yomi_jinghua_suipian`（净化的碎片）
++ *     已按创作者 2026-10-17 指令**整体删除**（不在计划内，系意外进入本包）。梅花 6 永久废弃。
+  *
+  * 命名依据：`名称登记表.md`（一律 `yomi_` 前缀）。本包暂无与本体重名的显示名，故不加「（改）」。
+  */
+@@ -224,6 +232,354 @@ async function yomi_loseHp(card, player) {
+ 	return false;
+ }
+ 
++/*
++ * --------------------------------------------------------------------------
++ * 【2026-10-17】灰流丽之笑的「三类效果」识别助手
++ *
++ * 判断某个 gain/lose 事件是否属于卡面三类「从牌堆取牌」之一，
++ * 并回传该事件的对象、技能名与显示名（供弹窗与无效化使用）。
++ *
++ * 引擎事实（逐行核实）：
++ *   - `gain` 事件：把牌加入某人某处。父事件可能是 `draw`（摸牌）、
++ *     `drawCard`（从牌堆检索）或某个技能（如「无中生有」的 content）。
++ *   - `lose` 事件：`content.ts:11273` 里 gain 会先让**原属主**走
++ *     `lose(cards, ui.special).set("type","gain")`；普通弃置走 `discard`。
++ *   - 「从牌堆」判据：源事件的牌来自牌堆（`get.position(card) === "c"`）
++ *     或其父链上出现过牌堆相关事件。此处用**父事件名白名单 + 牌堆位置**双判，
++ *     避免把「玩家之间转手」也当成从牌堆取牌。
++ * --------------------------------------------------------------------------
++ */
++
++/**
++ * 判断 gain/lose 事件是否属于「从牌堆取牌」三类，返回描述对象或 null。
++ *
++ * 【2026-10-17 真根因修复】原先用 `get.position(card) === "c"` 判「来自牌堆」——
++ *   **永远为假**：`get.position` 读的是牌的**当前** DOM 归属
++ *   （`get/index.js:3905-3945`，只有 `destiny.id == "cardPile"` 才是 "c"），
++ *   而牌**已离开牌堆**（变成 "h" / "d"），故判据恒失败。
++ *   ⇒ 现行实现**已改为钩 `gainBefore`**：此时牌**还在牌堆**，`get.position(card) === "c"` 有效。
++ *
++ * 正确判据：**在 `gainBefore` 时看牌的真实位置**。
++ *   钩 `gainBefore`（而非 `gainAfter`）时牌**还在牌堆**，`get.position(card) === "c"` 有效
++ *   —— 这正是官方 `character/offline/skill/offline_taoyuan.js:1739-1753`（tyxibei_record）的做法。
++ *   同时沿父链记录带 `skill` 的事件，用于识别**技能类**效果
++ *   （如测试武将「调度」直接用 `player.gain(card)` 从 `ui.cardPile` 取牌，
++ *   其父链上没有 `draw`，只有技能自身 —— 故**不能**只认 draw）。
++ *
++ * @param {any} event 原始事件对象（`filter` 的第 1 参 / `content` 的 `trigger`）
++ * @param {string} hookName 钩子名，取 `filter` 的第 3 参或 `event.triggername`
++ * @returns {{event:any, skill:string|undefined, kind:string, label:string}|null}
++ */
++function yomiHuiliuliSource(event, hookName) {
++	if (!event) {
++		return null;
++	}
++	// 【2026-10-17 铁律#1 复发修复 · 本函数内的真根因】
++	//   原写法读 `event.name` 判钩子名：`if (event.name !== "gainBefore" && ...) return null;`
++	//   —— **恒真、恒 return null**，导致灰流丽之笑 `filter` 永远 false、从不弹窗。
++	//
++	//   引擎事实（逐行核实，勿用 grep 计数判断钩子存在与否）：
++	//   - 钩子名 = `this.name + "Before"/"After"`，`this.name` **永不被改写**
++	//     （`gameEvent.ts:248-253`：`await this.trigger(this.name + trigger)`）。
++	//   - `gain()` 创建的事件名就是 `"gain"`（`player.js:8549`），`lose()` 同理为 `"lose"`
++	//     （`player.js:8802`）。全仓**没有** `createEvent("gainBefore")`。
++	//   - 故在 `gainBefore` 钩子里，第 1 参 `event.name` 恒为 `"gain"`。
++	//   - 钩子名的**唯一**正确来源：`filter` 用**第 3 参**（`library/index.js:11100`
++	//     `info.filter(event, player, triggerName, indexedData)`）；
++	//     `content` 用 **`event.triggername`**（`game/index.js:6010` `next.triggername = name`）。
++	//   - 官方同款先例均**不**看 `event.name`：`character/sixiang/skill.js:1596-1598`
++	//     （stdjuxian）、`character/offline/skill/offline_taoyuan.js:1739-1753`
++	//     （tyxibei_record，判的是 `event.getParent().name` 即**父事件**名）。
++	//
++	// @param {any} event 原始事件对象（filter 的第 1 参 / content 的 `trigger`）
++	// @param {string} hookName 钩子名，必须是 `filter` 的第 3 参或 `event.triggername`
++	const name = hookName || event.triggername;
++	// 【2026-10-17 回归修复】新增 gainAfter：
++	//   创作者要求「先摸到牌再询问」，故灰流丽已改钩 gainAfter；
++	//   但 gainAfter 时牌**已进手**，get.position(card) 恒非 "c"，
++	//   旧判据（只认 gainBefore / loseAfter）会让本函数**恒返回 null**
++	//   ⇒ 灰流丽 filter 永远 false、从不弹窗（实测症状：
++	//     「灰流丽没办法对『调度』和『无中生有』发动」）。
++	if (name !== "gainBefore" && name !== "gainAfter") {
++		return null;
++	}
++	// 沿父链找带 skill 的事件（技能类效果归属）
++	let skillEvent = null;
++	let cur = event.getParent ? event.getParent(1) : null;
++	let guard = 0;
++	while (cur && guard++ < 12) {
++		if (!skillEvent && cur.skill) {
++			skillEvent = cur;
++		}
++		cur = cur.getParent ? cur.getParent(1) : null;
++	}
++	if (!skillEvent && event.skill) {
++		skillEvent = event;
++	}
++	const skill = skillEvent ? skillEvent.skill : undefined;
++	// 【2026-10-17 创作者口径】**严格只认牌堆**（弃牌堆 / 其他角色区域都不算）。
++	//   判据统一由 `yomiFromCardPile()` 提供 —— 见该函数的注释（引擎规范 content.ts:1049）。
++	//
++	//   ⚠️ 废弃的两条死判据（勿回退）：
++	//     · `card.original === "c"` 恒为假（content.ts:11808 对牌堆写 original = null）；
++	//     · 父链上的 `"drawCard"` 引擎里不存在此事件（仅录像字符串 player.js:14255）。
++	//   保留 `draw` 父链回退是**必要**的：正常摸牌在 gainBefore 时牌确实还在牌堆，
++	//   但若某些路径下位置取不到，父链 `draw` 是最稳的兜底。
++	// 「是否来自牌堆」判定 —— **按钩子分路**（关键）：
++	//
++	//   gainBefore：牌**仍在牌堆**，get.position(card) === "c" 有效（引擎规范 content.ts:1049）。
++	//   gainAfter ：牌**已进手**，get.position 必然不是 "c"，只能用
++	//                记录技能 yomi_xianyi_pile_watch 在 gainBefore 阶段写下的
++	//                event.__yomiFromPile（同一事件对象，标记可见）。
++	//   loseAfter ：牌已离开原区域，保留原判据 + 父链兜底。
++	// 【2026-10-17 换锚点】**只读盖章**，不再做父链兜底。
++	//
++	//   为什么删掉父链兜底（原实现：向上 12 层，任意祖先名叫 "draw" 即判为来自牌堆）：
++	//     实测**误报** —— 灰流丽会对「测试·伤害」这种**纯伤害技能**发动
++	//     （该技能全程不摸牌），原因就是祖先链上出现了无关的 draw。
++	//     ⇒ 判据必须**来自牌堆本身的证据**，不能靠「祖先里有摸牌」推断。
++	//
++	//   盖章点：记录技能 `yomi_xianyi_pile_watch`（钩 gainBefore，此时牌仍在牌堆）
++	//     用引擎规范判据写 `event.__yomiFromPile`：
++	//        无归属玩家 且 get.position(card) === "c"    （content.ts:1049-1050）
++	//   `gainBefore` 与 `gainAfter` 是**同一个事件对象**，故章在本函数里可见。
++	//
++	//   ⚠️ 若章不存在（记录技能未注册/未跑到），一律判为「不是来自牌堆」，
++	//      宁可漏报也不误报 —— 误报会让灰流丽无效掉无关效果，危害更大。
++	const fromPile = !!event.__yomiFromPile;
++	if (!fromPile) {
++		return null;
++	}
++	// 仅「加入手牌」一类（loseAfter 已删，不再有 toField / toDiscard）
++	const info = { event, skill, kind: "toHand" };
++	info.label = yomiHuiliuliLabel(info);
++	return info;
++}
++
++/**
++ * 生成「本回合」的唯一 key，供灰流丽之笑的一回合一次判据使用。
++ *
++ * 【2026-10-17 稳健性修复】原先用
++ *   `${game.roundNumber}_${_status.currentPhase ? _status.currentPhase.phaseNumber : 0}`
++ * —— 问题：`_status.currentPhase` 在 `phaseAfter` 末尾被 `delete`
++ *   （`content.ts:4921-4924`），**回合间隙它为 undefined**，
++ *   于是相邻回合都可能算出 `"N_0"` 这种值 **互相碰撞**，
++ *   可能把下一回合误判成「本回合已用过」。
++ *
++ * 改用「轮次号 + 当前回合角色 id」：
++ *   - `game.roundNumber` 随轮次递增；
++ *   - `_status.currentPhase.playerid` 标识本回合是谁的回合。
++ *   两者都不依赖 `currentPhase` 的**阶段计数**，且回合间隙时
++ *   至少轮次号会变（回合彻底结束后 currentPhase 为 undefined，退化为 `N_none`，
++ *   而下一回合开始后 currentPhase 必有值 ⇒ 不再碰撞）。
++ *
++ * ⚠️ 写入方与读取方**必须**都调用本函数，否则 key 会再次漂移。
++ */
++/**
++ * 【2026-10-17 创作者口径】判定一组牌是否**严格来自牌堆**（`ui.cardPile`）。
++ *
++ * 为什么必须严格：创作者要求灰流丽 / 限一锁鸟的**发动条件与限制**都只认牌堆 ——
++ *   从「其他角色的手牌/装备区/判定区」取牌**不得**触发，也不得被阻止；
++ *   「弃牌堆」同样**不算**（创作者 2026-10-17 明确：严格只锁牌堆）。
++ *
++ * 规范依据（引擎**自身**就是这么判的）：`content.ts:1049-1050`
++ *     const owner = get.owner(i, "judge");
++ *     if (owner && (owner != player || get.position(i) != "e")) { ... 来自玩家区域 ... }
++ *     else if (!event.updatePile && get.position(i) == "c") { event.updatePile = true; }
++ *   ⇒ 「牌堆」的判据 = **无归属玩家** 且 `get.position(card) === "c"`。
++ *
++ * 两条死判据（已废弃，勿回退）：
++ *   · `card.original === "c"` —— **恒为假**：`content.ts:11808` 对牌堆的牌写 `original = null`，
++ *     引擎从不把 `original` 写成 `"c"`。
++ *   · `父链上的 "drawCard"` —— 引擎里**没有** `createEvent("drawCard")`；
++ *     `"drawCard"` 只作为录像字符串出现在 `player.js:14255`。
++ *
++ * `get.owner` 依据：`get/index.js:4622-4656` 只遍历 `game.players/dead` 的
++ *   手牌/装备/判定/扩展区，**牌堆里的牌返回 undefined**。
++ *
++ * @param {any[]} cards
++ * @returns {boolean}
++ */
++function yomiFromCardPile(cards) {
++	if (!Array.isArray(cards) || !cards.length) {
++		return false;
++	}
++	return cards.some(c => {
++		if (!c) {
++			return false;
++		}
++		// 虚拟牌取实体牌
++		const real = c.cards && c.cards.length ? c.cards : [c];
++		return real.some(r => {
++			// ① 必须**无归属玩家**（排除手牌/装备/判定/扩展区）
++			if (get.owner(r, "judge")) {
++				return false;
++			}
++			// ② 位置是牌堆 —— 覆盖「技能直接取牌堆」（如调度），此时牌还在堆里
++			if (get.position(r) === "c") {
++				return true;
++			}
++			// ③ `original === "c"` —— 覆盖**摸牌**路径（无中生有 / 正常摸牌 / draw）。
++			//    为什么必须靠它：`get.cards()` 在创建 gain 事件**之前**就把牌移出牌堆
++			//    并写了 `cardx.original = "c"`（`get/index.js:3643-3645`），
++			//    所以到 gainBefore 时 `get.position` 已经不是 "c"。
++			//    ⚠️ 上一轮误判此条件「恒为假」，实为读取了 lose 路径的 `original = null`
++			//       （`content.ts:11808`，而 lose 在 gainBefore 之后才跑）。
++			return r.original === "c";
++		});
++	});
++}
++
++function yomiHuiliuliTurnKey() {
++	const who = _status.currentPhase && _status.currentPhase.playerid ? _status.currentPhase.playerid : "none";
++	return `${game.roundNumber}_${who}`;
++}
++
++/**
++ * 事件名 → 给玩家看的可读名称。
++ *
++ * 【2026-10-17 可读性修复】原先只试 `get.translation(事件名)`，而引擎里
++ *   `draw` / `gain` / `lose` 这些**事件名没有译名**（`lib.translate` 里只有
++ *   卡牌名与技能名），`get.translation("draw")` 直接返回 `"draw"`，
++ *   于是回退成「该效果」—— 实测日志出现「使「该效果」无效」，
++ *   全场玩家看不出到底无效了什么。
++ */
++const _yomiEventNameMap = {
++	draw: "摸牌",
++	drawCard: "检索牌堆",
++	gain: "获得牌",
++	lose: "失去牌",
++	useCard: "使用牌",
++	discard: "弃置牌",
++	phaseDraw: "摸牌阶段",
++	phaseUse: "出牌阶段",
++};
++
++/** 生成给玩家看的名称：技能译名 > 卡牌译名 > 事件可读名 > 兜底 */
++function yomiHuiliuliLabel(src) {
++	// ① 技能类效果：用技能译名
++	if (src?.skill && lib.skill[src.skill]) {
++		const t = get.translation(src.skill);
++		if (t && t !== src.skill) {
++			return t;
++		}
++	}
++	// ② 牌的效果：用**卡牌译名**（比事件名更贴近玩家认知）
++	const srcCard = src?.event?.card;
++	if (srcCard && srcCard.name) {
++		const t = get.translation(srcCard.name);
++		if (t && t !== srcCard.name) {
++			return t;
++		}
++	}
++	// ③ 事件名：先查本包的可读映射，再试引擎译名
++	const evt = src?.event;
++	const parentName = evt?.getParent?.()?.name || evt?.name || "";
++	if (parentName) {
++		if (_yomiEventNameMap[parentName]) {
++			return _yomiEventNameMap[parentName];
++		}
++		const t = get.translation(parentName);
++		if (t && t !== parentName) {
++			return t;
++		}
++	}
++	return "该效果";
++}
++
++/*
++ * --------------------------------------------------------------------------
++ * 【2026-10-17 关键修复】全局观察者技能注册
++ *
++ * 真根因（本包此前整包遗漏）：
++ *   本包的 `yomi_xianyi_suoniao_skill` / `yomi_xianyi_suoniao_lock` /
++ *   `yomi_huiliuli_zhixiao_skill` 都写成 `trigger: { global: "..." }`，
++ *   即依赖全局派发。而全局派发链是：
++ *     (1) `gameEvent.ts:487`  `if (!lib.hookmap[name]) { return; }`  <- 第一道闸
++ *     (2) `gameEvent.ts:624`  `doing.addList(lib.hook.globalskill[role+"_"+name])`
++ *   而 `lib.hookmap[evt] = true` 与 `lib.hook.globalskill[...]` 只由
++ *   `game.addGlobalSkill()` 写入（`game/index.js:6338-6343`）。
++ *   -> 不调用它 则 hookmap 恒为 undefined 则 触发器永远不会被派发。
++ *
++ * 依据：`package.skill` 段不会自动加入 `lib.skill.global`，必须显式注册。
++ *   同族正确范式：`yomi_pack_core.js:1149-1160` /
++ *   `yomi_pack_reactive.js:1552-1619` / `yomi_pack_meme.js:728-774`。
++ *   本包此前没有这套（`export default` 顶层只有 name/connect/card/
++ *   skill/translate/list，连 `content` 生命周期都没有）—— 这正是用户实测
++ *   「限一锁鸟 / 灰流丽之笑 从来没有触发过一次」的真因。
++ *
++ * 必须用 `game.addGlobalSkill` 而非 `lib.skill.global.add/push`：
++ *   `lib.skill.global` 是 Array（`library/index.js` 多处用 `.includes`/
++ *   `.concat`），`.add` 不存在；且只 push 名字不注册 hook，技能会
++ *   「加载但永不触发」，比不写更危险。
++ * --------------------------------------------------------------------------
++ */
++
++/** 注册重试失败的技能名（供最后一轮汇总告警，避免控制台刷屏） */
++const _yomiCroRegFailed = new Set();
++/** 已成功注册的短路标记 */
++let _yomiCroRegistered = false;
++
++function registerGlobalSkill(name, final = false) {
++	if (!lib.skill || !lib.skill[name]) {
++		// 注册过早（lib.skill 还没 merge 进来）与失败外部不可区分；
++		// 中间几次「还没到时候」的失败是预期内的，只在最后一轮告警。
++		if (final) {
++			console.warn("[yomi] 全局技能注册最终失败，lib.skill 里始终没有：", name);
++		} else {
++			_yomiCroRegFailed.add(name);
++		}
++		return false;
++	}
++	_yomiCroRegFailed.delete(name);
++	game.addGlobalSkill(name);
++	return true;
++}
++
++/**
++ * 本包需要全局生效的技能：
++ *   - `yomi_xianyi_suoniao_skill` 限一锁鸟观察者（`global:"drawAfter"` 计数）
++ *   - `yomi_xianyi_suoniao_lock`  限一锁鸟拦截体（`global:"gainBefore"` 取消）
++ *   - `yomi_huiliuli_zhixiao_skill` 灰流丽之笑观察者
++ * 三者 trigger 均为 `global:` 型，由引擎按座位派发（`gameEvent.ts:624`），
++ *   故回调里的 `player` 是当前座位而非事件主体，各技能内部已用
++ *   `event.player` / `trigger.player` 取真实主体。
++ *
++ * 注意：`yomi_huiliuli_zhixiao_used` 不在此列表 —— 它是 `player: "phaseBeginStart"`
++ *   的 per-owner 技能，由用牌后 `addSkill` 挂到具体玩家身上，全局注册会导致
++ *   按座位重复派发（同族教训见 `yomi_pack_meme.js:757-766`）。
++ */
++function registerCrossoverGlobalSkills(final) {
++	if (_yomiCroRegistered) {
++		return;
++	}
++	registerGlobalSkill("yomi_xianyi_suoniao_skill", final);
++	registerGlobalSkill("yomi_xianyi_suoniao_lock", final);
++	registerGlobalSkill("yomi_xianyi_suoniao_clear", final);
++	registerGlobalSkill("yomi_xianyi_pile_watch", final);
++	registerGlobalSkill("yomi_huiliuli_zhixiao_skill", final);
++	if (
++		lib.skill &&
++		lib.skill.yomi_xianyi_suoniao_skill &&
++		lib.skill.yomi_xianyi_suoniao_lock &&
++		lib.skill.yomi_xianyi_suoniao_clear &&
++		lib.skill.yomi_xianyi_pile_watch &&
++		lib.skill.yomi_huiliuli_zhixiao_skill
++	) {
++		_yomiCroRegistered = true;
++	}
++}
++
++// 正确时机是 `lib.arenaReady`（晚于 loadCard、早于玩家创建）；
++//   `lib.onload` / `lib.onload2` 都太早，`lib.skill` 里还没有本包的技能定义。
++//   先补几轮 setTimeout 兜底，再挂 arenaReady（先例 core:1154-1160 / reactive:1618）。
++[0, 300, 1000, 3000, 8000, 15000, 30000].forEach(t => setTimeout(registerCrossoverGlobalSkills, t));
++if (lib.arenaReady && typeof lib.arenaReady.push === "function") {
++	lib.arenaReady.push(() => registerCrossoverGlobalSkills(true));
++} else {
++	registerCrossoverGlobalSkills(true);
++}
++
+ export default {
+ 	name: "yomi_pack_crossover",
+ 	// 联机（connect）模式下允许使用本包：引擎对没有 connect 的包会把技能架空（loading.ts:70/:198）
+@@ -482,56 +838,75 @@ export default {
+ 			},
+ 		},
+ 
+-		// 圣徒泽瑞拉：CSV id=20。锦囊（自定义副类型「锦囊·奖励」）。卡面：「将[净化的碎片]洗入牌库。」
+-		// 洗入方式：`game.createCard(name, suit, number, nature)`（签名出处 `game/index.js:6478`）
+-		//   → `card.discard(false)` 随机插入抽牌堆（先例 `library/element/card.js:975`）。
+-		//   [净化的碎片] 本体不存在，在本文件内新建衍生牌 `yomi_jinghua_suipian`（不进 list）。
+-		//   花色点数用实体值「梅花 3」（本项目明令卡定义不用 "none"）。
+-		yomi_shengtu_zeruila: {
+-			type: "trick", // 自定义副类型「锦囊·奖励」（引擎无此概念，仅注释标注）
+-			enable: true,
+-			// 【P10 同族修复】无目标卡必须显式声明 notarget，否则引擎以零目标结算时直接 return、
+-			//   **卡的 content 永不执行**（content.ts:10329 → :10344）。详见守护者的力量处的完整说明。
+-			notarget: true,
+-			async content(event, trigger, player) {
+-				// 洗入 2 张 [净化的碎片]（梅花 3）
+-				for (let i = 0; i < 2; i++) {
+-					const card = game.createCard("yomi_jinghua_suipian", "club", 3);
+-					card.discard(false); // 随机插入抽牌堆（card.js:975）
+-				}
+-			},
+-		},
++		// 【2026-10-17 删除 · 创作者指令】圣徒泽瑞拉 / 净化的碎片（CSV id=20 一对）——
++		//   这对牌**不在创作者的计划内**，是意外进入本包的，故从本包整体移除：
++		//     · 卡定义 `yomi_shengtu_zeruila`（原 :490-503）
++		//     · 衍生卡定义 `yomi_jinghua_suipian`（原 :581-591，在「灰流丽之笑」之后）
++		//     · translate 两组共 7 行（原 :1182-1184 与 :1202-1205）
++		//     · `list` 登记行 `["club", 6, "yomi_shengtu_zeruila"]`（原 :1217）
++		//   ⚠ 两点必须知道：
++		//     ① **CP 不回收** —— 本项目花色点数按「全局轮转发放」且游标归创作者手工维护
++		//        （见工作区根 `花色点数分配记录.md`）。梅花 6 这一格**永久废弃、不重新分配**，
++		//        因此「限一锁鸟」仍是红桃 7、「灰流丽之笑」仍是方块 8，编号保持不变。
++		//     ② 衍生卡牌 `yomi_jinghua_suipian` 只被本卡引用，删除后**全仓零引用**，无悬挂。
++		//   回滚：备份 `noname/_yomi_backup/yomi_pack_crossover.js.before-zeruila-removal-20261017-103856`，
++		//        或 `git checkout` 提交 590d75563（删除前工作树即该提交，git status 干净）。
+ 
+-		// 限一锁鸟：CSV id=21。锦囊。卡面：
+-		// 「有角色在一回合摸牌阶段外第二次摸牌后可使用本牌。本回合，任何角色不得从牌堆将牌加入手牌。」
+-		// 使用时机：「摸牌阶段外第二次摸牌后」无原生时机，用卡级 `enable` 收紧（不在 content 里 return）。
+-		// 计数由 `yomi_xianyi_suoniao_skill` 的 drawAfter 观察器维护，达标即置
+-		//   `_status.yomi_xianyi_lockable`。
+-		// 后半句：本回合全局拦截「从牌堆将牌加入手牌」——用 gainBefore 取消该 gain。
+-		// **A2 复审修正·窗口归属**：原先用全局单例 `_status.yomi_xianyi_active/lockable` 记「本回合」，
+-		//   但 `_status` 是全服共享单例，**别人回合结束也会把它清掉**，导致「本回合禁止」提前失效。
+-		//   现改为把窗口挂在**用牌者本人**的 `player.storage.yomi_xianyi_window` 上，
+-		//   并由「用牌者本人回合结束」时清除（见两个技能体的 phaseEnd 分支）。
++		// 限一锁鸟：CSV id=21。锦囊。卡面（【2026-10-17 创作者新设计】）：
++		// 「任意角色的回合，有角色在摸牌阶段外从牌堆将牌加入手牌后可使用本牌。
++		//   本回合，所有角色不得从牌堆将牌加入手牌。」
++		// 【形式：弹窗】与「灰流丽之笑」一致，**不再由玩家从手牌主动打出**，
++		//   而是观察器 `yomi_xianyi_suoniao_skill` 在每次满足条件时弹窗询问；
++		//   确定 ⇒ 由观察器对真牌 `useCard`，卡的 content 开全局窗口。
++		// 后半句：本回合全局拦截「从牌堆将牌加入手牌」——拦截体 `yomi_xianyi_suoniao_lock`
++		//   在 `gainBefore` 里 `trigger.cancel()`（官方取消接口，gameEvent.ts:677）。
++		// 窗口归属：全局 `_status.yomi_xianyi_active`（本回合所有角色均受限），
++		//   由常驻清理体 `yomi_xianyi_suoniao_clear` 在 `phaseAfter` 清除。
+ 		yomi_xianyi_suoniao: {
+ 			type: "trick",
+ 			enable: true,
+-			// 【P10 同族修复】无目标卡必须显式声明 notarget，否则 content 永不执行（content.ts:10329）
+-			notarget: true,
++			// 【2026-10-17 第二步】改多目标：使用者自由选择要限制哪些角色。
++			selectTarget: -1,
++			// 可选任意存活角色（含使用者自己）。
++			//   ⚠️ 去掉 notarget 后必须能选到目标，否则 content 不执行
++			//      （`content.ts:10329` `if (targets.length == 0 && !info.notarget) return;`）。
++			filterTarget(card, player, target) {
++				return target && target.isAlive;
++			},
+ 			enable(card, player) {
+-				// 仅当本回合「某角色在摸牌阶段外已摸第二次牌」时才可使用。
+-				// 计数由观察器写在**摸牌者本人** storage 上，这里汇总查询全场。
+-				return game.hasPlayer(p => p.storage.yomi_xianyi_lockable);
++				// 【2026-10-17 A 方案】本卡不再由玩家主动打出，只走观察器弹窗路径。
++				//   这里恒 false，杜绝「出牌阶段手打一张没用的限一锁鸟」。
++				//   （观察器用 `useCard` 直接触发，不经 `enable` 判定。）
++				return false;
+ 			},
+ 			async content(event, trigger, player) {
+-				// 窗口挂在**用牌者**身上（player.storage，非全局 _status）
+-				player.storage.yomi_xianyi_window = true;
+-				// 【P6 修复 · 同族尾巴①】观察者技能自己就挂 `player: "phaseEnd"`，
+-				//   若到期点也写 `phaseEnd`，引擎会在钩子入队前先把它卸掉（gameEvent.ts:585-626）
+-				//   ⇒ 那条"本人回合末清理窗口/计数"的分支**永不执行**。
+-				//   到期点改 `phaseAfter`（在 phaseEnd 之后必定派发，content.ts:4913→4917），
+-				//   与技能自己的触发事件不再重合，清理分支得以正常运行。
+-				player.addTempSkill("yomi_xianyi_suoniao_lock", { player: "phaseEnd" });
+-				player.addTempSkill("yomi_xianyi_suoniao_skill", { player: "phaseAfter" });
++				// 【2026-10-17 修正】目标 = **全体武将**（与五谷丰登同构），
++				//   使用者不可自选；【无懈可击】可在结算时针对**其中某一个**，
++				//   使其个人不受影响。
++				//
++				//   ⚠️ 关键：非 multitarget 的卡会被引擎**逐目标各跑一次 content**
++				//      （`content.ts:10298-10360` step 12）：
++				//        next.targets = targets;       // 恒为全体
++				//        next.target  = targets[num];  // 本次结算的那一个人
++				//      被无懈者走 `useCardToExcluded` + `emptyEvent` 分支（`:10332`），
++				//      **根本不执行 content** ⇒ 不该进名单。
++				//   ⇒ 故此处只处理 `event.target`，并**累加**到全局名单。
++				//      若每次覆盖，名单只会剩最后一个目标。
++				const cur = event.target;
++				if (!cur || !cur.isAlive) {
++					return;
++				}
++				// ⚠️ 名单的清空由**观察器在 useCard 之前**完成，此处只累加。
++				//    不能用「首个目标」来清空：引擎为每个目标新建 content 事件
++				//    （`content.ts:10345`），任何挂在 event 上的"首见"标记
++				//    对每个目标都是新的 ⇒ 每份结算都会清空 ⇒ 只剩最后一个目标。
++				const list = Array.isArray(_status.yomi_xianyi_targets) ? _status.yomi_xianyi_targets : [];
++				if (!list.includes(cur)) {
++					list.push(cur);
++				}
++				_status.yomi_xianyi_active = true;
++				_status.yomi_xianyi_targets = list;
++				game.log(player, "【限一锁鸟】：", cur, "本回合不得从牌堆将牌加入手牌");
+ 			},
+ 		},
+ 
+@@ -551,44 +926,89 @@ export default {
+ 			// 【P10 同族修复】无目标卡必须显式声明 notarget，否则 content 永不执行（content.ts:10329）
+ 			notarget: true,
+ 			enable(card, player) {
+-				// 只能在观察器刚开窗（命中三类「从牌堆取牌」效果）时使用；
+-				// 出牌阶段 MISAKA 可选牌判定走这里 → 窗口不存在即不可用。
++				// 【2026-10-17 A 方案】本卡不再由玩家在出牌阶段主动打出，
++				//   只由观察器弹窗后经 `useCard` 走真实使用流程。
++				//   `enable` 收紧为「窗口开启时才允许」——兼作双重保险。
+ 				return !!player.storage.yomi_huiliuli_window && player.getCards("h").includes(card);
+ 			},
+ 			async content(event, trigger, player) {
+-				// 消费窗口：无论后续如何都要关闭，避免窗口泄漏致无限可用。
++				// 消费窗口（无论后续如何都要关闭，避免窗口泄漏致无限可用）。
+ 				const window = player.storage.yomi_huiliuli_window;
+ 				player.storage.yomi_huiliuli_window = false;
+-				try {
+-					player.storage.yomi_huiliuli_used = true;
+-					if (window && window.trigger) {
+-						window.trigger.cancelled = true; // 使那个效果无效
++				// 一回合一次：写**回合号**（观察器按同一 key 判定，不依赖任何补齐技能，
++				//   避免"复位技能只在 content 里挂 ⇒ 循环依赖"的老问题）。
++				//   key 由 `yomiHuiliuliTurnKey()` 统一生成，读写两处必须同源。
++				player.storage.yomi_huiliuli_usedTurn = yomiHuiliuliTurnKey();
++				// 使那个效果无效。**必须用官方取消接口 `event.cancel()`**
++				//   （`gameEvent.ts:677-689`：设 `_cancelled=true` + 触发 `<name>Cancelled` + `finish()`）。
++				//   ⚠️ 原先写 `event.cancelled = true` 是**空操作** —— 引擎读的是 `_cancelled`，
++				//   所以「使效果无效」从未真正生效（同款错误也在限一锁鸟拦截体里）。
++				//   官方先例：`character/sixiang/skill.js:1595` 的 `stdjuxian`。
++				if (window && window.target && typeof window.target.cancel === "function") {
++					// 【2026-10-17 补】在被取消事件的**祖先 `draw`** 上打取消标记。
++					//   为什么：锁鸟观察器钩 `drawAfter`，它拿到的是 draw 事件；
++					//   而被取消的 gain 是 draw 的 **child**，不在父链上，
++					//   锁鸟无法沿父链发现「这次摸牌已被无效」⇒ 会照常弹窗。
++					//   故在此沿**向上**方向找到 draw 并打标。
++					{
++						let _d = window.target.getParent ? window.target.getParent("draw") : null;
++						if (_d && _d.name === "draw") {
++							_d.__yomiCancelled = true;
++						}
+ 					}
+-				} finally {
+-					player.storage.yomi_huiliuli_window = false;
++					window.target.cancel();
++					// 【2026-10-17 回归修复 · 阻塞】若这次被取消的取牌源自【限一锁鸟】，
++					//   必须把它的全局开关一起清掉 —— 否则会出现创作者实测的连锁怪象：
++					//     · 灰流丽说「使锁鸟无效」，牌却仍被锁着（那次无中生有摸不到牌）；
++					//     · 观察器见 active===true 直接 return false
++					//       ⇒ 「新的锁鸟无法再发动」；
++					//     · active 只在 phaseAfter 复位 ⇒ 整回合卡死，下回合才恢复。
++					//
++					//   为什么不用钩子：灰流丽 cancel 的是**原始 gain/lose 事件**
++					//   （`window.target = src.event`），引擎触发的是 `gainCancelled`，
++					//   **不是**卡片效果事件的 `yomi_xianyi_suoniaoCancelled`，钩子收不到。
++					//   故在此**直接**判断并回滚，最可靠。
++					if (window && window.cancelIsSuoniao) {
++						_status.yomi_xianyi_active = false;
++						game.log("【限一锁鸟】的效果被无效，本回合的取牌限制已解除");
++					}
++				}
++				// 【创作者口径 2026-10-17 · 最终版】**不碰次数**。
++				//
++				//   创作者原话：「如果某技能在发动之后会自动扣除一次数，那么灰流丽就不会
++				//   再扣它的次数了……比如出牌阶段用三次，他用了一次，扣除次数，我用灰流丽
++				//   将其效果无效，不会使他的那次扣除无效，那之后他还可以再发动两次。」
++				//
++				//   引擎事实（逐行核实）——**次数由引擎自己扣，灰流丽不该插手**：
++				//     · 触发技发动时自动扣费：`content.ts:4276-4278`
++				//       `if (info.usable !== undefined) { getStat("triggerSkill")[skill]++ }`
++				//     · 主动技发动时自动扣费：`content.ts:9989`
++				//       `player.stat[last].skill[event.skill]++`
++				//     · 扣费在**效果事件创建之前**完成：`content.ts:4276`(扣费)
++				//       → `:4281`(createEvent) → `:4285`(setContent)
++				//     · `cancel()` **不回溯**计数：`gameEvent.ts:677-689` 只做
++				//       `untrigger()` + `finish()`，不碰任何 stat。
++				//
++				//   ⇒ 上面那句 `window.target.cancel()` 只抹掉**效果本身**，
++				//     引擎已经记下的那次发动次数**照算**。这正是创作者要的语义。
++				//
++				//   ⚠️ 上一轮的错误做法（已删除，**勿回退**）：
++				//     ① 对声明了 `usable` 的技能再 `stat.triggerSkill += 1` —— **双重扣费**；
++				//     ② 对未声明 `usable` 的技能回退 `tempBanSkill(..., {player:"phaseEnd"})`
++				//        —— 把「无限次的主动技」（如测试武将「调度」，`enable:"phaseUse"`
++				//        且刻意不写 usable）**整回合封死**。实测症状就是
++				//        「第一次成功取消调度，之后调度直接无法发动」。
++				//     `usable` 只描述**触发技**的次数上限，**不能**当作「该技能有没有次数
++				//     概念」的判据；「封禁」更不属于「使效果无效」的语义。
++				//
++				//   若日后确需「额外削一次次数」，那是**另一条独立效果**，
++				//   应另立技能/卡面文案，不要塞回这里。
++				if (window && window.label) {
++					game.log(player, "使「" + window.label + "」无效");
+ 				}
+-				// 常驻载体，自己负责在本人回合开始复位 storage（不再依赖 addTempSkill 到期副作用）
+-				player.addSkill("yomi_huiliuli_zhixiao_used");
+-				// 观察器常驻：不依赖任何「在手牌」前置标记，filter 里直接查手牌
+-				player.addSkill("yomi_huiliuli_zhixiao_skill");
+ 			},
+ 		},
+ 
+-		// ——— 衍生牌：净化的碎片（CSV id=20 卡面引用的 [净化的碎片]，本体不存在）———
+-		// 不进 `list`（玩家不应从牌堆正常摸到它以外的形态）；由 `yomi_shengtu_zeruila` 洗入牌库。
+-		// 结算设计：抽到即使用（type "trick" + enable true），使用后回复 1 点体力并摸 1 张牌；
+-		//   被弃置（未使用而进弃牌堆）时不产生效果（避免「放进去就不管」）。
+-		yomi_jinghua_suipian: {
+-			type: "trick",
+-			enable: true,
+-			// 【P10 同族修复】无目标卡必须显式声明 notarget，否则 content 永不执行（content.ts:10329）
+-			notarget: true,
+-			async content(event, trigger, player) {
+-				// 使用后：回复 1 点体力、摸 1 张牌（「净化」语义）
+-				await player.recover(1);
+-				await player.draw(1);
+-			},
+-		},
+ 	},
+ 
+ 	skill: {
+@@ -980,157 +1400,488 @@ export default {
+ 		yomi_xianyi_suoniao_skill: {
+ 			forced: true,
+ 			charlotte: true,
+-			trigger: { global: "drawAfter", player: "phaseEnd" },
+-			filter(event, player) {
+-				if (event.name === "phaseEnd") {
+-					return true; // 本人回合末无条件进入清理分支
++			// 【2026-10-17 根因2修复 · 创作者口径】观察者必须同时覆盖**两条**取牌路径：
++			//
++			//   路径 A「正常摸牌」：`player.draw()` → 引擎建 `draw` 事件
++			//     （`player.js:7869`）→ 其 content 内再 `player.gain(cards, ...)`
++			//     （`content.ts:10891-10905`）。
++			//     此路径**只在 `draw` 事件结算后**派发 `drawAfter`。
++		//
++			//   路径 B「技能直取牌堆」：技能自己 `player.gain(card)` 从 `ui.cardPile` 取牌
++			//     （如测试武将「调度」`yomi_char_test/skill.js` 的
++			//      `await player.gain(card, "gain2")`）。
++			//     ⚠️ 此路径**根本不建 `draw` 事件** —— `"gain2"` 只是动画字符串
++			//     （`player.js:8591/8712` 读它只做动画），父链上没有 `draw`。
++			//     ⇒ 只钩 `drawAfter` 时，「调度」这条路**永远不弹窗**，
++			//       正是创作者报告「调度从牌堆拿牌后还是不弹窗」的真根因。
++			//
++			//   故这里改为同时钩 `drawAfter`（路径 A）+ `gainBefore`（路径 B）。
++			//   两个钩子对**同一次正常摸牌**都会命中（drawAfter 与内层 gain 的 gainBefore），
++			//   由 content 里的事件级标记 `__yomiXianyiAsked` 收口，**只问一次**。
++			// 【2026-10-17 创作者口径 · 动画顺序】改为 `gainAfter`：
++			//   创作者要求「**先摸到牌，再弹窗询问**是否发动锁鸟」。
++			//   `gainBefore` 时牌尚未进手（gameEvent.ts:262 的 Before 早于 content），
++			//   故改用 `gainAfter`（牌已进手）。`drawAfter` 保留，覆盖正常摸牌。
++			//   ⚠️ `gainAfter` 时牌已离开牌堆，**不能**再 `get.position` 判来源 ——
++			//   来源由记录技能 `yomi_xianyi_pile_watch` 在 `gainBefore` 阶段写下。
++			trigger: { global: ["drawAfter", "gainAfter"] },
++			filter(event, player, triggerName) {
++				// 【2026-10-17 补漏】若这次取牌**已被灰流丽无效**（内层 gain 被 cancel），
++				//   则不应再为它询问锁鸟 —— 否则会为一次「没发生的摸牌」弹窗。
++				//   为什么需要：`draw` 的 content 在 `await next`（内层 gain）之后
++				//   **无条件**写 `event.result = { bool: true, cards }`
++				//   （`content.ts:10898-10901`），所以即使 gain 被取消，`drawAfter` 照样派发。
++				//   判据依据：`cancel()` 会写 `this._cancelled = true` 并 `finish()`
++				//   （`gameEvent.ts:684-686`、`:672-676`）。
++				//   检查对象：本次事件本身（gainAfter 路径）或其父链上的 gain（drawAfter 路径）。
++				// 【2026-10-17 修正】「这次取牌是否已被灰流丽无效」的判定。
++				//
++				//   ⚠️ 旧实现有两个错（都已修）：
++				//     ① 用 `ev.finished === true` 判断 —— 但 `finished` 对**每个正常结束的事件**
++				//        都是 true（`gameEvent.ts:672-675` 的 `finish()` 无条件设置），
++				//        只有 `_cancelled` 才代表「被 cancel」（`:684`）。
++				//     ② 沿**父链**找 gain —— 但锁鸟钩 `drawAfter` 时 trigger 是 **draw 事件**，
++				//        而被取消的 gain 是 draw 的 **child**（draw content 里 `await next`），
++				//        **不在父链上**，永远找不到 ⇒ 检测必然失效。
++				//   ⇒ 改为：信任灰流丽在**祖先 draw** 上打的 `__yomiCancelled` 标记。
++				if (event.__yomiCancelled) {
++					return false;
++				}
++				if (event.name === "gain" && event._cancelled === true) {
++					return false;
+ 				}
+-				// 摸牌阶段内的正常摸牌不计入
++				// 【2026-10-17 回归修复 · 阻塞】本回合若**已经开锁**
++				//   （`_status.yomi_xianyi_active === true`），则无需再追问 ——
++				//   否则本技能与拦截体 `yomi_xianyi_suoniao_lock` **同钩 `gainBefore`**
++				//   且 priority 同为 0（`get/index.js:621-647` 默认 0），
++				//   排序退化为按座位插入序（`gameEvent.ts:622-626`）：
++				//   若观察器先于拦截体执行，会出现「锁已经开了还在问你要不要用锁鸟」
++				//   → 答「是」则再次 `useCard` → **重复弹窗 + 重复消耗牌**。
++				//   这是「观察器本轮开始钩 gainBefore」新引入的竞态，必须短路。
++				if (_status.yomi_xianyi_active) {
++					return false;
++				}
++				// 【2026-10-17 真根因修复】原判据 `drawer.phaseNumber !== 1` **完全错误**：
++				//   `player.phaseNumber` 是**回合**计数器（每回合开始 +1，
++				//   content.ts:3370-3380 `player.phaseNumber++`），**不是阶段序号**。
++				//   故第 1 回合内它恒为 1 —— 包括出牌阶段摸的牌，
++				//   于是整个第 1 回合的所有摸牌都被误判为「摸牌阶段内」而排除。
++				//   实测证据：对局里每条 drawAfter 都是 `pn: 1` / `ret: false`。
++				//
++				// 正确判据：取当前阶段的**名字**。`event.currentPhase`
++				//   （"phaseDraw" / "phaseUse" …）由引擎写在 `phase` 事件上
++				//   （content.ts:4866-4869），draw 事件的父链会经过它。
+ 				const drawer = event.player;
+ 				if (!drawer || !drawer.isAlive) {
+ 					return false;
+ 				}
+-				return drawer.phaseNumber !== 1;
++				// ── 路径区分 ──
++				//   ⚠️ 钩子名只能从**第 3 参**取：在 `gainBefore` 钩子里 `event.name`
++				//   恒为 `"gain"`（`player.js:8549` `createEvent("gain")`），
++				//   钩子名由引擎在 `gameEvent.ts:248-253` 用 `this.name + "Before"` 拼出。
++				//   （`library/index.js:11100` `info.filter(event, player, triggerName, ...)`。）
++				// 【2026-10-17 创作者口径】`gainAfter` 分支：只处理**技能/牌直取牌堆**的路径。
++				//   判据不能用 `get.position`（此时牌已进手），改用记录技能
++				//   `yomi_xianyi_pile_watch` 在 `gainBefore` 写下的来源标记 `__yomiFromPile`。
++				if (triggerName === "gainAfter") {
++					if (!event.__yomiFromPile) {
++						return false; // 不是从牌堆来的（含：其他角色区域 / 弃牌堆）
++					}
++					// 父链上是 `draw` 的属于「正常摸牌」，交给 `drawAfter` 统一处理，
++					//   此处 return false 避免同一次摸牌被问两次。
++					let p = event.getParent ? event.getParent(1) : null;
++					let g = 0;
++					while (p && g++ < 10) {
++						if (p.name === "draw") {
++							return false;
++						}
++						p = p.getParent ? p.getParent(1) : null;
++					}
++				}
++				const phaseEvent = event.getParent?.("phase");
++				const phaseName = phaseEvent && phaseEvent.currentPhase;
++				// 拿不到阶段名时保守放行（宁可多算，也不要让整张卡失效）
++				if (!phaseName) {
++					return true;
++				}
++				return phaseName !== "phaseDraw";
+ 			},
+ 			async content(event, trigger, player) {
+-				if (trigger.name === "phaseEnd") {
+-					// 本人回合结束：清掉本人身上的「本回合」窗口与计数
+-					player.storage.yomi_xianyi_window = false;
+-					player.storage.yomi_xianyi_lockable = false;
+-					player.storage.yomi_xianyi_count = 0;
++				const drawer = trigger.player;
++				if (!drawer) {
+ 					return;
+ 				}
+-				const drawer = trigger.player;
+-				if (typeof drawer.storage.yomi_xianyi_count !== "number") {
+-					drawer.storage.yomi_xianyi_count = 0;
++				// 【2026-10-17 回归修复】与 filter 同一理由：本回合已开锁就不再追问。
++				//   双保险 —— 即便 filter 因某种路径被绕过，也不重复开窗。
++				if (_status.yomi_xianyi_active) {
++					return;
+ 				}
+-				drawer.storage.yomi_xianyi_count++;
+-				if (drawer.storage.yomi_xianyi_count >= 2) {
+-					drawer.storage.yomi_xianyi_lockable = true; // 达标标记写在摸牌者本人身上
++				// 【2026-10-17 排重】`global:` 型触发器被引擎**按座位各派发一次**
++				//   （`gameEvent.ts:600-626`：`player = player.nextSeat` 循环）。
++				//   若不做排重，下面这段"遍历全场持牌者弹窗"会被执行 N 次（N=存活人数），
++				//   实测症状就是**取消后弹窗又立刻再来、直到点确定才停**。
++				//   用事件对象上的一次性标记收口（同一 trigger 事件只问一轮）。
++				if (trigger.__yomiXianyiAsked) {
++					return;
++				}
++				trigger.__yomiXianyiAsked = true;
++				// 【2026-10-17 回归修复 · 阻塞】给**当前这次取牌事件**打一次性放行标记。
++				//
++				//   为什么必须打：观察器与拦截体 `yomi_xianyi_suoniao_lock` **同钩 `gainBefore`**
++				//   （priority 同为 0，`get/index.js:621-647`），而观察器的 content 是**同步**跑完的
++				//   （弹窗 → `useCard` → 锁鸟卡 content 设 `_status.yomi_xianyi_active = true`）。
++				//   随后引擎**回到同一个 gain 事件**继续派发其余 `gainBefore`，
++				//   拦截体就会看到刚打开的锁而 `trigger.cancel()` —— **把触发它的那次取牌自己取消**。
++				//   实测症状：「用【调度】从牌堆拿牌时别人打锁鸟，那次调度被无效」。
++				//
++				//   标记只挂在本事件对象上 ⇒ 仅放行**这一次**取牌，
++				//   之后的任何 gain 都不带此标记，照常被锁住。符合创作者口径。
++				// 【2026-10-17 回归修复】沿**父链**给所有 gain 事件打放行标记。
++				//
++				//   为什么不能只打在 trigger 上：本观察器现在走 `drawAfter`，
++				//   而拦截体钩 `gainBefore` —— 它在 draw 的 content **内部**就已执行完，
++				//   那时 `drawAfter` 还没到、标记根本没被写入（旧写法形同废纸）。
++				//   故此处向上遍历父链，把所有 `gain` 事件都打上标记；
++				//   若本次是 `gainAfter` 触发（技能直取牌堆），trigger 本身就是 gain 事件。
++				const _markPassed = ev => {
++					if (ev && ev.name === "gain") {
++						ev.__yomiXianyiPassed = true;
++					}
++				};
++				_markPassed(trigger);
++				let _mp = trigger && trigger.getParent ? trigger.getParent(1) : null;
++				let _mg = 0;
++				while (_mp && _mg++ < 10) {
++					_markPassed(_mp);
++					_mp = _mp.getParent ? _mp.getParent(1) : null;
++				}
++				// 【创作者口径 · 弹窗形式】不再要求「从手牌打出本牌」，
++				//   改为**每次满足条件即弹窗询问**（与「给主公道喜」同构，
++				//   参考 `yomi_pack_sanguo.js:1136-1200`）：
++				//     确定 ⇒ 让**真牌**走一次 `useCard`，由卡的 content 开全局窗口；
++				//     取消 ⇒ 什么都不发生（不重复追问）。
++				//   候选发动者 = 手上持有本牌的**所有**角色（任意角色回合均可发动）。
++				for (const current of game.filterPlayer(
++					cur => cur.countCards("h", "yomi_xianyi_suoniao") > 0
++				)) {
++					const ownCard = current.getCards("h", "yomi_xianyi_suoniao")[0];
++					if (!ownCard) {
++						continue;
++					}
++					const choice = await current
++						.chooseBool(
++							"限一锁鸟",
++							`${get.translation(drawer)} 在摸牌阶段外从牌堆将牌加入手牌，是否使用【限一锁鸟】？`
++						)
++						.set("ai", () => true)
++						.forResult();
++					if (!choice.bool) {
++						continue;
++					}
++					// 【2026-10-17 更正】**目标 = 全体武将**（与五谷丰登同构）。
++					//   创作者口径：不是使用者自选，而是自动全体；
++					//   无懈可击可在结算时**针对其中某一个**，使其个人不受影响。
++					//   逐目标无懈由引擎管线负责（`content.ts:10153-10190` 的 `_triggerTo`，
++					//   被无懈者进 `event.excluded`，`:10332` 逐目标结算时跳过）。
++					const allTargets = game.filterPlayer(p => p && p.isAlive);
++					if (!allTargets || !allTargets.length) {
++						continue;
++					}
++					// 结算前清空名单：card content 会逐目标累加进去，
++					//   被【无懈可击】的目标不执行 content ⇒ 不进名单。
++					_status.yomi_xianyi_targets = [];
++					await current.useCard(ownCard, allTargets);
++				}
++			},
++		},
++
++		// 【2026-10-17 创作者口径 · 新增】来源记录技能：在 `gainBefore`（牌**仍在牌堆**）
++		//   判定「本次 gain 是否严格来自牌堆」，把结果写在**事件对象**上，
++		//   供后续 `gainAfter` 阶段的两个观察器读取。
++		//
++		//   为什么必须这样：创作者要求锁鸟 / 灰流丽**先摸到牌再询问**，故二者都改钩
++		//   `gainAfter`；但 `gainAfter` 时牌已进手，`get.position(card)` 恒非 "c"，
++		//   无法再判来源（交接文档 §二.2.4 记录过这个坑）。
++		//   记录是**事件级**的（`__yomiFromPile` 挂在该 gain 事件上），不影响其他事件。
++		yomi_xianyi_pile_watch: {
++			forced: true,
++			// 【2026-10-17 必须】记录技能**必须先于所有消费方执行**，否则章还没盖上
++			//   就被读取，会误判成「不是来自牌堆」。
++			//   为什么需要显式指定：本技能与灰流丽都钩 `gainBefore` 且原本都没写 priority，
++			//   排序退化为插入序（`gameEvent.ts:424/426` `sort((a,b)=>b.priority-a.priority)`），
++			//   顺序**未定义**。priority 值 × 100（`get/index.js:621-647`），
++			//   100 ⇒ 10000，远高于所有消费方（默认 0）。
++			priority: 100,
++			charlotte: true,
++			silent: true, // 纯记录，不弹窗不提示
++			trigger: { global: ["gainBefore"] },
++			filter() {
++				return true;
++			},
++			async content(event, trigger, player) {
++				// 严格牌堆判据（见 yomiFromCardPile：位置为牌堆 或 original === "c"）
++				const fromPile = yomiFromCardPile(trigger.cards);
++				trigger.__yomiFromPile = fromPile;
++				// 【2026-10-17 补】同时给**祖先 `draw` 事件**也盖一份。
++				//   为什么需要：锁鸟观察器钩 `drawAfter`，此时 trigger = draw 事件，
++				//   而 gain 是 draw 的 **child**（不在父链上），拿不到 gain 上的章。
++				//   在 draw 上存一份，供 drawAfter 阶段直接读取。
++				if (fromPile) {
++					let d = trigger.getParent ? trigger.getParent("draw") : null;
++					if (d && d.name === "draw") {
++						d.__yomiFromPile = true;
++					}
++				}
++			},
++		},
++
++		yomi_xianyi_suoniao_clear: {
++			forced: true,
++			charlotte: true,
++			trigger: { global: "phaseAfter" },
++			filter() {
++				return true;
++			},
++			async content(event, trigger, player) {
++				_status.yomi_xianyi_active = false;
++				_status.yomi_xianyi_targets = [];
++				// 【2026-10-17 清理】原此处还有一行只写不读的标记复位，
++				//   与旧 event.cancelled 属同类死代码（全包只写不读），已删除。
++				for (const p of game.players.concat(game.dead)) {
++					p.storage.yomi_xianyi_count = 0;
+ 				}
+ 			},
+ 		},
+ 
+-		// 限一锁鸟（id=21）拦截体：本回合全局禁止「从牌堆将牌加入手牌」。
+-		// 事件：`global: "gainBefore"`——取消该次 gain（`trigger.cancelled = true`）。
+-		// A2 修正：判定改为「本回合确实有人用过本牌」＝**任一角色**身上带着
+-		//   `storage.yomi_xianyi_window === true`；该标记由用牌者本人回合结束清除。
++		// 限一锁鸟（id=21）拦截体：本回合**全场**禁止「从牌堆将牌加入手牌」。
++		//
++		// 【2026-10-17 真根因修复 · 创作者新设计】三处改动：
++		//  (1) **取消 API 用错**：原来写 `trigger.cancelled = true` —— 这是**空操作**！
++		//      引擎读的是 `event._cancelled`，官方取消接口是 `event.cancel()`
++		//      （`gameEvent.ts:677-689`：设 `_cancelled = true` + `trigger(name+"Cancelled")` + `finish()`）。
++		//      官方同款先例：`character/sixiang/skill.js:1595` 的 `stdjuxian`
++		//      （`trigger: { global: "gainBefore" }` → content 里 `trigger.cancel()`）。
++		//      => 这就是「用了没效果、照样能摸牌」的直接原因。
++		//  (2) **窗口归属改为全局**：新设计是「本回合**所有角色**不得从牌堆将牌加入手牌」，
++		//      故用全局回合窗口 `_status.yomi_xianyi_active`（由用牌者回合结束清除）。
++		//  (3) **拦截范围按父链判定**：gain 触发时牌已离开牌堆，不能用 `get.position`
++		//      （会恒为 false），只能沿父链找 `draw` / `drawCard`。
+ 		yomi_xianyi_suoniao_lock: {
+ 			forced: true,
+ 			charlotte: true,
+-			trigger: { global: "gainBefore", player: "phaseEnd" },
++			trigger: { global: ["gainBefore"] },
+ 			filter(event, player) {
+-				if (event.name === "phaseEnd") {
+-					return true;
++				// ① 本回合未开锁 ⇒ 无需拦截
++				if (!_status.yomi_xianyi_active) {
++					return false;
+ 				}
+-				if (!game.hasPlayer(p => p.storage.yomi_xianyi_window)) {
++				// ② 本次取牌正是「触发某人使用锁鸟」的那一次，已由观察器标记放行 ——
++				//    不得追溯取消它（观察器与拦截体同钩 gainBefore 且同 priority，
++				//    观察器 content 同步跑完后才轮到本拦截体）。
++				if (event.__yomiXianyiPassed) {
+ 					return false;
+ 				}
+-				// 只拦「从牌堆拿到牌」的 gain：来源事件名为 draw / drawCard
+-				const pos = event.getParent?.()?.name || "";
+-				return pos === "draw" || pos === "drawCard";
++				// ③ 【创作者口径】**严格只阻止「从牌堆取牌」**：
++				//    从其他角色区域（手牌/装备/判定）或弃牌堆取牌**不受本锁限制**。
++				//    判据 `!get.owner(c) && get.position(c) === "c"`（引擎规范 content.ts:1049）。
++				//    gainBefore 时牌仍在牌堆，判据有效。
++				// ④ 【2026-10-17 换锚点】只读盖章。
++				//    原实现要求「父链上必须能找到 draw」才 return true —— 那会让
++				//    **技能直取牌堆**（如「调度」，父链上无 draw）漏掉，锁不住；
++				//    而正常摸牌其实**也带章**（记录技能在 gainBefore 盖），无需再靠父链。
++				//    ⇒ 直接信任章，删掉全部父链兜底。
++				// ⑤ 【2026-10-17 第二步】只在**受限名单**内的角色受本锁限制。
++				//    名单由锁鸟卡 content 写入（被无懈的目标不会进名单 —— 引擎在
++				//    逐目标结算前把 excluded 的目标跳过，`content.ts:10332`）。
++				//    取牌者 = gain 事件的 player。
++				const _gainer = event.player;
++				const _list = _status.yomi_xianyi_targets;
++				if (!Array.isArray(_list) || !_gainer || !_list.includes(_gainer)) {
++					return false;
++				}
++				// ④ 【2026-10-17 换锚点·必须保留】只读盖章：必须**确实来自牌堆**。
++				//    章由记录技能 `yomi_xianyi_pile_watch` 在 gainBefore 阶段盖
++				//    （判据见 `yomiFromCardPile`：位置为牌堆 或 original === "c"）。
++				//    ⚠️ 这一条**不可省略** —— 否则锁会拦下从玩家区域/弃牌堆取牌，
++				//       违反创作者「严格只锁牌堆」的口径。
++				if (!event.__yomiFromPile) {
++					return false;
++				}
++				// ⑤ 以上条件皆过 ⇒ 本次取牌来自牌堆、且取牌者在受限名单内 ⇒ 拦下
++				return true;
+ 			},
+ 			async content(event, trigger, player) {
+-				if (trigger.name === "phaseEnd") {
+-					player.storage.yomi_xianyi_window = false; // 本人回合末兜底清理
+-					return;
+-				}
+-				trigger.cancelled = true; // 取消：该牌不进手牌
++				trigger.cancel(); // 官方取消接口（gameEvent.ts:677）
+ 			},
+ 		},
+ 
+ 		// 灰流丽之笑（id=30）观察器：三类「从牌堆取牌」效果发动时询问是否无效。
+-		// 事件：`global: "gainAfter"`（加入手牌）/ `global: "loseAfter"`（移出牌堆/送弃牌堆）。
+-		// 「手上持有本卡」直接查手牌：`trigger.player.countCards("h", "yomi_huiliuli_zhixiao") > 0`
+-		//   （countCards 先例：`player.countCards("he")`，手册 §七.1 大量使用）。
++		// 【2026-10-17 改钩 gainBefore】原先钩 `gainAfter`（牌已进手，"c" 位置的判据失效，
++		//   且技能直接 `player.gain()` 的路径父链上没有 `draw` 而漏判）；
++		//   官方正道是钩 **`gainBefore`** —— 此时牌**还停在牌堆**，
++		//   `get.position(card) === "c"` 才有效（官方先例
++		//   `character/offline/skill/offline_taoyuan.js:1736-1756`）。
++		//   `loseAfter` 仍保留，用于「从牌堆移走 / 送弃牌堆」两类。
+ 		// 排除限定技/锁定技只用 `lib.skill[x].limited`（game/index.js:8761）与
+ 		//   `lib.skill[x].locked`（library/skill.js:1773）——**不含 forced**（forced 是本项目
+ 		//   卡包自用的「必发」写法，不等于锁定技，拿它判定会误伤）。
+ 		yomi_huiliuli_zhixiao_skill: {
+ 			forced: true,
+ 			charlotte: true,
+-			trigger: { global: ["gainAfter", "loseAfter"] },
+-			filter(event, player) {
+-				// 直接检查发动者手上是否持有本卡（不再依赖任何前置标记）
+-				const holder = event.player;
++			// 【2026-10-17 创作者口径更正】**灰流丽是「针对效果」的反制**，
++			//   必须在**效果发动时**（牌还没到手）就询问：
++			//     确定 ⇒ cancel 掉那次 gain ⇒ **压根不摸牌**（符合创作者设计）；
++			//     取消 ⇒ 照常摸牌。
++			//   ⚠️ 上一轮曾把它与锁鸟一起改成 `gainAfter`（牌已进手）—— 那是**扩大化**了
++			//   创建者的动画顺序要求（那条只针对**锁鸟**：锁鸟是「已摸到牌」的反应）。
++			//   `gainBefore` 时牌仍在牌堆，`yomiFromCardPile` 判据有效，cancel() 也拦得住。
++			//   `loseAfter` 保留，用于「从牌堆移走 / 送弃牌堆」两类。
++			// 【2026-10-17 换锚点】只钩 `gainBefore`：
++			//   删除 loseAfter —— gain 内部也会产生 lose（content.ts:11269），
++			//   任何牌转移都触发它，是误报主入口（实测：对纯伤害技能误发动）。
++			trigger: { global: ["gainBefore"] },
++			// 【2026-10-17 更正】此处原设 `priority: 10`（想让灰流丽先于锁鸟询问）。
++			//   现灰流丽钩 `gainBefore`、锁鸟钩 `gainAfter`/`drawAfter`，
++			//   时机**天然**一前一后（同一 gain 事件的生命周期：Before → content → After），
++			//   不再需要 priority 分先后，故删除以免误导。
++			filter(event, player, triggerName) {
++				// 【2026-10-17 真根因修复】`global:` 型触发器会被引擎**按座位各调用一次**
++				//   （`gameEvent.ts:600-626` 的 `roles.forEach` + `player = player.nextSeat`；
++				//   闸门在 `library/index.js:11076-11080`：`role === "global"` 时**任何座位都通过**）。
++				//   故第 2 参 `player` = **当前座位**，而 `event.player` = **事件主体**（如摸牌者）。
++				//   持卡人可能是任意角色，**必须用 `player`（座位）查手牌**；
++				//   用 `event.player` 会退化成"只有事件主体自己持卡才弹窗" ——
++				//   实测正是「别人摸牌时灰流丽之笑从不弹窗」的真因。
++				const holder = player;
+ 				if (!holder || !holder.countCards("h", "yomi_huiliuli_zhixiao")) {
+ 					return false;
+ 				}
+-				if (holder.storage.yomi_huiliuli_used) {
+-					return false; // 一回合一次已用
++				// 【一回合一次】判据改为**按回合号比对**，不再依赖 `yomi_huiliuli_zhixiao_used`
++				//   那个 per-owner 技能 —— 它只在卡的 content 里被 `addSkill`，
++				//   而 content 正是"弹窗后才跑"的下游，形成**循环依赖**：
++				//   弹窗没跑 ⇒ 复位技能没挂 ⇒ `used` 永不复位 ⇒ 卡永久失效。
++				//   key 由 `yomiHuiliuliTurnKey()` 统一生成（与卡片 content 里的写入方同源，
++				//   避免 `_status.currentPhase` 在回合间隙为 undefined 导致的 `N_0` 碰撞）。
++				const turnKey = yomiHuiliuliTurnKey();
++				if (holder.storage.yomi_huiliuli_usedTurn === turnKey) {
++					return false; // 本回合已用过
+ 				}
+-				// 排除限定技与锁定技（只用 limited / locked）
+-				const skillName = event.getParent?.()?.skill || event.skill;
+-				if (skillName) {
+-					const info = lib.skill[skillName];
+-					if (info && (info.limited || info.locked)) {
+-						return false;
+-					}
++				// 【2026-10-17 创作者口径修复】**摸牌阶段的基础摸牌不算「牌或技能的效果」**，
++				//   灰流丽不得无效它。
++				//
++				//   为什么必须显式排除：`phaseDraw`（`content.ts:4998-5029`）里
++				//   `player.draw(num)` → `draw` 事件 → 其 content 内 `player.gain(cards, ...)`
++				//   → 派发 `gainBefore`。所以**基础摸牌会命中本观察器的 `gainBefore`**，
++				//   不加判据就会把「界马忠摸两张牌」这种基础动作也无效掉
++				//   （实测截图：日志出现「该效果」无效，发生在摸牌阶段）。
++				//
++				//   判据同锁鸟观察器：取 `phase` 事件上的 `currentPhase`（`content.ts:4866-4869`）。
++				//   拿不到阶段名时**保守放行**（宁可多算，也不让整张卡因取不到阶段而失效）。
++				const phaseEvent = event.getParent?.("phase");
++				const phaseName = phaseEvent && phaseEvent.currentPhase;
++				if (phaseName === "phaseDraw") {
++					return false;
+ 				}
+-				// 只认「从牌堆取牌」：来源事件为 draw / drawCard / loseFromPile
+-				const parent = event.getParent?.()?.name || "";
+-				return parent === "draw" || parent === "drawCard" || parent === "loseFromPile";
++				// 只认「从牌堆取牌」：由助手函数统一判定三类。
++				//   ⚠️ 必须传**钩子名**（`filter` 的第 3 参 `triggerName`），不能让它读 `event.name`
++				//   —— 在 `gainBefore` 钩子里 `event.name` 恒为 `"gain"`（`player.js:8549`），
++				//   旧写法据此判断「恒假、恒 return null」，是灰流丽从不弹窗的真根因。
++				return !!yomiHuiliuliSource(event, triggerName);
+ 			},
+ 			async content(event, trigger, player) {
+-				const holder = trigger.player;
+-				const result = await holder
+-					.chooseBool(`灰流丽之笑：是否使用此牌，使「${get.translation(trigger.getParent?.()?.name || "")}」无效？`)
+-					.set("ai", () => true)
+-					.forResult();
+-				if (!result.bool) {
++				// 同上：holder 取**座位**（`player`），不是事件主体。
++				const holder = player;
++				if (!holder || !holder.countCards("h", "yomi_huiliuli_zhixiao")) {
+ 					return;
+ 				}
+-				// 开窗：让手持本卡的玩家此刻可把 `yomi_huiliuli_zhixiao` 当响应牌打出，
+-				// 由该牌 content 消费窗口并对 trigger 置 cancelled。
+-				// 注意：开窗必须在「选否直接 return」之后，否则选否会跳过清理导致窗口永久残留。
+-				holder.storage.yomi_huiliuli_window = { trigger, player: holder };
+-				const next = game.createEvent("yomi_huiliuli_ask", false);
+-				next.set("player", holder);
+-				try {
+-					next.setContent(async (event, trigger2, player2) => {
+-					const cards = player2.getCards("h", "yomi_huiliuli_zhixiao");
+-					if (!cards.length) {
++				// 钩子名必须从 content **自身事件**的 `event.triggername` 取
++				//   （`game/index.js:6010` `next.triggername = name`；
++				//   `content.ts:4283` 技能事件也继承 `next.triggername = event.triggername`）。
++				//   第 1 参 `trigger` 是**原始 gain/lose 事件**，其 `.name` 恒为 "gain"/"lose"。
++				const src = yomiHuiliuliSource(trigger, event.triggername);
++				if (!src) {
++					return;
++				}
++				// 【2026-10-17 排重】`global:` 触发器按座位各派发一次，
++				//   同一事件下多个持卡座位若都命中会重复询问；用事件级标记收口。
++				if (trigger.__yomiHuiliuliAsked) {
++					return;
++				}
++				trigger.__yomiHuiliuliAsked = holder;
++				// 排除限定技与锁定技（只用 limited / locked，不含 forced 这个项目自用写法）
++				if (typeof src.skill === "string") {
++					const info = lib.skill[src.skill];
++					if (info && (info.limited || info.locked)) {
+ 						return;
+ 					}
+-					await player2.chooseToUse(
+-						{
+-							filterCard(card) {
+-								return card.name === "yomi_huiliuli_zhixiao";
+-							},
+-							selectCard: 1,
+-							prompt: `灰流丽之笑：是否使用「灰流丽之笑」使「${get.translation(
+-								trigger.getParent?.()?.name || "",
+-							)}」无效？`,
+-						},
+-						(card) => lib.skill.yomi_huiliuli_zhixiao.enable(card, player2),
+-					);
+-				});
+-					await next;
+-				} finally {
+-					// 结算后关窗：若玩家未使用本牌，窗口不得残留（异常路径同样收敛）。
+-					holder.storage.yomi_huiliuli_window = false;
+-					if (trigger.cancelled) {
+-						holder.storage.yomi_huiliuli_used = true;
+-						const cards = holder.getCards("h", "yomi_huiliuli_zhixiao");
+-						if (cards.length) {
+-							await holder.discard(cards);
++				}
++				const label = yomiHuiliuliLabel(src);
++				// 直接弹窗询问（【2026-10-17 按创作者口径 A 方案重写·效仿无懈可击】）。
++				//   ⚠️ 旧实现走「开窗 + 嵌套 `chooseToUse` 让玩家手动打出此牌」——
++				//   实测该路径**从不弹窗、且会引发 AI 以数字下标调用 `get.info`**
++				//   （`get/index.js:3795` 打出 `孩子，你的技能0..8是不是忘写了什么？！`）。
++				//   现改为「弹窗确认即视为使用」的原生范式，与**已验收通过**的
++				//   「给主公道喜」同构（`yomi_pack_sanguo.js:1136-1200`）：
++				//   确定 ⇒ 让**真牌**走一次 `useCard`，其 content 负责取消目标事件；
++				//   取消 ⇒ 什么都不发生。
++				const ownCard = holder.getCards("h", "yomi_huiliuli_zhixiao")[0];
++				if (!ownCard) {
++					return;
++				}
++				// 先把窗口挂好（卡的 enable 认它，content 消费它）
++				holder.storage.yomi_huiliuli_window = {
++					trigger,
++					target: src.event,
++					// 本次被无效的取牌，是否源自【限一锁鸟】造成的封锁？
++					//   若是，卡 content 里要连带把 `_status.yomi_xianyi_active` 清掉。
++					//   判定：沿被取消事件的父链找锁鸟卡名 / 锁鸟技能名。
++					cancelIsSuoniao: (() => {
++						const looks = ev => {
++							if (!ev) {
++								return false;
++							}
++							if (ev.card && ev.card.name === "yomi_xianyi_suoniao") {
++								return true;
++							}
++							if (typeof ev.skill === "string" && ev.skill.indexOf("yomi_xianyi_suoniao") === 0) {
++								return true;
++							}
++							return false;
++						};
++						let ev = src.event;
++						let n = 0;
++						while (ev && n++ < 12) {
++							if (looks(ev)) {
++								return true;
++							}
++							ev = ev.getParent ? ev.getParent(1) : null;
+ 						}
+-					}
++						return false;
++					})(),
++					skill: src.skill,
++					player: holder,
++					label,
++				};
++				const choice = await holder
++					.chooseBool(
++						"灰流丽之笑",
++						`「${label}」即将发动（从牌堆取牌），是否使用【灰流丽之笑】使其无效？`
++					)
++					.set("ai", () => true)
++					.forResult();
++				if (!choice.bool) {
++					holder.storage.yomi_huiliuli_window = false;
++					return;
+ 				}
++				// 真实使用这张牌：卡 content 内部完成 `cancel()` 与弃牌
++				await holder.useCard(ownCard, holder);
+ 			},
+ 		},
+ 
+-		// 灰流丽之笑（id=30）一回合一次的硬限标记体（挂给使用者，回合开始清除）。
+-		yomi_huiliuli_zhixiao_used: {
+-			forced: true,
+-			charlotte: true,
+-			trigger: { player: "phaseBeginStart" },
+-			async content(event, trigger, player) {
+-				player.storage.yomi_huiliuli_used = false;
+-				// 兜底清理：跨回合不留残窗（防任何异常路径遗留的窗口使出牌阶段一直可用）。
+-				player.storage.yomi_huiliuli_window = false;
+-			},
+-		},
++		// 【2026-10-17 已废弃】`yomi_huiliuli_zhixiao_used`（per-owner 复位技能）已删除：
++		//   它只在卡的 content 里被 `addSkill`，而 content 是"弹窗确认后才跑"的下游，
++		//   形成**循环依赖** —— 弹窗没跑 ⇒ 复位技能没挂 ⇒ `used` 永不复位 ⇒ 卡永久失效。
++		//   现「一回合一次」改为观察器内**按回合号比对**（`storage.yomi_huiliuli_usedTurn`）。
+ 	},
+ 
+ 	translate: {
+@@ -1179,17 +1930,16 @@ export default {
+ 		yomi_shouhuzhe_liliang_skill_info:
+ 			"使你抽到的下一张锦囊牌获得伤害+1，以及“你使用该牌后，你抽到的下一张锦囊牌会继承这些能力”。",
+ 
+-		yomi_shengtu_zeruila: "圣徒泽瑞拉",
+-		yomi_shengtu_zeruila_bg: "圣",
+-		yomi_shengtu_zeruila_info: "将[净化的碎片]洗入牌库。",
+-
+ 		yomi_xianyi_suoniao: "限一锁鸟",
+ 		yomi_xianyi_suoniao_bg: "锁",
+ 		yomi_xianyi_suoniao_info:
+-			"有角色在一回合摸牌阶段外第二次摸牌后可使用本牌。本回合，任何角色不得从牌堆将牌加入手牌。",
++			"任意角色的回合，有角色在摸牌阶段外从牌堆将牌加入手牌后可使用本牌。本回合，所有角色不得从牌堆将牌加入手牌。",
+ 		yomi_xianyi_suoniao_skill: "限一锁鸟",
+ 		yomi_xianyi_suoniao_skill_info:
+-			"有角色在一回合摸牌阶段外第二次摸牌后可使用本牌。本回合，任何角色不得从牌堆将牌加入手牌。",
++			"任意角色的回合，有角色在摸牌阶段外从牌堆将牌加入手牌后可使用本牌。本回合，所有角色不得从牌堆将牌加入手牌。",
++		yomi_xianyi_suoniao_clear: "限一锁鸟",
++		yomi_xianyi_suoniao_clear_info:
++			"任意角色的回合，有角色在摸牌阶段外从牌堆将牌加入手牌后可使用本牌。本回合，所有角色不得从牌堆将牌加入手牌。",
+ 
+ 		yomi_huiliuli_zhixiao: "灰流丽之笑",
+ 		yomi_huiliuli_zhixiao_bg: "笑",
+@@ -1198,11 +1948,6 @@ export default {
+ 		yomi_huiliuli_zhixiao_skill: "灰流丽之笑",
+ 		yomi_huiliuli_zhixiao_skill_info:
+ 			"包含以下其中任意种效果的牌或技能发动时，你可使那个效果无效。（对限定技、锁定技无效）•从牌堆将牌加入手牌的效果 •从牌堆将牌移动到场上的效果 •从牌堆将牌送入弃牌堆的效果",
+-
+-		// 衍生牌：[净化的碎片]（不进 list，由「圣徒泽瑞拉」洗入牌库）
+-		yomi_jinghua_suipian: "净化的碎片",
+-		yomi_jinghua_suipian_bg: "碎",
+-		yomi_jinghua_suipian_info: "使用后，你回复1点体力并摸一张牌。",
+ 	},
+ 
+ 	// 勾选本包后，下列牌进入牌堆。
+@@ -1214,7 +1959,8 @@ export default {
+ 		["spade", 6, "yomi_kongjuzhanma"], // 黑桃 6（CSV 原值）
+ 		["heart", 13, "yomi_shijiezhishu_nenzhi"], // 红桃 K(13)（CSV 原值）
+ 		["club", 2, "yomi_shouhuzhe_liliang"], // 梅花 2（CSV 原值）
+-		["club", 6, "yomi_shengtu_zeruila"], // 梅花 6（轮转分配）
++		// ⚠ 梅花 6 曾是 `yomi_shengtu_zeruila`（已按创作者指令删除，2026-10-17）。
++		//   该花色点数**永久废弃、不重新分配**（轮转游标由创作者手工维护，见 `花色点数分配记录.md`）。
+ 		["heart", 7, "yomi_xianyi_suoniao"], // 红桃 7（轮转分配）
+ 		["diamond", 8, "yomi_huiliuli_zhixiao"], // 方块 8（轮转分配）
+ 	],

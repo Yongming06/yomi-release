@@ -1,0 +1,30 @@
+From 47b64786597f1fd03a0c1561ec23b34ee71632e5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 08:22:24 +0800
+Subject: [PATCH 043/150] =?UTF-8?q?chore:=20=E8=BF=9C=E7=A8=8B=E5=91=BD?=
+ =?UTF-8?q?=E4=BB=A4=E6=96=87=E4=BB=B6=20=5Fyomi=5Fauto=5Fcmd.txt=20?=
+ =?UTF-8?q?=E5=85=A5=20.gitignore?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .gitignore                   | 3 +++
+ apps/core/_yomi_auto_cmd.txt | 0
+ 2 files changed, 3 insertions(+)
+ delete mode 100644 apps/core/_yomi_auto_cmd.txt
+
+diff --git a/.gitignore b/.gitignore
+index ad907b857..e4bbd36c4 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -31,3 +31,6 @@ Thumbs.db
+ # 开发期运行产物（自动对局回归的输出，保留在磁盘但不入库）
+ apps/core/_yomi_errors.log
+ apps/core/_yomi_auto_report.txt
++
++# 自动对局的远程命令文件
++apps/core/_yomi_auto_cmd.txt
+diff --git a/apps/core/_yomi_auto_cmd.txt b/apps/core/_yomi_auto_cmd.txt
+deleted file mode 100644
+index e69de29bb..000000000

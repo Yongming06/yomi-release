@@ -1,13 +1,13 @@
 From cb035ca1221dc295c56a8c9be6018caede46d1de Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 13:20:44 +0800
-Subject: [PATCH 18/37] =?UTF-8?q?fix(skill):=20=E6=8C=89=E5=A4=8D=E6=9F=A5?=
- =?UTF-8?q?=E7=BB=93=E8=AE=BA=E4=BF=AE=20filter=20=E8=A7=A6=E5=8F=91?=
- =?UTF-8?q?=E5=90=8D=EF=BC=88=E7=AC=AC=E4=B8=89=E5=8F=82=EF=BC=89=E2=80=94?=
- =?UTF-8?q?=E2=80=94=E4=BF=AE=E6=8E=89=20event.hasNature=20is=20not=20a=20?=
- =?UTF-8?q?function=20=E7=AD=89=2011=20=E5=A4=84=E5=90=8C=E7=B1=BB?=
- =?UTF-8?q?=E6=AD=BB=E5=88=86=E6=94=AF=EF=BC=88=E5=85=85=E8=83=BD/?=
- =?UTF-8?q?=E7=A0=B4=E7=94=B2/=E6=9A=B4=E5=87=BB/=E5=A4=A7=E5=A5=B6/?=
+Subject: [PATCH 018/150] =?UTF-8?q?fix(skill):=20=E6=8C=89=E5=A4=8D?=
+ =?UTF-8?q?=E6=9F=A5=E7=BB=93=E8=AE=BA=E4=BF=AE=20filter=20=E8=A7=A6?=
+ =?UTF-8?q?=E5=8F=91=E5=90=8D=EF=BC=88=E7=AC=AC=E4=B8=89=E5=8F=82=EF=BC=89?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=E4=BF=AE=E6=8E=89=20event.hasNature=20is=20n?=
+ =?UTF-8?q?ot=20a=20function=20=E7=AD=89=2011=20=E5=A4=84=E5=90=8C?=
+ =?UTF-8?q?=E7=B1=BB=E6=AD=BB=E5=88=86=E6=94=AF=EF=BC=88=E5=85=85=E8=83=BD?=
+ =?UTF-8?q?/=E7=A0=B4=E7=94=B2/=E6=9A=B4=E5=87=BB/=E5=A4=A7=E5=A5=B6/?=
  =?UTF-8?q?=E7=BE=A4=E7=9B=BE/=E5=85=89=E5=88=83/makeDamageLock/=E6=96=B0?=
  =?UTF-8?q?=E6=98=9F=EF=BC=89?=
 MIME-Version: 1.0
@@ -20,7 +20,7 @@ Content-Transfer-Encoding: 8bit
  2 files changed, 42 insertions(+), 22 deletions(-)
 
 diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
-index e2c8138..01a6a9f 100644
+index e2c8138d4..01a6a9f3a 100644
 --- a/apps/core/card/yomi_pack_core.js
 +++ b/apps/core/card/yomi_pack_core.js
 @@ -759,14 +759,17 @@ export default {
@@ -45,7 +45,7 @@ index e2c8138..01a6a9f 100644
  					delete player.storage.yomi_guangren_used;
  					return;
 diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
-index e84ccd4..1703a90 100644
+index e84ccd41a..1703a9002 100644
 --- a/apps/core/character/yomi_char_ba/skill.js
 +++ b/apps/core/character/yomi_char_ba/skill.js
 @@ -1690,8 +1690,8 @@ function makeDamageLock(id, flag) {

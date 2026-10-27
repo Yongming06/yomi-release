@@ -1,0 +1,40 @@
+From aebab4f621695c774ffc8a6cec738a91298a5b0a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 17:29:01 +0800
+Subject: [PATCH 052/150] =?UTF-8?q?fix(config):=20=E8=BA=AB=E4=BB=BD?=
+ =?UTF-8?q?=E5=9C=BA=E9=A6=96=E5=B1=8F=E5=80=99=E9=80=89=E5=81=8F=E5=A4=9A?=
+ =?UTF-8?q?=E7=9A=84=E7=9C=9F=E5=87=B6=E2=80=94=E2=80=94=E5=BC=95=E6=93=8E?=
+ =?UTF-8?q?=E8=AF=BB=20choice=5F<=E8=BA=AB=E4=BB=BD>=EF=BC=88identity.js:2?=
+ =?UTF-8?q?237=20get.config(\choice=5F\\)=EF=BC=89=EF=BC=8C=E8=80=8C?=
+ =?UTF-8?q?=E9=85=8D=E7=BD=AE=E9=87=8C=E5=8F=AA=E6=9C=89=20choice=20?=
+ =?UTF-8?q?=E5=AD=97=E5=85=B8=EF=BC=88=E5=BC=95=E6=93=8E=E4=B8=8D=E8=AF=BB?=
+ =?UTF-8?q?=EF=BC=89=E2=86=92=20num=3Dundefined=20=E2=86=92=20=E5=85=A8?=
+ =?UTF-8?q?=E6=B1=A0=E5=88=97=E5=87=BA=EF=BC=9B=E7=8E=B0=E5=86=99=E5=85=A5?=
+ =?UTF-8?q?=20choice=5Fzhu=3D3/choice=5Fzhong=3D4/choice=5Fnei=3D5/choice?=
+ =?UTF-8?q?=5Ffan=3D3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/game/config.json | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/game/config.json b/apps/core/game/config.json
+index 54db4f645..49afd27c1 100644
+--- a/apps/core/game/config.json
++++ b/apps/core/game/config.json
+@@ -381,7 +381,12 @@
+       },
+       "show_identity": true,
+       "difficulty": "normal",
+-      "dierestart": true
++      "dierestart": true,
++      "choice_zhu": 3,
++      "choice_zhong": 4,
++      "choice_nei": 5,
++      "choice_fan": 3,
++      "choice_commoner": 3
+     },
+     "guozhan": {
+       "difficulty": "normal",

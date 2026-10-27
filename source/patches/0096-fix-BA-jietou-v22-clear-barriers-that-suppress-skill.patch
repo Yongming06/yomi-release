@@ -1,0 +1,45 @@
+From b64d3818a721778dc174e8cba2006e280dba8a23 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 12:46:01 +0800
+Subject: [PATCH 096/150] fix(BA): jietou v22 - clear barriers that suppress
+ skill buttons
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index aa17cf18b..c722f0cae 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3661,9 +3661,30 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 			//   `if (event.skill || …) return;` 会让**整个技能按钮区不生成**（玩家只会看到牌）。
+ 			// yomiJietouV18（C）：用 filterCard 挡住「未选技能就直接出牌」，选中技能后放行，
+ 			//   这样复制来的主动技自己的选牌流程照常工作。
++			// yomiJietouV22（A）：清掉会让 check.js:158 短路的三类拦截态，
++			//   否则引擎**不会生成技能按钮**（截图里整个按钮区为空就是这个原因）。
++			try {
++				delete _status.noconfirm;
++				if (ui.selected) {
++					ui.selected.cards = [];
++					ui.selected.targets = [];
++				}
++				if (typeof game.uncheck === "function") game.uncheck();
++			} catch (e) {
++				console.error("[姐头·诊断] 清理前置态失败：", e);
++			}
++			// yomiJietouV22（B）：把三个短路条件落盘，便于下次直接定案
++			console.error(
++				"[姐头·诊断] 弹出前状态：",
++				"event.skill=", (_status.event && _status.event.skill) || null,
++				"_status.noconfirm=", !!_status.noconfirm,
++				"event.noconfirm=", !!(_status.event && _status.event.noconfirm),
++				"noSelected=", typeof get.noSelected === "function" ? get.noSelected() : "n/a",
++			);
+ 			const res = await owner.chooseToUse({
+ 				prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】（请点下面的技能按钮来发动）`,
+ 				filterCard: (card, player, event) => !!(event && event.skill),
++				noconfirm: false,
+ 			});
+ 			console.error("[姐头] 原主侧 chooseToUse 结果：", res && res.bool, res && res.skill);
+ 		} finally {

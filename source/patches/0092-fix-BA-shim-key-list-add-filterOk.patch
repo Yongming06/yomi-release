@@ -1,0 +1,23 @@
+From 0397c79300e2bd30f1965e3eff697f7ce91f9a9b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 12:01:49 +0800
+Subject: [PATCH 092/150] fix(BA): shim key list add filterOk
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 0c27cd401..d08686ffc 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3345,7 +3345,8 @@ const YOMI_SHIM_KEYS = [
+ 	"position",
+ 	"filterTarget",
+ 	"selectTarget",
+-	"filterTargetCards",
++	"filterTargetCards",
++	"filterOk", // v18：离间等技能靠它约束「已选牌数/目标数」
+ 	"line",
+ 	"complexCard",
+ 	"selectCard2",

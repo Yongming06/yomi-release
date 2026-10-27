@@ -1,0 +1,77 @@
+From 5e923285e6b172b818ea92a7b5294cd5a6f5f785 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 22:54:19 +0800
+Subject: [PATCH 145/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha06=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fcrossover.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_crossover.js | 30 ++++++++++++++++++++++-----
+ 1 file changed, 25 insertions(+), 5 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 37f88ecfd..88bcd0680 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -41,6 +41,23 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 
+ export const type = "card";
+ 
++/**
++ * ——— 本次「实际能回复的体力」———
++ * 引擎 `recover` 的 content 会把 num 夹到 `maxHp - hp`（`content.ts:12229-12234`），
++ * 也就是说**体力已满时回复不成立**。伊格诺斯之翼要把「回复」改成「等量伤害」，
++ * 所以这里自己先算出实际回复量：
++ *   · 满血 ⇒ 0 ⇒ 技能**不触发**（卡面「（体力已满时不触发。）」就是这条）；
++ *   · 受伤 1 点、回复 3 点 ⇒ 实际只回 1 点 ⇒ 造成的伤害也应是 1 点。
++ */
++function yomiHealAmount(num, player) {
++	const want = typeof num === "number" ? num : 0;
++	const room = (player.maxHp || 0) - (player.hp || 0);
++	if (want <= 0 || room <= 0) {
++		return 0;
++	}
++	return Math.min(want, room);
++}
++
+ /**
+  * ——— 自建「耐久」子系统（引擎无原生字段，手册 §二）———
+  * 先例：`apps/core/card/extra.js:26` `card.storage.used = 0;`、
+@@ -1149,8 +1166,10 @@ export default {
+ 				if (triggername === "recoverBegin") {
+ 					// 【2026-10-27 创作者裁定·极端局面】「改为对一名其他角色造成伤害」在**没有可选目标**时
+ 					//   （例如场上只剩自己和正在休整的角色）⇒ **效果空发**：回复被吃掉、也不造成伤害。
+-					//   所以这里不再"无目标就回退正常回复"，只要回复量 >0 就接管。
+-					return (event.num || 0) > 0;
++					//   所以这里不再"无目标就回退正常回复"，只要**实际能回复的体力** >0 就接管。
++					// ⚠️ 「体力满时不触发」：引擎 `recover` 的 content 会把 num 夹到 `maxHp - hp`
++					//   （`content.ts:12229-12234`），满血时实际回复量是 0 ⇒ 本技能不触发（卡面已注明）。
++					return yomiHealAmount(event.num, player) > 0;
+ 				}
+ 				// damageAfter 分支：只认「你使用的普通【杀】」造成的伤害
+ 				if (!event.card || get.name(event.card) !== "sha") {
+@@ -1163,7 +1182,8 @@ export default {
+ 			},
+ 			async content(event, trigger, player) {
+ 				if (event.triggername === "recoverBegin") {
+-					const num = trigger.num || 0;
++					// 「等量」= 本次**实际**能回复的体力（满血时会被引擎夹成 0 ⇒ 本技能不触发，卡面已注明）
++					const num = yomiHealAmount(trigger.num, player);
+ 					if (num <= 0) {
+ 						return;
+ 					}
+@@ -2190,10 +2210,10 @@ export default {
+ 		yomi_yigenuosi_zhiyi: "伊格诺斯之翼",
+ 		yomi_yigenuosi_zhiyi_bg: "翼",
+ 		yomi_yigenuosi_zhiyi_info:
+-			"每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害。你的普通【杀】具有吸血。",
++			"每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害。你的普通【杀】具有吸血。（补充说明：体力已满时不触发。）",
+ 		yomi_yigenuosi_zhiyi_skill: "伊格诺斯之翼",
+ 		yomi_yigenuosi_zhiyi_skill_info:
+-			"锁定技，每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害；你的普通【杀】具有吸血。",
++			"锁定技，每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害；你的普通【杀】具有吸血。（补充说明：体力已满时不触发。）",
+ 
+ 		yomi_monengbao: "魔能爆",
+ 		yomi_monengbao_bg: "爆",

@@ -1,0 +1,98 @@
+From 8d479642f480bfec965cee5d1613b3625d4abefc Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 14:19:09 +0800
+Subject: [PATCH 104/150] fix(BA): jietou v31 - keep the control session open
+ across cost->content
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 64 +++++++++++++----------
+ 1 file changed, 36 insertions(+), 28 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 754e3d6f3..c2e0ded77 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3404,33 +3404,41 @@ function yomiJietouLoseCopy(player) {
+ let yomiJietouSwapDepth = 0;
+ let yomiJietouSwapPrev = null;
+ 
+-// yomiJietouV20：握权会话（带深度计数）。
+-//   cost 阶段 enter(owner) 后**保持**握权（若 cost 被取消则 leave(true) 立即归位）；
+-//   content 阶段再次 enter 时发现已在握权 → 不重复切换；结束时 leave(true) 归位。
+-//   这样一次发动只切一次/归位一次（复查指出旧写法会切 4 次、画面抖动，且嵌套会互相抹记号）。
+-async function yomiJietouRunAs(owner, fn, keep) {
++// yomiJietouV20：握权会话（带深度计数）。
++//   cost 阶段 enter(owner) 后**保持**握权（若 cost 被取消则 leave(true) 立即归位）；
++//   content 阶段再次 enter 时发现已在握权 → 不重复切换；结束时 leave(true) 归位。
++//   这样一次发动只切一次/归位一次（复查指出旧写法会切 4 次、画面抖动，且嵌套会互相抹记号）。
++async function yomiJietouRunAs(owner, fn, keep) {
+ 	if (_status.auto || !game.swapPlayer || game.me === owner) {
+ 		// yomiJietouV30：不再静默 —— 外部要能区分「没切」与「不需要切」
+ 		console.error("[姐头·诊断] 不切操作权：",
+ 			"auto=", !!_status.auto, "hasSwap=", !!game.swapPlayer, "alreadyOwner=", game.me === owner,
+ 			"game.me=", game.me && game.me.name, "owner=", owner && owner.name);
+ 		return await fn();
+-	}
+-	yomiJietouSwapDepth = (yomiJietouSwapDepth || 0) + 1;
+-	const first = yomiJietouSwapDepth === 1;
+-	if (first) {
+-		yomiJietouSwapPrev = game.me;
+-		_status.yomiJietouSwapFrom = game.me;
+-		game.swapPlayer(owner);
+-	}
+-	try {
+-		return await fn();
+-	} finally {
+-		yomiJietouSwapDepth--;
+-		if (!keep && yomiJietouSwapDepth === 0) yomiJietouSwapRestore();
+-	}
+-}
+-
++	}
++	yomiJietouSwapDepth = (yomiJietouSwapDepth || 0) + 1;
++	const first = yomiJietouSwapDepth === 1;
++	if (first) {
++		yomiJietouSwapPrev = game.me;
++		_status.yomiJietouSwapFrom = game.me;
++		game.swapPlayer(owner);
++	}
++	try {
++		return await fn();
++	} finally {
++		// yomiJietouV31：keep=true 表示「本次调用结束后继续握权」——此时**不能**减 depth，
++		//   否则下一阶段（content）会误判为新会话，把「当前已是原主的视角」当成还原目标，
++		//   导致结算后视角停在原主、且引擎把莉音当托管自动出牌（2026-10-11 实机）。
++		if (!keep) {
++			yomiJietouSwapDepth--;
++			if (yomiJietouSwapDepth <= 0) {
++				yomiJietouSwapDepth = 0;
++				yomiJietouSwapRestore();
++			}
++		}
++	}
++}
++
+ /**
+  * yomiJietouV21（②）：同一时机下复制技能优先 —— 需要时临时禁掉**原主的那一个原技能**。
+  *   · 必发技：复制件存在期间就禁（用户规则「必发技只会有莉音发动」）
+@@ -3448,13 +3456,13 @@ function yomiJietouSuppressOriginal(owner, copied, durative) {
+ 	}
+ }
+ 
+-/** 归位（只由最外层会话或显式调用） */
+-function yomiJietouSwapRestore() {
+-	const prev = yomiJietouSwapPrev;
+-	yomiJietouSwapPrev = null;
+-	delete _status.yomiJietouSwapFrom;
+-	if (prev && game.me !== prev && game.swapPlayer) game.swapPlayer(prev);
+-}
++/** 归位（只由最外层会话或显式调用） */
++function yomiJietouSwapRestore() {
++	const prev = yomiJietouSwapPrev;
++	yomiJietouSwapPrev = null;
++	delete _status.yomiJietouSwapFrom;
++	if (prev && game.me !== prev && game.swapPlayer) game.swapPlayer(prev);
++}
+ 
+ 
+ /** 玩家代理：数据读原主，选择给你 */

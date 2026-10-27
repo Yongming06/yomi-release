@@ -1,7 +1,7 @@
 From 1ae51f8fbd3a3164b88a473325a14203961e5828 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 18:58:54 +0800
-Subject: [PATCH 21/37] =?UTF-8?q?fix:=20=E9=AB=98=E5=A4=A9=E5=85=89?=
+Subject: [PATCH 021/150] =?UTF-8?q?fix:=20=E9=AB=98=E5=A4=A9=E5=85=89?=
  =?UTF-8?q?=E7=8E=AF=E6=94=B9=E7=94=A8=20mod=20=E8=87=AA=E5=A4=B1=E6=95=88?=
  =?UTF-8?q?=EF=BC=88=E6=A0=B9=E4=BF=AE=EF=BC=89+=20=E4=B8=BB=E4=BA=BA=20fo?=
  =?UTF-8?q?rceDie=EF=BC=9B=E5=90=8C=E6=97=8F=20BA=20=E7=BE=A4=E7=9B=BE/?=
@@ -19,7 +19,7 @@ Content-Transfer-Encoding: 8bit
  2 files changed, 27 insertions(+), 6 deletions(-)
 
 diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
-index 1703a90..d47d0c0 100644
+index 1703a9002..d47d0c04e 100644
 --- a/apps/core/character/yomi_char_ba/skill.js
 +++ b/apps/core/character/yomi_char_ba/skill.js
 @@ -2605,6 +2605,8 @@ const skillsBatch02 = {
@@ -41,7 +41,7 @@ index 1703a90..d47d0c0 100644
  		filter(event, player, triggername) {
  			const caster = player.storage.yomi_ba_pojia3_caster;
 diff --git a/apps/core/character/yomi_char_genshin/skill.js b/apps/core/character/yomi_char_genshin/skill.js
-index 0fcc5e8..bc0fb75 100644
+index 0fcc5e842..bc0fb7519 100644
 --- a/apps/core/character/yomi_char_genshin/skill.js
 +++ b/apps/core/character/yomi_char_genshin/skill.js
 @@ -439,6 +439,11 @@ const skills = {

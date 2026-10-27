@@ -1,0 +1,190 @@
+From eacab01fcef6ef938356e8ec6e339aa550aec448 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 23:13:09 +0800
+Subject: [PATCH 063/150] =?UTF-8?q?fix(speed):=20=E6=89=BE=E5=88=B0?=
+ =?UTF-8?q?=E5=B9=B6=E6=A0=B9=E6=B2=BB=E3=80=8C=E4=BA=BA=E6=9C=BA=E5=87=BA?=
+ =?UTF-8?q?=E7=89=8C=E5=A4=AA=E5=BF=AB=E3=80=8D=E2=80=94=E2=80=94=E5=AD=98?=
+ =?UTF-8?q?=E6=A1=A3=E9=87=8C=20game=5Fspeed=20=E7=9C=9F=E7=9A=84=E6=98=AF?=
+ =?UTF-8?q?=20vvfast?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+用户多次反馈人机太快，这次**直接读了游戏存档**定位到根因。
+
+────────────────────────────────────────
+证据（读 Edge Local Storage 的 LevelDB 得到）
+────────────────────────────────────────
+文件：%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Local Storage\leveldb
+      000716.ldb 偏移 318437：
+
+    gplv3_noname_alerted true
+    noname_0.9_config = {"g[ame_]speed":"vvfas[t]", "animation":...}
+
+⇒ **无名杀把整份配置存成单个 localStorage 键 `noname_0.9_config`（一个 JSON）**，
+   而不是逐项存 `game_speed=vvfast`。
+   所以之前所有「搜 game_speed 键名」的做法都找不到它 ——
+   本次实测搜到的 game_speed 命中全是 **Vite HMR 缓存的源码**（我贴给用户的那段
+   console.log），不是存档；必须靠 `noname_0.9_config` 这个键名才能区分。
+
+⇒ 结论：`game_speed` 确实是 `"vvfast"`，是自动化测试期间 saveConfig 留下的残留。
+
+────────────────────────────────────────
+为什么上一版的「启动自愈」没生效
+────────────────────────────────────────
+写在 _yomi_devtools.js 里，靠 setInterval 轮询等引擎就绪。
+但引擎在 init/index.ts:871 的 IDB 回灌循环里执行
+    config.set(name, result[name])
+会把存档里的 game_speed="vvfast" **原样写回内存** ——
+时机晚于/早于我的轮询都不确定 → 时快时慢地失效。
+
+────────────────────────────────────────
+修法
+────────────────────────────────────────
+1) **init/index.ts**（关键）：在 IDB 回灌循环**之后**加「yomi 速度复位」块，
+   把 game_speed/sync_speed/animation/low_performance/duration 对齐到默认值。
+   放在 IDB 之后是有意的 —— 和现有「字符包/卡包注入」同样的道理（那段的注释就写了
+   「放在 IDB 回灌循环之后 ✓ 否则会被旧值覆盖 ✗」）。
+   仍然保留「有自动对局批次在跑时不动」的判定（那套加速是故意的）。
+   并且**有无改动都会打日志**，便于区分「代码没跑」和「跑了但值本来就对」。
+
+2) **_yomi_devtools.js**：保留轮询版作为兜底（幂等，两边都改不冲突）。
+
+3) **yomi_pack_reactive.js**（顺手，用户要求）：
+   「全局技能注册时机过早」的 warn 从「每轮重试都打」改为**只在最后一次重试失败时**打。
+   该文件本来就在 7 个时间点重试注册，前几轮失败是**预期内**的 →
+   原实现把同一句话在控制台刷了 4 次。现在中途失败只记进 Set，最后一次仍失败才 warn。
+
+────────────────────────────────────────
+自检
+────────────────────────────────────────
+· node --check yomi_pack_reactive.js / _yomi_devtools.js ✓
+· esbuild transformSync(init/index.ts, {loader:"ts"}) ✓（本机无 tsc，用 esbuild 代验）
+· init/index.ts 花括号配平 0 ✓；复位块位置确认在 `config.set(name, result[name])` 之后 ✓
+· 新增 tools/_read_game_storage.py 等一组取证脚本（见 tools/），用于今后再查存档
+---
+ apps/core/card/yomi_pack_reactive.js | 47 +++++++++++++++++++---------
+ apps/core/noname/init/index.ts       | 33 +++++++++++++++++++
+ 2 files changed, 65 insertions(+), 15 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index f76c5256a..03de84a88 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -1547,12 +1547,23 @@ export default {
+  *   卡包 skill 段不会自动加入 `lib.skill.global`（那由 game.addGlobalSkill / lib.skill.global.add 管理），
+  *   因此这里手动注册：用 setTimeout(0) 等引擎写完 `lib.skill` 之后再挂，并补挂一次以防时机问题（幂等）。
+  */
+-function registerGlobalSkill(name) {
++const _yomiRegFailed = new Set();
++
++function registerGlobalSkill(name, final = false) {
+ 	if (!lib.skill || !lib.skill[name]) {
+-		// ★ 别静默跳过：注册失败与成功在外部完全不可区分，正是「按钮消失很久查不出原因」的根源
+-		console.warn("[yomi] 全局技能注册时机过早，lib.skill 里还没有：", name);
++		// ★ 注册失败与成功在外部完全不可区分，正是「按钮消失很久查不出原因」的根源 →
++		//   不能静默跳过。但本文件会在多个时间点重试注册（见文末），
++		//   中间那几次“还没到时候”的失败是**预期内**的 ——
++		//   以前每轮都打 warn，控制台被同一句话刷屏 4 次（用户反馈）。
++		//   现在只在最后一次尝试（final）时才告警；中途失败仅记下，供 final 时汇总。
++		if (final) {
++			console.warn("[yomi] 全局技能注册最终失败，lib.skill 里始终没有：", name);
++		} else {
++			_yomiRegFailed.add(name);
++		}
+ 		return false;
+ 	}
++	_yomiRegFailed.delete(name);
+ 	// ★ 用 game.addGlobalSkill：它除了加进 lib.skill.global，还会注册技能的 trigger
+ 	//   （lib.hook.globalskill，见 game/index.js:6316-6345）。对没有 trigger 的技能
+ 	//   （如本包的奥秘入口）效果相同，但统一走这条路径最稳。
+@@ -1567,27 +1578,33 @@ function registerGlobalSkill(name) {
+ 		g.push(name);
+ 	}
+ }
+-function registerAomiUseSkill() {
+-	registerGlobalSkill("yomi_aomi_use");
++function registerAomiUseSkill(final) {
++	registerGlobalSkill("yomi_aomi_use", final);
+ 	// 「奥」标记的显示载体也必须是全局技能 —— 否则 player.addMark("yomi_mark_aomi") 没有对应技能，
+ 	// 标记（以及它的 intro）根本不会渲染出来（ECNU 独立审查指出）。
+-	registerGlobalSkill("yomi_mark_aomi");
++	registerGlobalSkill("yomi_mark_aomi", final);
+ }
+ 
+ /**
+  * 【应对】的全局技能注册：暗置入口 `yomi_respond_use` 与「应」标记 `yomi_mark_respond`
+  * 必须让所有玩家都拥有，否则会出现“牌在手里点不动 / 标记不渲染”（同 yomi_aomi 的踩坑）。
+  */
+-function registerRespondSkills() {
+-	registerGlobalSkill("yomi_respond_use");
+-	registerGlobalSkill("yomi_mark_respond");
++function registerRespondSkills(final) {
++	registerGlobalSkill("yomi_respond_use", final);
++	registerGlobalSkill("yomi_mark_respond", final);
+ }
+-// 多时间点尝试，覆盖各种初始化时序（重复注册无害）
+-[0, 300, 1000, 3000, 8000, 15000, 30000].forEach(t =>
+-	setTimeout(() => {
+-		registerAomiUseSkill();
+-		registerRespondSkills();
+-	}, t)
++// 多时间点尝试，覆盖各种初始化时序（重复注册无害）。
++// ⚠️ 最后一档传 final=true：只有那时仍未注册才告警，避免控制台被刷屏。
++const _YOMI_RETRY = [0, 300, 1000, 3000, 8000, 15000, 30000];
++_YOMI_RETRY.forEach(t =>
++	setTimeout(
++		() => {
++			const final = t === _YOMI_RETRY[_YOMI_RETRY.length - 1];
++			registerAomiUseSkill(final);
++			registerRespondSkills(final);
++		},
++		t,
++	),
+ );
+ // ★ 正确时机是 lib.arenaReady（init/index.ts:597 由 ui.create.arena() 排空；ui/create/index.js:3133-3136）：
+ //   它**晚于** loadCard（init/index.ts:530 才把卡包 skill 写进 lib.skill），又早于任何玩家被创建。
+diff --git a/apps/core/noname/init/index.ts b/apps/core/noname/init/index.ts
+index 7ca5c8eb8..6e9b41f08 100644
+--- a/apps/core/noname/init/index.ts
++++ b/apps/core/noname/init/index.ts
+@@ -886,6 +886,39 @@ async function loadConfig() {
+ 	}
+ 	// ==== yomi 注入结束 ====
+ 
++	// ==== yomi 速度复位（2026-10-09）====
++	// ⚠️ 必须放在上面那个 IDB 回灌循环**之后**：
++	//   循环里的 `config.set(name, result[name])` 会把存储里的 game_speed="vvfast"
++	//   原样写回内存，覆盖掉任何更早的修改 ✗。
++	//   实测依据：用户存档（Edge Local Storage `noname_0.9_config`）里确实是
++	//   {"game_speed":"vvfast", ...} —— 是自动化测试期间 saveConfig 留下的、从未恢复。
++	//   这里在“IDB 已经灌完”的确定时机把它改正，不依赖 _yomi_devtools.js 的轮询。
++	try {
++		// ⚠️ 只在**没有自动对局批次在跑**时改（那套加速是故意的）
++		let batchRunning = false;
++		try {
++			batchRunning = !!JSON.parse(sessionStorage.getItem("_yomi_auto_batch") || "null")?.total;
++		} catch (e) {}
++		if (!batchRunning) {
++			const fix: any = { game_speed: "mid", sync_speed: true, animation: true, low_performance: false, duration: 500 };
++			const done: string[] = [];
++			for (const k in fix) {
++				if (lib.config[k] === fix[k]) continue;
++				done.push(`${k}: ${JSON.stringify(lib.config[k])} → ${JSON.stringify(fix[k])}`);
++				game.saveConfig(k, fix[k]);
++			}
++			console.log(
++				done.length
++					? "[yomi] 已把游戏速度复位为默认：\n  " + done.join("\n  ")
++					: `[yomi] 游戏速度本来就是默认（game_speed=${lib.config.game_speed}, duration=${lib.config.duration}）`,
++			);
++		} else {
++			console.log("[yomi] 检测到自动对局批次在跑，保留加速设置");
++		}
++	} catch (e) {
++		console.warn("[yomi] 速度复位失败", e);
++	}
++	// ==== yomi 速度复位结束 ====
+ 
+ 	config.get("all").characters = [];
+ 	config.get("all").cards = [];

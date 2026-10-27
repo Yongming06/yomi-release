@@ -1,0 +1,30 @@
+From a565499d0600041ed167e59b23c28e42a6a0a7c7 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 16:47:50 +0800
+Subject: [PATCH 122/150] fix(BA): jietou v53 - keep target fields on enable
+ shell
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index a84c5fd02..be94151c4 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3967,12 +3967,12 @@ function yomiJietouArm(operator, owner, copied) {
+ 		//   代价改由壳的 content **向原主收取**（用户口径：处理看原主、操作看莉音）。
+ 		shim.discard = false;
+ 		shim.lose = false;
++		// yomiJietouV53：**只删「代价」类字段**（filterCard/selectCard/position）—— 让引擎不向莉音收代价；
++		//   **目标类字段必须保留**（filterTarget/selectTarget/filterOk）：否则引擎不会问目标，
++		//   技能自己的 content 读 event.target 就是 undefined（实机：宴诛 yijiang/skill.js:8010 崩溃）。
+ 		delete shim.filterCard;
+ 		delete shim.selectCard;
+ 		delete shim.position;
+-		delete shim.filterTarget;
+-		delete shim.selectTarget;
+-		delete shim.filterOk;
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",

@@ -1,0 +1,1655 @@
+From b8301eb6f9bcd43e0247421ce47f32194a20b917 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 17 Oct 2026 00:32:23 +0800
+Subject: [PATCH 128/150] =?UTF-8?q?=E3=80=90=E6=95=B4=E7=90=86=E3=80=91?=
+ =?UTF-8?q?=E5=B0=86=E4=BA=A4=E6=8E=A5=E6=96=87=E6=A1=A3=E4=B8=8E=E6=8F=90?=
+ =?UTF-8?q?=E7=A4=BA=E8=AF=8D=E7=A7=BB=E5=87=BA=20noname=20=E4=BB=93?=
+ =?UTF-8?q?=E5=BA=93=E8=87=B3=20=5FDocs=20=E6=96=87=E4=BB=B6=E5=A4=B9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ ...-2026-10-16-事不过三封印与六卡修复会战.md  | 179 -----
+ 交接文档-yomi_pack_sanguo-事不过三-v9.md      | 234 ------
+ 交接文档-yomi_pack_sanguo-事不过三与严颜.md   | 309 -------
+ 交接文档-游戏牌现状档案-2026-10-16.md         | 755 ------------------
+ 新会话提示词-事不过三v9实机验证.md            |  76 --
+ 新会话提示词-六卡修复后实机测试.md            |  40 -
+ 6 files changed, 1593 deletions(-)
+ delete mode 100644 交接文档-2026-10-16-事不过三封印与六卡修复会战.md
+ delete mode 100644 交接文档-yomi_pack_sanguo-事不过三-v9.md
+ delete mode 100644 交接文档-yomi_pack_sanguo-事不过三与严颜.md
+ delete mode 100644 交接文档-游戏牌现状档案-2026-10-16.md
+ delete mode 100644 新会话提示词-事不过三v9实机验证.md
+ delete mode 100644 新会话提示词-六卡修复后实机测试.md
+
+diff --git a/交接文档-2026-10-16-事不过三封印与六卡修复会战.md b/交接文档-2026-10-16-事不过三封印与六卡修复会战.md
+deleted file mode 100644
+index 6a16b8fa9..000000000
+--- a/交接文档-2026-10-16-事不过三封印与六卡修复会战.md
++++ /dev/null
+@@ -1,179 +0,0 @@
+-# 交接文档 · 2026-10-16 · 事不过三封印 与 六张游戏牌修复会战
+-
+-> 承接文档：`交接文档-游戏牌现状档案-2026-10-16.md`（本轮同期的**逐轮战报**，§一~§十六，含每次修复的源码依据）
+-> 封印档案：`_yomi_seal_archive.md`（工作区根目录，§七 代码级封印记录）
+-> 本文件 = **总交接**：环境 / 工具坑 / 六卡档案 / 引擎铁律 / 方法论复盘 / 遗留待办 / 下轮测试口径
+-
+----
+-
+-## 〇 · 一页速览
+-
+-| 项 | 状态 |
+-|---|---|
+-| 封印 | **曹氏兵法：事不过三** 全链路（卡定义 / 4 装备技能 / 翻译 / 牌堆登记 / 全局注册）已用块注释永久封印，横幅 5 处、尾标 4 处，原代码逐字保留可解封 |
+-| 修好并通过实测 | **倾城而出** ✅ · **埃辛诺斯壁垒（+耐久显示）** ✅ · **世界之树的嫩枝** ✅ · **给主公道喜** ✅ · **恐惧战马** ✅ · **守护者的力量** ✅（创作者确认：链式传递 + 无伤害锦囊不中断，符合设计） |
+-| 顺手修好但**未经创作者实测** | 圣徒泽瑞拉 · 限一锁鸟 · 灰流丽之笑 · 净化的碎片（四张此前"静默死卡"，见 §四） |
+-| 涉及文件 | `apps/core/card/yomi_pack_sanguo.js`（1503 行）· `apps/core/card/yomi_pack_crossover.js`（1221 行）· `.dsh-agents/oldfox.md`（换 Key 1 行） |
+-| git | **未提交**（工作树干净可 `git diff` 复核） |
+-| 诊断脚手架 | **已全部拆除**（观察者探针 / 诊断行 / 「守」标记 / 管道日志 —— 见 §六） |
+-| 未做 | 恐惧战马"被销毁"路径的标记兜底 · `yomi_pack_meme.js` 的雷神同类隐患 · 其余包的同族审计 · CSV 文案同步 |
+-
+----
+-
+-## 一 · 环境与运行链路（先读这段，能省一小时）
+-
+-| 项 | 事实 |
+-|---|---|
+-| 工作区 | `D:\Documents\dsh-YMCG003.online-agent\noname` —— **这是授权根**，它的父目录不可写（见 §二.1） |
+-| 启动 | 工作区根 `启动无名杀.bat`：Vite(8081) + FS 服务 `--dirname=../../apps/core` ⇒ **游戏直接读 `apps/core` 源码**，改完**刷新页面**即生效，无需构建 |
+-| 不要读 | `apps/core/dist/**`（gitignored 的旧构建产物，落后于源码）、`*.bak-*`（历史手工备份，不会被加载） |
+-| 卡包注册 | `apps/core/game/config.json` 的 `cards` 数组含 `yomi_pack_sanguo` / `yomi_pack_crossover` 等 7 包 |
+-| 测试角色 | `apps/core/character/yomi_char_test/`（"测试专员一"）：`调度`（从牌堆/弃牌堆/他人区域取现成牌进手，`:131` 日志"调用了"）、授牌、挂应对、指挥、伤害等；**它只接受 `lib.card` 里存在的名字**（`:262/:280`）⇒ 用它拿到的牌都是真卡 |
+-| 战报面板 | 新日志在**上方**（自上而下 = 新→旧），排查时先看最上面几行 |
+-
+----
+-
+-## 二 · 工具链的坑（本次实际被咬过的，逐条给解）
+-
+-### 2.1 写文件的边界
+-- **授权工作区根 = `noname`**；写它的父目录（如 `tools/`、根目录 md）会被自动审批**硬拒**「outside the authorized workspace root」。例外：用户在消息里**明确点名该路径**（如"文档放在 D:\...\_yomi_seal_archive.md"）才放行。
+-- **`edit` 工具（锚点式）在本次环境被硬拒**（"mutation target is missing or unreadable"），绝对/相对路径都不行。
+-- **首选替代：`ops_replace`**（`path` 支持绝对路径、**不需要预读**、返回 matched/changed + revision）。⚠️ **它的 `pattern` 是字面量字符串，不是正则** —— 写 `\*\*` 这种转义会直接失配（本次踩过）。
+-- `str_replace_editor` 可用，但**每次写操作前都要重新 `view`**（写一次即失效，报 `E_BLIND_REPLACE`），不适合批量改。
+-- **bash 里 heredoc 跑 python 会被拒**（`python - <<EOF`）；`python -c "…"` 单行可用。要落脚本就写进 `noname/` 内。
+-
+-### 2.2 命令与网络
+-- `pwsh` 工具偶发**审批超时自动拒绝**（不是策略拒绝）；换 `bash` 或 `ops_bash` 往往就过。
+-- 访问 `C:\Users\zdp07\.dsh\**`（用量账本、会话日志）会被沙箱拒绝（"resolves outside the workspace"）。
+-
+-### 2.3 子代理（ECNU 通道）
+-- 三个子代理的 provider **写死在各自的 `.dsh-agents/*.md` 里**：
+-  `oldfox → ecnu-yhx`、`rubber-duck → ecnu-chy`、`workhorse → ecnu-ct`；第 4 把 Key **`ecnu` 空着**。
+-- **429 限流 ≠ 额度耗尽**：本次 oldfox 连挂两次 429，把它的 `model:` 改成 `ecnu/ecnu-max` 后**立刻跑通**。
+-  重分/换回：`pwsh -File tools\ecnu_quota_pick.ps1 -Retarget .dsh-agents\oldfox.md`
+-  或 `-Distribute @('…oldfox.md','…rubber-duck.md','…workhorse.md')`。
+-- 视觉：`modlens` 未配置；`rubber-duck` 读不到工作区外的附件路径 ⇒ **截图内容以创作者在消息里贴的日志/说明为准**（本次 OCR 曾把「梅花2」读成「黑桃2」，一度误导排查 ✗）。
+-
+----
+-
+-## 三 · 六张卡的完整档案（症状 → 根因 → 修法）
+-
+-> 每条的"依据"都是引擎源码行号，可复核。文件简写：`cro`=`yomi_pack_crossover.js`，`san`=`yomi_pack_sanguo.js`。
+-
+-### 3.1 曹氏兵法：倾城而出（`san` · 修好后实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| 装备后"没效果"；用完【杀】它自己弃掉；对方还能出【闪】 | ①「弃牌阶段弃光手牌」**从未生效**：旧实现在 `phaseDiscardBegin` 写 `trigger.num`，但 phaseDiscard 的 content 第一行就 `event.num = player.needsToDiscard()` 覆盖（`content.ts:5104`），且 `num<=0` 时整个阶段 `event.finish()`（`:5105-5107`）⇒ 手牌没弃光 ⇒ 结束阶段手上仍有牌 ⇒ **宝物自弃** ⇒ 效果随之消失<br>② 结束阶段自弃写成了"兜底分支"（不判事件名）<br>③ `nowuxie` 标记打在牌实例上、从不清理 ⇒ 那张实体牌**永久免无懈** | ① 改为**直接执行** `await player.discard(player.getCards("h"))`<br>② 显式判 `event.triggername === "phaseJieshuBegin"`<br>③ 新增 `useCardAfter` 分支摘标记 |
+-
+-### 3.2 埃辛诺斯壁垒（`cro` · 耐久子系统 · 实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| 装备后看不到「耐N」；被顶掉后反而冒出「耐1」 | ① 触发名写的是**裸 `equip`** —— 引擎只发 `<name>Before/Begin/End/After`，裸名不可触发（`gameEvent.ts:247-292`）⇒ 重置与显示分支从未执行；此前还写过一个不存在的 `equipEnd`<br>② 离场分支调 `yomi_syncHpDisplay`，在耐久 >0 时走的是**写标记**分支 ⇒ 被顶掉那一刻把标记画出来 | ① 改 **`equipAfter`**（本体先例 `character/bingshi/skill.js:64`）<br>② 新增 `yomi_clearHpDisplay()`：离场**无条件清标记**<br>③ 判据分支一律用 `event.triggername` / filter 第 3 参（见 §四.1） |
+-| 额外诉求：右键卡牌看耐久 | 引擎无装备角标（`card.markimage` 在本体 `mark()` 里被注释掉 `player.js:10668-10670`） | 卡牌详情是**显示时现场读** `lib.translate[<卡id>_info]`（`get/index.js:5465`）⇒ 新增 `yomi_setCardInfo()`：耐久变化时把该文案改写为"…+当前耐久：N"，离场还原（`game.broadcastAll` 同步） |
+-
+-### 3.3 世界之树的嫩枝（`cro` · 实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| 登场技不弃牌、耐久不显示、亡语不触发 | 同 3.2 的"裸 `equip`"+"离场写标记"两处 | 同上；并把"失耐久"按创作者要求**改设计**：`(在任意你指定的时刻)` → **「结束阶段，你失去1点耐久度。」**（必发、不再询问），卡面 `_info` 同步；钩子改 `phaseJieshuBegin` |
+-| 登场技的弃牌要求"我自己选" | 旧实现自动弃前两张 | 改 `chooseToDiscard({ position:"h", selectCard:[n,n], forced:true, prompt })` |
+-| 亡语口径 | 创作者定义：**只有被弃置才触发**，被【顺手牵羊】拿走不算；顶替/过河拆桥/耐久归零都算 | 判据＝沿事件链 `event.getParent("lose")?.type`：`undefined` / `"equip"` / `"discard"` = 被弃置 ⇒ 触发；`"gain"`（拿走）/`"use"` = 不触发 |
+-
+-### 3.4 给主公道喜（`san` · 实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| 卡"完全不亮"（窗口机制不可用） | 旧实现只挂 storage 窗口 + 卡级 `enable` 认窗口；而 `cardEnabled` 会把牌包成 `VCard` 再调 `enable`（`library/index.js:11314+`），旧 `enable` 用 `player.getCards("h").includes(card)` 比对**物理牌** ⇒ **恒 false** | 按创作者口径改成**立即弹窗**：其它角色受到其以外角色的伤害后，对每个**手上持有本牌**者 `chooseBool` 询问；**确定** ⇒ `await current.useCard(ownCard, current)`（用真牌走一次使用流程，弃置/窗口清理由卡的 content 完成）；**取消** ⇒ 清窗口 |
+-| 复查发现：确定使用后会留下"死技能" | 卡的 content 先 `removeSkill("..._use")`，观察者随后又 `addSkill` 加回来 ⇒ filter 恒 false 的僵尸技能 | 删掉该 `addSkill`；`ownCard` 取值挪到"置窗口之前" |
+-
+-### 3.5 恐惧战马（`cro` · 实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| 被顶掉后回合结束不装回 | ① 亡语检测挂在**装备技能**的 `loseAfter` 上 —— 装备离场时 `removeEquipTrigger` **先摘掉技能的 trigger**（`player.js:11728-11734`），**紧接着**才触发卡牌级 `onLose`（`:11736-11741`）⇒ 该挂点收不到<br>② 判据用了 `event.type === "lose"`，而被顶替时 type 是 **`"equip"`**（`content.ts:1059/1215`）<br>③ 就算进了复活流程，`player.gain(card,"gain2")` 对**弃牌堆里无归属**的牌是**空转**（用户日志实证：拿完位置仍是 `d`） | ① 检测搬到**卡牌级** `clearLose: true` + `onLose`<br>② 判据改显式白名单（同 3.3）<br>③ 改用 `player.directgain([real])`（本体先例 `character/diy/skill.js:7303`），并兜一手 vcard 包装 `card.cards?.[0] || card`<br>④ 结算技能用 `addSkill` **常驻**挂到玩家身上、结算完自卸（**不能** `addTempSkill(...,{player:"phaseEnd"})`，见 §四.4） |
+-| 被【顺手牵羊】拿走 | 创作者口径：应**不触发** | `lose.type === "gain"` ⇒ 不触发 ✓ 实测符合 |
+-
+-### 3.6 守护者的力量（`cro` · **本轮真修**，实测通过）
+-
+-| 症状 | 根因 | 修法 |
+-|---|---|---|
+-| **三轮"完全没效果"**：用了没反应、没有日志、没有标记，且**不报任何错**；同包其它卡正常 | **这张牌没有任何目标声明，却没写 `notarget: true`** ⇒ 引擎在零目标时直接跳过整张牌的结算：`content.ts:10329 if (targets.length == 0 && !info.notarget) { return; }`，而**卡的结算事件（content）在它下一行 `:10344` 才创建** ⇒ content 永不执行 | 卡定义加 **`notarget: true`**（本体先例：`standard.js:538-546`【闪】）。该字段同时让引擎跳过"选择目标"提示（`content.ts:2635/:2647`） |
+-| 中间那几轮"链上的小坑" | ① `draw` 事件**没有 `cards` 字段**，摸到的牌只在 `event.result.cards`（`content.ts:10897-10900`）⇒ 打标记恒失败<br>② 我加的"标记回收"分支**不看 type** ⇒ 打出牌本身就是一次 `lose`（`content.ts:10059 .set("type","use")`）⇒ 标记在**打出瞬间**被自己摘掉<br>③ 伤害落地挂了**裸 `damageBegin`**（不可触发） | ① 改读 `trigger.result?.cards \|\| trigger.cards`<br>② 回收分支加 type 白名单（不动 `"use"`/`"gain"`）<br>③ 改 **`damageBegin1`**（`event.num` 到 `content.ts:12062` 才被读） |
+-| 链式设计（创作者口径，已成） | 使用本卡 → 置 `player.storage.yomi_guard_pending`；**摸到/拿到**第一张锦囊时打 `card.storage.yomi_guard = 1`；该牌造成伤害时 `num += 1`；用掉那张牌后能力**继承给下一次摸到的第一张锦囊** | 观察器 `yomi_shouhuzhe_liliang_skill`（`player` 角色，钩 `useCardAfter`/`drawAfter`/`gainAfter`/`loseAfter`/`loseAsyncAfter`）+ 落地体 `yomi_shouhuzhe_liliang_damage`（`source: damageBegin1`）。实测：**链式传递正常，中途用掉无伤害锦囊也不中断** ✓ |
+-
+-### 3.7 顺手修好、**待你实测**的四张（同一根因：无目标 + 没写 `notarget`）
+-
+-`yomi_shengtu_zeruila` 圣徒泽瑞拉 · `yomi_xianyi_suoniao` 限一锁鸟 · `yomi_huiliuli_zhixiao` 灰流丽之笑 · `yomi_jinghua_suipian` 净化的碎片
+-—— 此前它们的 `content` **静默不执行**（同 3.6 根因），本轮统一补 `notarget: true`。
+-（`yomi_gezhugong_daoxi` 也在扫描名单里，但它**能跑**：弹窗实现用的是带目标的 `useCard(real, self)`，恰好绕过该坑，故保持现状。）
+-
+----
+-
+-## 四 · 本次挖到的引擎铁律（10 条，全部有 file:line 依据）
+-
+-1. **钩子名 ≠ 事件对象名**。`filter` 里用**第 3 参**（`standard.js:2482`），`content` 里用 **`event.triggername`**（`content.ts:4284`，本体先例 `bingshi/skill.js:1666`）。按后缀名做 `trigger.name === "xxxAfter"` 判定 ⇒ **一律失配、静默失效**。
+-2. **裸事件名不可作 trigger**：`equip`/`gain`/`lose`/`damageBegin`/`draw` 都没有钩子；要写 `equipAfter`/`gainAfter`/`loseAfter`/`damageBegin1`/`drawAfter`。反之 `useCard1`、`damageBegin1/2/3/4`、`phaseBegin/End`、`dying`、`phaseDiscard` 是**显式触发**的，钩子名 = 对象名。
+-3. **无目标卡必须写 `notarget: true`**，否则卡 content 永不执行（`content.ts:10329` vs `:10344`）。症状极隐蔽：**能用、有使用日志、不报错、就是没效果**。排查口诀：*"用了没反应又不报错 ⇒ 先查 `notarget`/`selectTarget`"*。
+-4. **`addTempSkill(skill, { player: "<事件>" })` 若到期点就是它自己的触发事件，content 永不执行**（引擎先跑到期循环 `gameEvent.ts:585-621`，之后才收集钩子 `:623-626`）。正解：`addSkill` 常驻 + 自己的 content 里 `removeSkill`。
+-5. **装备"离开装备区"必须挂卡牌级 `onLose`**（`clearLose: true` + `onLose`，`player.js:11736-11741`），不能挂装备技能的 `loseAfter`（技能会先被 `removeEquipTrigger` 摘掉）。`onLose(event, trigger, player)` 的 **`trigger` 恒为 undefined**。
+-6. **lose 的 `type` 是分类器**：`undefined`=普通（含耐久归零弃置）· `"equip"`=被顶替（`content.ts:1059`）· `"discard"`=过河拆桥等（`:10906`）· `"gain"`=被拿走（`:11273`）· `"use"`=被打出（`:10059`）。
+-7. **`draw` 事件没有 `cards` 字段**：摸到的牌只在 `event.result.cards`（`content.ts:10897-10900`）。
+-8. **`player.gain()` 对弃牌堆里无归属的牌是空转**；要"从弃牌堆取回"用 **`player.directgain(cards)`**（先例 `character/diy/skill.js:7303`）。
+-9. **`event.getParent(name)` 未命中返回 `{}` 而非 null** ⇒ `!!getParent(...)` 恒真，必须取字段比较或传 `forced`。
+-10. **`player.damage()` 会从当前事件继承 `card`/`cards`/`source`**（`player.js:8955-8966`）⇒ "这张牌伤害+1"类效果直接用 `event.card.storage` 判定即可，**不必造窗口标记**（窗口过宽且会泄漏）。
+-
+----
+-
+-## 五 · 方法论复盘：我本次踩的 5 个坑（下轮别重犯）
+-
+-1. **先取证再动手**，但更要**从上到下查**：本次三轮都在修"链路中后段"（钩子名、标记回收、字段读取…），而**第一环（卡 content 是否被执行）根本没接上**。**症状是"完全没效果"时，先证明"最上游那一步有没有发生"**。
+-2. **别把猜测当根因**：我先后把"牌不在弃牌堆"（实际 `"visible"` 只是显示标志，位置默认弃牌堆 `player.js:8834/8853`）和"`loseAsync` 表示被拿走"（实际是 `type:"gain"`）当成根因，都被源码/复查推翻。**宣布根因前必须能引到具体行号，并做只换一个变量的对照**。
+-3. **一次只改一个假设，失败就换锚点**，不要在旧假设上加固。三轮里我加的"窗口标记/标记回收"反而**自己制造了新的破坏**（回收分支把打出瞬间的标记摘了）。
+-4. **同类问题要扫全包**：一张卡坏死 ⇒ 立刻扫同类（本次扫出 4 张同因死卡 + 1 张同类隐患 `yomi_reshen`）。
+-5. **给用户可一眼确认的信号**：日志格式要"能定性"（`获得【伤害+1】`/`content 开始执行`/`当前位置 X`），别只写"触发了"。
+-
+----
+-
+-## 六 · 诊断脚手架已拆除（本轮新增的清理）
+-
+-| 拆除项 | 位置 |
+-|---|---|
+-| 观察者探针 `game.__yomiObserverHits` ×4 | `cro` 埃辛诺斯 / 世界之树；`san` 接着奏乐 / 给主公道喜 |
+-| `【守护者的力量】content 开始执行（诊断行）` + 全程 try/catch | `cro` 守护者的力量 content |
+-| 「守」待生效标记（`yomi_guardMark()` + `yomi_guard_pending_mark` 标记技能 + 3 处调用） | `cro` |
+-| `亡语结算：当前位置 / 开始从弃牌堆找回 / 已收回手牌（位置 X）` | `cro` 恐惧战马复活体 |
+-| **保留**的效果日志（写给玩家看的，不是诊断） | `的下一张摸到的锦囊牌将获得/继承【伤害+1】`、`<牌> 获得【伤害+1】`、`<牌> 因【守护者的力量】伤害 +1`、`离开装备区（被弃置/被拿走…）`、`触发【世界之树的嫩枝】亡语：摸五张牌`、`触发【恐惧战马】亡语：重新装备`、`放弃了使用【给主公道喜】的机会` |
+-| 未动（**不在本次两个包内**） | `yomi_pack_meme.js` 的 3 处观察者探针、`yomi_reshen` 的同类 `notarget` 隐患、`apps/core/_yomi_devtools.js`（独立工具文件） |
+-
+-> `node --check` 两个包均 **EXIT=0**；清理后残留检查（`__yomiObserverHits|诊断行|yomi_guardMark|亡语结算`）零输出。
+-
+----
+-
+-## 七 · 遗留待办（按建议顺序）
+-
+-| # | 事项 | 说明 |
+-|---|---|---|
+-| 1 | 实机测试四张"复活卡" | 圣徒泽瑞拉 / 限一锁鸟 / 灰流丽之笑 / 净化的碎片 —— 它们刚被 `notarget` 唤醒，**从未跑过一次**，需实测 |
+-| 2 | `yomi_pack_meme.js` 的 `yomi_reshen`（雷神） | 同类"无目标却没 notarget"，本次未动（不属两个目标包）。一行可修 |
+-| 3 | 恐惧战马"被销毁"路径的标记兜底 | 复查标"未验证"：`willBeDestroyed/selfDestroy` 是否清理 `card.storage`。目前认为无害（牌已脱离游戏） |
+-| 4 | `.dsh-agents/oldfox.md` 的 Key | 已从 `ecnu-yhx` 改为 `ecnu`（因限流）；额度策略变了可用 `ecnu_quota_pick.ps1 -Distribute` 重分 |
+-| 5 | CSV 文案同步 | `游戏卡全量清单.csv` 仍是旧措辞（世界之树的"任意时点"等），包内 `_info` 已改 |
+-| 6 | 未审计的同类写法 | `yomi_pack_meme.js` / `yomi_pack_reactive.js` / `yomi_pack_core.js` 未做"裸钩子名 / 无目标 / 装备技能挂 loseAfter"三类审计 |
+-| 7 | git | 本次全部改动**未提交** |
+-| 8 | 恐惧战马"载体技能" | `yomi_kongjuzhanma_skill` 已退化为纯声明式载体（无 trigger/content），保留是为了让 `skills: [...]` 挂卸链路与 translate 一致 |
+-
+----
+-
+-## 八 · 下轮测试口径（人肉闭环）
+-
+-1. **改完代码 → 让创作者刷新页面**（dev 直读源码；但**方便的话按 Ctrl+F5**，避免任何缓存疑云）。
+-2. **实测 → 反馈日志原文**（战报面板新日志在最上方；贴含关键字的那几行）。
+-3. **验收判据**（本次已全部达成，作为回归基线）：
+-   - 倾城而出：装备后用牌不可被响应/不会被无效；弃牌阶段弃光手牌；有手牌才在结束阶段自弃。
+-   - 埃辛诺斯：装备即「耐2」+ 右键卡牌见 `当前耐久：N`；受击改为扣耐久、归零自动弃置；被顶掉标记与文案一起清干净。
+-   - 世界之树：登场弃 2（**自己选**）；结束阶段必发 -1 耐久；被**弃置**（含顶替）⇒ 亡语摸 5；被**拿走**⇒ 不触发。
+-   - 给主公道喜：其它角色受其以外角色伤害时**弹窗**；确定 ⇒ 真牌生效并进弃牌堆。
+-   - 恐惧战马：被顶掉/过河拆桥 ⇒ 回合结束**自动装回**；被顺手牵羊拿走 ⇒ 不装回。
+-   - 守护者的力量：用后摸到的第一张锦囊获得伤害 +1（含吸血类同步增加）；用掉后**继承给下一次摸到的锦囊**；中途用掉无伤害锦囊不中断。
+diff --git a/交接文档-yomi_pack_sanguo-事不过三-v9.md b/交接文档-yomi_pack_sanguo-事不过三-v9.md
+deleted file mode 100644
+index c6b8d03a0..000000000
+--- a/交接文档-yomi_pack_sanguo-事不过三-v9.md
++++ /dev/null
+@@ -1,234 +0,0 @@
+-# 交接文档：`yomi_pack_sanguo.js` 事不过三 · v9 现状（含未完成的实机验证）
+-
+-> 生成时间：2026-10-14　目标文件：`apps/core/card/yomi_pack_sanguo.js`
+-> 文件事实：**58887 字节 / 1162 行 / mtime 2026-10-14 14:33:47**
+-> SHA256：`856E0A9302A305A12555649548747B7467AFFE96BEED0899332DF602F059E444`
+-> 本文基于当前磁盘事实，不依赖既往对话记忆。所有结论附行号证据。
+-
+----
+-
+-## 0. 本次交接最重要的一件事：**改动已完成，但实机验证未做**
+-
+-| 项目 | 状态 |
+-|---|---|
+-| 代码改动 | ✅ 完成，已落盘 |
+-| 静态校验 | ✅ ESM `node --check` OK；`noname_validate` ok:true / errors:0 |
+-| dev server 供给 | ✅ `200`，返回内容含全部 5 处关键改动 |
+-| **游戏内实机验证** | ❌ **完全未做** |
+-
+-**未做的原因**：派发本次改动的那个会话，其浏览器 tab 已 wedged（导航能开，但 CDP attach 必超时），
+-无法进入游戏实测。这是**浏览器宿主侧问题，与代码无关**——不要在排查代码上浪费时间，
+-直接在新会话里先验活浏览器（见 §5）。
+-
+-**因此下个会话的首要任务不是改代码，而是把下面两条跑通并回报证据：**
+-
+-1. **第 4 次「使用无懈可击」应弹窗**（旧版必然不弹 —— 这是本次修复的核心场景）
+-2. **选「取消」之后，本回合不得再使用/打出响应牌**（`lock.respond` 是否真的关掉了窗口）
+-
+----
+-
+-## 1. 术语澄清（沿用旧交接文档，避免下个任务走错方向）
+-
+-**严颜不是本包的东西，本包里没有任何"严颜"代码。**
+-
+-- 对目标文件全文检索 `严颜|yanyan|yan_yan` → **零命中**。
+-- 严颜是引擎自带武将（`character/shenhua/character.js`，`skills: ["nzry_juzhan"]`），
+-  translate 显示名写作 `nzry_juzhan: "拒战"`，与 `严颜` 并不同名。
+-- 用户口中的"严颜"，指的是**本包「事不过三」里那条"禁止使用或打出响应牌"的效果**。
+-
+-同理，"限一锁鸟" = 本包的**「事不过三」封锁状态机**（`yomi_caoshibingfa_shibuguosan_lock`）。
+-
+-## 2. 卡面权威文本（已规范化，"发动"→"触发"）
+-
+-第 1044 行：
+-
+-> 每回合中，当以下效果第四次被触发时，你可取消之，并令本回合不得再触发此类效果：1.造成伤害；2.使用或打出响应牌；3.回复体力。
+-
+-第 1047 行（技能描述）：
+-
+-> 锁定技，每回合中，当你造成伤害、使用或打出响应牌或回复体力的次数达到第四次时，你可以取消之，并令本回合不得再触发此类效果。
+-
+-全文 `发动` = **0** 次，`触发` = 21 次。
+-
+----
+-
+-## 3. v9 改了什么（本次交付的核心）
+-
+-### 3.1 问题：**「使用响应牌」和「打出响应牌」是两条不同的引擎路径**
+-
+-这是旧实现漏掉无懈可击的根本原因：
+-
+-| 动作 | 引擎路径 | 可用钩子 |
+-|---|---|---|
+-| 打出（响应） | `chooseToRespond` | `onChooseToRespond` |
+-| **使用（无懈可击）** | `chooseToUse`，`event.type === "wuxie"` | `onChooseToUse` |
+-
+-无懈可击**从不经过** `chooseToRespond`，所以旧的响应窗口钩子在结构上就看不到它。
+-用户要的"把无懈可击也加进去覆盖"，必须**计数和拦截两半各补一处**。
+-
+-### 3.2 计数侧：`useCard1` 计入 respond 槽位
+-
+-`trigger.global` 加入 `useCard1`（第 483 行）：
+-
+-```js
+-trigger: {
+-    global: ["damageBegin1", "recoverBegin", "useCard1"],
+-},
+-```
+-
+-`filter` 新增第三分支（第 497-499 行）：
+-
+-```js
+-if (event.name === "useCard1") {
+-    return !!(event.card && event.card.name === "wuxie");
+-}
+-```
+-
+-**为什么可行**：`useCard1` 对**所有**牌都会派发（`content.ts:10108`），位置就在
+-`:10103 if (event.card.name == "wuxie")` 的正下方，因此 `event.card` 此时已就绪。
+-`filter` 只认 wuxie，普通牌不会误计数。
+-
+-槽位映射（第 521-524 行）—— 两类动作**共用同一个 `respond` 槽位**：
+-
+-```js
+-// 【v9】useCard1（无懈可击）与「打出响应牌」共用 respond 槽位：
+-//   卡面写的是「使用或打出响应牌」，两者是同一类计数的两种动作形式。
+-const kind =
+-    trigger.name === "damageBegin1" ? "damage" : trigger.name === "recoverBegin" ? "recover" : "respond";
+-```
+-
+-### 3.3 拦截侧：`onChooseToUse` 新增，与 `onChooseToRespond` 共用一个方法体
+-
+-原 `onChooseToRespond` 的方法体抽成 `tryBlockResponse(event)`，两个薄钩子共用
+-（`yomi_caoshibingfa_shibuguosan_prevent`，第 601 行起）：
+-
+-```js
+-tryBlockResponse(event) {
+-    const box = game.__yomiShibuguosan;
+-    const lock = box && box.lock;
+-    if (!lock || !lock.respond) { return; }
+-    const player = event.player;
+-    if (!player || !player.getCards) { return; }
+-    // 只有装备者本人被禁止响应；其它角色的响应窗口不受影响。
+-    if (!player.getCards("e").some(c => c.name === "yomi_caoshibingfa_shibuguosan")) { return; }
+-    if (event.__yomiSgBlocked) { return; }
+-    event.__yomiSgBlocked = true;
+-    event.result = { bool: false };
+-    game.log(player, "【事不过三】本回合不能使用或打出响应牌");
+-},
+-onChooseToRespond(event) { this.tryBlockResponse(event); },
+-onChooseToUse(event) {
+-    // 只有「无懈可击」这一种响应牌走「使用」路径；普通响应牌不经过这里。
+-    if (event.type !== "wuxie") { return; }
+-    this.tryBlockResponse(event);
+-},
+-```
+-
+-### 3.4 顺带修掉的一个隐患：取消语句改为按类别处理
+-
+-旧版是无条件 `trigger.num = 0`。这对 damage/recover 正确（事件未结算，归零即有效拦截，
+-`content.ts:12062` 读 `num`），但对 `useCard1` 是**无效字段**——牌已提交，`num` 与它无关。
+-
+-已改为（第 561-571 行）：
+-
+-```js
+-// 取消本次效果 —— 按类别走各自**有效**的取消方式：
+-//   · damage/recover：事件尚未结算，把 `num` 归零即是有效拦截（`content.ts:12062`）。
+-//   · respond（打出） / useCard1（使用无懈可击）：`useCard` 事件此时已经提交，
+-//     没有「把这张牌撤回来」的通用字段；这里**故意不动 trigger.num**。
+-//     真正生效的是下面 `box.lock.respond` —— 它让本回合**后续**的使用/打出响应牌
+-//     全部失效，这正是卡面「令本回合不得再使用或打出响应牌」的语义。
+-if (kind !== "respond") {
+-    trigger.num = 0;
+-}
+-```
+-
+----
+-
+-## 4. 引擎证据（下个会话可直接引用，不必重查）
+-
+-| 事实 | 位置 |
+-|---|---|
+-| `useCard` 对 wuxie 的专用日志 | `content.ts:10103` |
+-| `await event.trigger("useCard1")` —— **所有**牌都会派发 | `content.ts:10108` |
+-| `chooseToUse` 起点 | `content.ts:5129` |
+-| `onChooseToUse` 钩子调用循环（`player.getSkills("invisible").concat(lib.skill.global)` 之后） | `content.ts:5137-5142` |
+-| 钩子调用**早于**任何按 `event.type` 的分支（`:5145` 才读 `event.type == "phase"`）→ 守卫能正确读到 `event.type` | `content.ts:5143` vs `:5145` |
+-| 无懈可击取消惯用写法 `event.result = { bool: false }; return;` | `content.ts:5179 → :5183-5186` |
+-| `chooseToRespond` AI 兜底 `if (event.result != "ai") return;` | `content.ts:5527` |
+-| `|| forced` 会**强制** `ui.click.ok()` —— 故 `event.forced` **绝不可**用作拦截手段 | `content.ts:5534-5535` |
+-| `damageBegin1` 读 `num` | `content.ts:12062` |
+-| `addGlobalSkill` 写 `lib.skill.global` + `lib.hook.globalskill[role_event]` | `noname/game/index.js:6324-6368` |
+-| 触发分发：`lib.hookmap[name]` 门控 + `lib.hook.globalskill[role+"_"+name]` | `gameEvent.ts:487` / `:624` |
+-| global 角色下 `player` 是**座位游标**，不是装备者 | `gameEvent.ts:497` … `:631` |
+-
+-**共享状态盒** `game.__yomiShibuguosan = { count, lock, asked }` 是 game 级（即全场共享），
+-因为 global 回调里的 `player` 只是座位指针，写进 `player.storage` 会变成"谁的座位谁计数"。
+-
+----
+-
+-## 5. 下个会话的首要动作：先验活浏览器，再进游戏
+-
+-**判据必须是 `browser_execute` 能取回活 DOM，不是 `browser_open` 拿到标题。**
+-"导航成功"和"CDP attach 可用"是两层，只验证前者会漏掉本故障。
+-
+-```
+-1. browser_execute({ script: "document.readyState" })
+-   → 期望秒回 "complete"。超时 = tab wedged，按下面处理。
+-2. 若超时：browser_reset_session（比 browser_reset 轻）。
+-   被 "locked category cannot be released" 拒绝是临时状态，重试即通。
+-3. 若仍超时：不要在旧会话反复重试，开新会话拿新的 host 路由。
+-4. 若新会话也超时：宿主退化 → 关 DSH → Stop-Process -Name electron -Force → 重启 DSH。
+-   注意 electron 是常驻进程；**别用 -Force 扫 node，会误杀 vite**。
+-```
+-
+-**已确认的环境事实**（不用重查）：
+-
+-- 开发服务器：vite dev，`http://127.0.0.1:8081`，由 pid 32760 持有（本次会话期间未变）
+-- 游戏模式：`apps/core/game/config.json` 中 `mode = identity`，`cards` 已含 `yomi_pack_sanguo`
+-- **dev 直接服务源码**；`dist/` 是旧构建产物（不含 v7+ 修复），**不参与 dev 运行**
+-- HMR **不会**重新注册模块级引导 → 改代码后必须**刷新页面**
+-- ⚠️ **该扩展目前被用户在客户端禁用了** —— 测试前必须重新启用并刷新
+-
+-## 6. 实机测试清单（请逐条回报证据）
+-
+-| # | 场景 | 期望 | 旧版行为 |
+-|---|---|---|---|
+-| 1 | 装备「事不过三」后，第 4 次**造成伤害** | 弹窗询问 | 正常 |
+-| 2 | 第 4 次**回复体力** | 弹窗询问 | 正常 |
+-| 3 | 第 4 次**打出**响应牌（如打【杀】/【闪】） | 弹窗询问 | 正常 |
+-| 4 | **第 4 次使用【无懈可击】** | **弹窗询问** | ❌ **必然不弹（v9 修复点）** |
+-| 5 | 选「取消」后，本回合再使用/打出响应牌 | **被拒** | ❌ 可能仍能打出 |
+-| 6 | 选「取消」后，本回合再使用【无懈可击】 | **被拒** | ❌ 必然不被拒 |
+-| 7 | 同一类效果本回合只弹一次 | 不重复弹窗 | v7 已修 |
+-| 8 | 未装备时不应计数/弹窗 | 无反应 | v7 已修 |
+-
+-第 4、5、6 条是本次交付**尚未验证**的部分，也是下个会话的核心价值。
+-
+-**未验证的次要事项**：多人游戏中 `connect`（双提示行为）—— 旧交接文档风险 B，本次未触碰。
+-
+----
+-
+-## 7. 残留物（已知，未清理）
+-
+-以下文件写删均被会话策略阻止，留下但**无任何引用**，是惰性残留，不影响运行：
+-
+-- `apps/core/_yomi_probe_shibuguosan.js`（3953 B）
+-- `apps/core/_yomi_probe_sg2.js` / `_sg3.js` / `_sg4.js` / `_sg5.js`
+-- `apps/core/_yomi_probe_shibuguosan.txt` / `_yomi_probe_test.txt`
+-
+-`apps/core/index.html` 已确认干净（此前注入的探查 `<script>` 标签已全部移除）。
+-
+-**编辑前备份**：`apps/core/card/yomi_pack_sanguo.js.bak-20261014-113714`（55824 字节，v7 之前的状态）。
+-删除被阻止，保留在原处。**注意：该备份不含 v9 改动，回滚它会丢失本次全部修复。**
+-
+----
+-
+-## 8. 源码约定
+-
+-- 仅 **LF**（无 CRLF）、**制表符**缩进、**文件末尾有换行**
+-- 编辑务必用唯一字符串锚点定位；**按行号 splice 曾损坏过此文件**，不要再用
+-- 该文件是 ESM：`export const type = "card"` + `export default { ... }`
+-- 校验方式：`node --check` 需先把 `from "../../noname.js"` 改写成 data-URL 桩；
+-  直接对它跑 `vm.Script` 会报 `Cannot use import statement outside a module`（**这是预期结果，不是语法错误**）
+-- `noname_validate` 对 ESM 源码必出一条 `新式扩展需要 import ...` 告警 —— **既有的，不是缺陷**
+diff --git a/交接文档-yomi_pack_sanguo-事不过三与严颜.md b/交接文档-yomi_pack_sanguo-事不过三与严颜.md
+deleted file mode 100644
+index e76133dbb..000000000
+--- a/交接文档-yomi_pack_sanguo-事不过三与严颜.md
++++ /dev/null
+@@ -1,309 +0,0 @@
+-# 交接文档：`yomi_pack_sanguo.js` 事不过三 / 严颜响应逻辑现状
+-
+-> 生成时间：2026-10-14　目标文件：`apps/core/card/yomi_pack_sanguo.js`（1103 行，55824 字节）
+-> 本文**完全忽略既往修改历史**，仅基于当前磁盘上的代码事实梳理。
+-> 已核对引擎源码，所有结论附行号证据。
+-
+----
+-
+-## 0. 首先澄清一个关键事实（避免下个任务走错方向）
+-
+-**严颜不是本包的东西，本包里也没有任何"严颜"代码。**
+-
+-- 对 `apps/core/card/yomi_pack_sanguo.js` 全文检索 `严颜|yanyan|yan_yan` → **零命中**。
+-- 严颜（`yanyan`）是引擎自带武将，位于 `apps/core/character/shenhua/character.js`（`skills: ["nzry_juzhan"]`，4 血蜀，双势力 shu/qun）与 `apps/core/character/mobile/character.js`（`skills: ["rejuzhan"]`）。
+-- 官方严颜技能是**据战 / 拒战**（`character/shenhua/skill.js`，`nzry_juzhan`，转换技 marktext "☯"）：
+-  - **阳**：当你成为其他角色【杀】的目标后，你可以与其各摸一张牌，然后**其本回合内不能再对你使用牌**。
+-  - **阴**：当你使用【杀】指定一名角色为目标后，你可以获得其一张牌，然后**你本回合内不能再对其使用牌**。
+-  - translate 文件名写的是 `nzry_juzhan: "拒战"`（`character/shenhua/translate.js`），即显示名与 `严颜` 并非同名，别被绕晕。
+-
+-**推论**：用户所说"修复严颜打出响应牌"里的"严颜"，指的是**本包「事不过三」里那条"禁止使用或打出响应牌"的效果**——因为它的表现形态与"被锁住后还能打出杀响应"高度相似（见 §3 的根因）。用户把这条效果的口语称呼叫成了"严颜"。**下个任务不要去找一个叫严颜的武将条目，它不存在。**
+-
+-同理，"限一锁鸟"= 本包的**「事不过三」封锁状态机**（`yomi_caoshibingfa_shibuguosan_lock`），下文统一称"锁"。
+-
+----
+-
+-## 1. 相关代码清单（当前实际存在的条目）
+-
+-### 卡牌条目（`card:` 段，第 42 行起）
+-
+-| 行号 | 内部 ID | 说明 |
+-|---|---|---|
+-| 48 | `yomi_caoshibingfa_zhanwubusheng` | 曹氏兵法·战无不胜（equip5 宝物） |
+-| 88 | `yomi_caoshibingfa_shibuguosan` | **曹氏兵法·事不过三（equip5 宝物）** ← 本任务核心 |
+-| 103 | `yomi_caoshibingfa_qingchengerchu` | 曹氏兵法·倾城而出 |
+-| 114 | `yomi_dangtou_banghe` | 当头棒喝 |
+-| 172 | `yomi_jiezhe_zouyue` | 接着奏乐接着舞 |
+-| 262 | `yomi_sanjun_tingling` | 三军听令，自刎归天! |
+-| 286 | `yomi_huogong3` | 火攻（改） |
+-| 358 | `yomi_gezhugong_daoxi` | 给主公道喜 |
+-| 413 | `yomi_taoyuanjieyi2` | 桃园结义（改） |
+-
+-事不过三的卡定义（第 88-100 行）**只有一个 `skills: ["yomi_caoshibingfa_shibuguosan_skill"]` 声明式挂载**，`ai: { order: 8 }`，无 `content`：
+-
+-```js
+-yomi_caoshibingfa_shibuguosan: {
+-    type: "equip",
+-    subtype: "equip5",
+-    skills: ["yomi_caoshibingfa_shibuguosan_skill"],
+-    ai: { order: 8 },
+-},
+-```
+-
+-### 技能条目（`skill:` 段，第 446 行起）—— 4 个直接相关
+-
+-| 行号 | 内部 ID | 角色 | 职责 |
+-|---|---|---|---|
+-| 478 | `yomi_caoshibingfa_shibuguosan_skill` | `global` | **计数 + 第 4 次问询** |
+-| 614 | `yomi_caoshibingfa_shibuguosan_lock` | `global` | **封锁：把 num 归零** |
+-| 655 | `yomi_caoshibingfa_shibuguosan_clear` | `player` | 回合结束清空盒子 |
+-| 1100+ | `registerSanguoGlobalSkills()` | — | 把上面前两个 + 另两个注册进 `lib.skill.global` |
+-
+-`registerSanguoGlobalSkills()`（文件末尾）注册名单：
+-```js
+-const names = [
+-    "yomi_jiezhe_zouyue_watch",
+-    "yomi_gezhugong_daoxi_skill",
+-    "yomi_caoshibingfa_shibuguosan_skill",   // 计数
+-    "yomi_caoshibingfa_shibuguosan_lock",    // 封锁
+-];
+-```
+-每个都调 `game.addGlobalSkill(name)`（`game/index.js:6324-6360`，它才会把 trigger 写进 `lib.hook.globalskill`）。**注意：`yomi_caoshibingfa_shibuguosan_clear` 不在名单里**——它是 `player` 型，靠 `addTempSkill` 挂载（见 §4 隐患 D）。
+-
+----
+-
+-## 2. 「事不过三」当前的真实状态记录机制
+-
+-### 2.1 存储位置：game 级共享盒子（不是 `player.storage`）
+-
+-```js
+-const box = (game.__yomiShibuguosan = game.__yomiShibuguosan || { count: {}, lock: {} });
+-// 形状： { count: { damage:n, respond:n, recover:n }, lock: { damage:bool, respond:bool, recover:bool } }
+-```
+-
+-**为什么是 game 级**（第 545-551 行注释写明了）：技能经 `game.addGlobalSkill` 注册后角色为 `global`，回调里的 `player` 只是引擎按座位遍历的指针（`gameEvent.ts:497` `let player = start;` … `:631` `player = player.nextSeat;`），**不是装备者**。写 `player.storage` 就变成"谁的座位谁计数"。
+-
+-### 2.2 计数技能 `yomi_caoshibingfa_shibuguosan_skill`（第 478-612 行）
+-
+-```
+-trigger: { global: ["damageBegin1", "recoverBegin", "respond", "useCard1"] }
+-```
+-
+-**filter（第 497-524 行）**：
+-
+-| 事件 | 判据 | 归类槽 |
+-|---|---|---|
+-| `useCard1` | `get.name(event.card) === "wuxiekeji"` | respond |
+-| `damageBegin1` | `!!event.source` | damage |
+-| `recoverBegin` | `!!event.player` | recover |
+-| `respond` | **`!!event.card`**（不限定牌名，v6 拍板回归全覆盖） | respond |
+-
+-`respond` 的判据注释（第 507-519 行）说明其口径演进：`respond` 是 `player.respond()` 动作事件（`content.ts:10933` 定义 `respond: [...`，调用点 `content.ts:5712` `player.respond(event.result.cards, event.result.card, ...)`），**本身就是通用应答窗口**——走到它就说明有角色在响应窗口打出了牌。故"凡 `respond` 且带 `card` 即计入，不再限定牌名"。覆盖例：用【杀】响应【决斗】、【伪造账单】响应回血、【灰流丽之笑】当响应、以及【闪】/【无懈可击】。
+-
+-**去重（第 528-532 行）**：
+-```js
+-if (trigger && trigger.__yomiSgCounted) return;
+-if (trigger) trigger.__yomiSgCounted = true;
+-```
+-理由：`global` 型触发会按座位多次派发，不去重则 count 提前到 4。
+-
+-**归类（第 534-549 行）**：`damageBegin1 → "damage"`；`recoverBegin → "recover"`；**`else → "respond"`**（即 `respond` 与 `useCard1`(无懈) 共用 respond 槽）。
+-
+-**递增与阈值（第 550-566 行）**：
+-```js
+-store[kind] = (store[kind] || 0) + 1;
+-if (store[kind] < 4) return;   // 1/2/3 静默通过，只有第 4 次及以后才询问
+-```
+-
+-**问询发出方反查（第 570-576 行）**：从全场（含 `game.dead`）里找**装备槽里持有本卡**的角色：
+-```js
+-const owner = game.players.concat(game.dead || [])
+-    .find(p => p && p.getCards && p.getCards("e").some(c => c.name === "yomi_caoshibingfa_shibuguosan"));
+-if (!owner) return;
+-```
+-若无人装备 → 直接 return（**这是"没装备也计数"的隐患入口，见 §4 隐患 A**）。
+-
+-**问询（第 577-580 行）**：
+-```js
+-const result = await owner.chooseBool("曹氏兵法：事不过三", "是否取消本次效果，并令本回合不得再发动此类效果？").forResult();
+-```
+-
+-**取消执行（第 583-600 行）**：
+-```js
+-game.log("[事不过三] kind=" + kind + " count=" + store[kind] + " 取消=" + (result.bool ? "是" : "否") + " 事件=" + (trigger && trigger.name));
+-if (!result.bool) return;
+-if (kind === "damage" || kind === "recover") {
+-    trigger.num = 0;                      // 伤害/回复归零
+-} else {
+-    game.log(owner, "取消了打出响应牌");   // ⚠️ 降级：引擎无法在 respond 之后收回已打出的牌，只记录封锁
+-}
+-box.lock[kind] = true;
+-store[kind] = 0;
+-```
+-
+-### 2.3 封锁技能 `yomi_caoshibingfa_shibuguosan_lock`（第 614-652 行）
+-
+-```
+-trigger: { global: ["damageBegin1", "recoverBegin", "respond", "useCard1"] }
+-getIndex(event, player) { return Math.max(1, game.players.length + (game.dead ? game.dead.length : 0)); }
+-```
+-
+-**filter（第 620-640 行）**：
+-
+-| 事件 | 判据 |
+-|---|---|
+-| `damageBegin1` | `!!lock.damage && !!event.source` |
+-| `recoverBegin` | `!!lock.recover && !!event.player` |
+-| `useCard1` | `!!lock.respond && event.card && get.name(event.card) === "wuxiekeji"` |
+-| 其余（`respond`） | `!!lock.respond && !!event.card` |
+-
+-**content（第 641-651 行）**：
+-```js
+-if (trigger.name === "respond") {
+-    game.log(player, "本回合不能再打出响应牌");
+-    return;                    // ⚠️ 什么也没拦
+-}
+-trigger.num = 0;               // damage / recover / wuxiekeji 才真正归零
+-```
+-
+-### 2.4 清理技能 `yomi_caoshibingfa_shibuguosan_clear`（第 655-666 行）
+-
+-```
+-trigger: { player: "phaseAfter" }
+-filter: box 里 count 或 lock 任一非空
+-content: box.count = {}; box.lock = {};
+-```
+-
+----
+-
+-## 3. 逻辑漏洞（当前代码实证）
+-
+-### 漏洞 1 ★核心★：`respond` 分支根本没有阻断能力
+-
+-`lock` 的 content 在 `trigger.name === "respond"` 时只打一行日志就 `return`（第 643-647 行）。
+-
+-**为什么拦不住**：`respond` 是**动作事件**，触发时牌**已经打出**了（`content.ts:5712` 调用 `player.respond(event.result.cards, event.result.card, ...)`）。此时既不能回收牌，也不能把已发生的响应撤销。代码自己的注释也承认："引擎无法在 respond 之后收回已打出的牌，只记录封锁"。
+-
+-**后果**：这正是用户看到的「**即使严颜/已被禁止打出响应牌，他还是打出了杀进行响应**」。
+-- 对"打出响应牌"这一类，第 4 次取消 = **只是把计数清零 + 置 `lock.respond = true`**，然后 `lock` 技能在下一个 `respond` 上**依然只是打日志**。玩家完全无感，行为零变化。
+-- 唯一被真正拦住的响应类是**无懈可击**（走 `useCard1` 分支，`trigger.num = 0` 能把它归零，因为那是 `useCard1` 阶段、牌尚未结算）。
+-
+-**正确做法方向**（未实现，供下个任务选）：
+-- 在**响应窗口开启前**拦截，而不是在 `respond` 事件上拦截。可考虑 `trigger: { global: "chooseToRespondBegin" }`（`player.js:5886` `chooseToRespond(params)` 创建 `chooseToRespond` 事件），把 `filterCard` 收窄到"什么都不许选"，或直接 `trigger.result = { bool: false }` 让该次响应作废。
+-- 或参考官方"本回合不能对某角色使用牌"的实现（`nzry_juzhan` 用 `player.storage` 记录 + 在其他技能 filter 里判读），做**出牌阶段/响应阶段的准入过滤**，而不是事后归零。
+-
+-### 漏洞 2：`lock` 的 `getIndex` 拉满全场座位，导致 `trigger.num = 0` 被**重复执行**
+-
+-`getIndex` 返回 `game.players.length + dead.length`，即该技能在**同一次事件上被派发 N 次**。
+-- 对 `damageBegin1`：`num = 0` 幂等，重复无害（但每次都会 `game.log(player, "本回合不能再打出响应牌")` 之外的路径没有日志，实际静默）。
+-- 但**计数技能没有 `getIndex`**，只靠 `__yomiSgCounted` 去重——两套机制不一致，一个显式重复、一个显式去重。若将来给 lock 加非幂等逻辑（比如"每次封锁扣血"），会立刻炸成 N 倍。
+-
+-### 漏洞 3：`useCard1` 在计数与封锁里**语义不一致**
+-
+-- 计数技能：`useCard1` 只认 `wuxiekeji` → 计入 respond 槽（第 500-501 行）。
+-- 封锁技能：`useCard1` 也只认 `wuxiekeji` → respond 槽（第 634-636 行）。
+-- 但 filter 的**兜底分支** `return !!lock.respond && !!event.card;`（第 639 行）会接住**任何其它事件名**。目前 trigger 只列了 4 种，兜底实际只被 `respond` 命中，暂时安全；然而一旦有人往 trigger 数组里加事件（比如 `damageEnd`），它会**静默落进 respond 槽**——这是维护陷阱，注释已警告过同类问题（第 537-538 行 v5 注释）。
+-
+-### 漏洞 4：`owner` 反查失败时**静默 return，但计数已经发生**
+-
+-第 573-576 行：`const owner = ...find(...); if (!owner) return;`
+-- 计数在上面的第 563 行**已经 `+1` 了**。若此刻无人装备本卡（例如本卡被【顺手牵羊】暂时离开装备区、或装备者已阵亡且卡不在场上），计数照样累积。
+-- 装备者回来时，`store[kind]` 可能已经是 4 甚至 8 → **立刻弹窗问询，且是"凭空"的**。
+-
+-### 漏洞 5：`store[kind] = 0` 只在"取消"分支执行
+-
+-第 600 行 `store[kind] = 0` 在 `result.bool === true` 里。若玩家选"否"：
+-- `store[kind]` 保持 ≥ 4，**之后每一次同类事件都会再次弹窗**（因为 `< 4 return` 已经过不去）。
+-- 用户描述的「**单角色第二次摸牌阶段外，弹窗告诉我是/否响应**」——如果指的是**同一类事件被反复弹窗**，这就是根因：**没取消 ≠ 不再问**，但代码里没有任何"问过就不再问"的标记。
+-
+-### 漏洞 6：`clear` 的清理语义与「谁来清」双重错误
+-
+-已硬验证（见 §4 隐患 D）：**`clear` 根本没有被挂载，永远不触发。** 因此当前不存在"清理"行为，盒子只增不减。
+-
+-即便将来把它挂上，它的语义仍有二阶问题：
+-- `clear` 是 `player` 型 + `trigger: { player: "phaseAfter" }`，要求"技能拥有者本人回合结束"。
+-- 而计数盒子是**全场共享**的。装备者在 A 的回合里触发计数，A 回合结束时若装备者并非 A，`clear` 不会跑（它挂在装备者身上，只听装备者自己的 `phaseAfter`）→ 盒子跨回合残留。
+-- **正确语义应为「每回合开始/结束时无条件清空全场盒子」**（例如挂到 `game` 级、或在 `clear` 里不依赖"谁拥有"），否则即使挂上也会漏清。
+-
+-### 漏洞 7：`respond` 判据过宽，可能被**非响应**行为灌数
+-
+-`return !!event.card;`（第 522 行）——只要 `respond` 事件带牌就计入。
+-- 注释（第 507-519 行）明确承认这是"拍板回归全覆盖"，并列出覆盖例。
+-- 风险：任何走 `player.respond()` 路径的动作都被计入 respond 槽，**包括某些技能替代响应、AI 自动响应**。若用户观察到"还没打响应牌就弹窗"，这里是第一嫌疑。
+-
+----
+-
+-## 4. 隐患清单（非漏洞，但会咬人）
+-
+-**A. `game.__yomiShibuguosan` 无命名空间隔离**
+-直接挂在 `game` 上，字面量 `__yomiShibuguosan`。若同局加载了另一份本文件副本（热重载 / 联机多包），共享同一盒子 → 计数互相污染。
+-
+-**B. 联机兼容性未验证**
+-- 包级 `connect: true`（第 40 行）已声明 ✅。
+-- 但 `game.__yomiShibuguosan` 是**本机内存状态**，联机时主机与客人各自的盒子**不同步**。
+-- `chooseBool` 由 `owner`（可能是客人端角色）发起，而全局技能在两端都注册 → **可能双端各弹一次窗**。
+-- 引擎对没写 `connect` 的技能会"架空"（只留 nopop/derivation），本文件技能**均未写 `connect`** → 客人端技能是影子，效果由主机执行。这条链**当前无人验证过**，是联机房间里的头号风险。
+-
+-**C. `charlotte: true` 用在 global 技能上**
+-三个技能都带 `charlotte: true`（第 480/616/657 行）。`charlotte` 的语义是"不可被玩家主动发动/不可见提示"。对 `forced: true` 的 global 技能属于防御性冗余，但需确认不会干扰 `game.addGlobalSkill` 的挂载。
+-
+-**D. ★`clear` 没有任何地方挂载它★（已硬验证，非推测）**
+-
+-对全文 `addTempSkill|addSkill|addAdditionalSkill|_clear` 检索，命中 13 处，逐条核对结论：
+-
+-- 装备类卡片的挂载点：第 71 行挂 `..._zhanwubusheng_skill`、第 139 行挂 `yomi_dangtou_banghe_buff`、第 248/272/400/864 行挂另三张卡各自的技能。
+-- **没有任何一行挂 `yomi_caoshibingfa_shibuguosan_clear`。**
+-- `registerSanguoGlobalSkills()` 的 names 数组（第 1074-1082 行）也不含它。
+-- 第 604 行注释写着「本技能由 `owner.addTempSkill(...)` 挂在**装备者**身上，因而是 player 型技能」——**但该注释描述的是 `lock`，而 `lock` 实际是 global 型、走 `addGlobalSkill`，注释本身与代码不符。**
+-
+-**结论：`yomi_caoshibingfa_shibuguosan_clear` 是死技能——定义存在，注册名单没有，挂载点没有，永不触发。**
+-
+-**这直接推翻了设计意图**：计数盒子 `game.__yomiShibuguosan` 设计上「每回合清零」，实际**只会在“玩家选取消”时被局部清零（`store[kind] = 0`），全局永不清空**。
+-
+-**这是用户所述症状的主因（优先级高于漏洞 1）**：
+-- 盒子跨回合、跨角色永久累积。
+-- 第 4 次阈值很快被任意角色的杂项事件（摸牌阶段外的响应、AI 自动响应、任何人的伤害/回复）堆过。
+-- 一旦越过 4，`if (store[kind] < 4) return;` 再也不生效 → **从此每次同类事件都弹窗**。
+-- 玩家选「否」不清零（漏洞 5）→ **弹窗无限重复**。
+-- 用户说的「单角色第二次摸牌阶段外弹窗」「用了两次无中生有之后还是不能发动」全部由此解释。
+-
+-⚠️ **同源澄清**：`lock` 是活的（它在 names 数组第 1082 行、走 `addGlobalSkill`）；**只有 `clear` 是死的**。别把两者混淆。
+-
+-**E. 调试日志仍在生产代码里**
+-第 581 行 `game.log("[事不过三] kind=... count=... 取消=... 事件=...")` 是验证用留痕，用户下一局能在日志里看到。稳定后应移除。
+-
+----
+-
+-## 5. 给下个任务的建议动作（按优先级）
+-
+-1. **★第一优先：把 `clear` 挂上并修正清理语义★**（隐患 D + 漏洞 6）——当前它是死技能，盒子永不清空，这是“越过 4 后无限弹窗”的直接原因。修法：按「每回合无条件清空全场盒子」实现（不要依赖“谁拥有”）。
+-2. **重做 respond 封锁**（漏洞 1）——改为在响应窗口开启前拦截（`chooseToRespondBegin` 或等价准入），或在响应的预处理阶段拦。**不要在 `respond` 事件里拦，物理不可能。**
+-3. **加"已问询"标记**（漏洞 5）——每次 `< 4` 之前增加"本回合本类已问过"判断，避免重复弹窗。
+-4. **统一重复派发策略**（漏洞 2）——给 lock 也加事件去重，或给 count 也用 `getIndex`，二选一，别混。
+-5. **修 `owner` 反查失败的计数泄漏**（漏洞 4）——把 `+1` 移到 `owner` 判定之后。
+-6. **联机实测**（隐患 B）——按规范四条逐项验证（尤其 `connect` 声明与双端弹窗）。
+-7. 移除调试日志（隐患 E）。
+-
+----
+-
+-## 6. 关键引擎事实（已核实，附行号）
+-
+-| 事实 | 证据 |
+-|---|---|
+-| `respond` 是动作事件、带 `event.card` | `noname/library/element/content.ts:10933` 定义；`:5712` `player.respond(event.result.cards, event.result.card, ...)` |
+-| `global` 型技能不受"拥有者===event[role]"准入限制 | `noname/library/index.js:11078-11080` |
+-| `global` 型按座位遍历、各跑一次 | `noname/library/element/gameEvent.ts:497`（`let player = start;`）… `:631`（`player = player.nextSeat;`），`:624`（`doing.addList(lib.hook.globalskill[role + "_" + name]);`） |
+-| `game.addGlobalSkill` 才会注册 hook | `game/index.js:6324-6360`（`:6329` 加 global，`:6339-6355` 注册 globalskill，置 `lib.hookmap[evt] = true`） |
+-| 手杀严颜「拒战」是官方"不能对你使用牌"参照 | `character/shenhua/skill.js` `nzry_juzhan` |
+-| `chooseToRespond` 事件创建点 | `noname/library/element/player.js:5886` |
+-
+----
+-
+-## 7. 一句话总结
+-
+-**两条独立的致命伤：**
+-
+-1. **清理技能 `yomi_caoshibingfa_shibuguosan_clear` 是死的**——定义写了但从未挂载（既不在注册名单，也没有 `addTempSkill`），计数盒子 `game.__yomiShibuguosan` 因此跨回合、跨角色永久累积，一旦越过阈值就**无限弹窗**。这是用户看到的大部分混乱的根源。
+-2. **"禁止打出响应牌"在 `respond` 事件上实现**——而那已是“牌打出去之后”的事件，物理上不可能阻断，所以它**永远拦不住任何响应牌，只会打一行日志**。
+-
+-**下个任务从这两件事入手；不要去找一个叫严颜的武将，它不在本包里。**
+diff --git a/交接文档-游戏牌现状档案-2026-10-16.md b/交接文档-游戏牌现状档案-2026-10-16.md
+deleted file mode 100644
+index 784e09056..000000000
+--- a/交接文档-游戏牌现状档案-2026-10-16.md
++++ /dev/null
+@@ -1,755 +0,0 @@
+-# 游戏牌现状档案 · `yomi_pack_sanguo`（三国演义·正典）
+-
+-> 建档日期：**2026-10-16**　建档人：开发模式代理
+-> 范围：`apps/core/card/yomi_pack_sanguo.js` 的**游戏牌**部分（同文件无武将技能，`2026-10-16` 复核确认）
+-> 性质：**静态审查 + 引擎源码取证**，除注明「实机确认」者外，全部条目**零运行时验证**
+-> 配套文档：`_yomi_seal_archive.md`（封印档案，工作区根目录）
+-
+----
+-
+-## 〇、运行链路口径（先说清，避免看错文件）
+-
+-| 项 | 实测 |
+-|---|---|
+-| 游戏实际加载 | `apps/core/card/yomi_pack_sanguo.js`（`启动无名杀.bat` → FS 服务 `--dirname=../../apps/core`） |
+-| `apps/core/dist/**` | **构建产物且已落后**（`.gitignore: dist`），判断状态时不要读它 |
+-| 文件规模 | 建档前 1298 行 / 68936 B；本轮封印 + v10 修复 + v11 口径重做后 1403 行 / 78075 B |
+-| 语法校验 | `node --check` EXIT=0（每次改动后均跑） |
+-
+----
+-
+-## 一、清单（9 张 = 8 张在役 + 1 张已封印）
+-
+-| # | CSV | 卡 id | 卡名 | 类型 | 花色点数 | 状态 |
+-|:-:|:-:|---|---|:-:|:-:|---|
+-| 1 | 5 | `yomi_caoshibingfa_zhanwubusheng` | 曹氏兵法：战无不胜 | 宝物 equip5 | 梅花2 | 🟢 **v10 修复 + v11 口径重做（2026-10-16）**，待实机检验 |
+-| 2 | 7 | `yomi_caoshibingfa_shibuguosan` | 曹氏兵法：事不过三 | 宝物 equip5 | ~~红桃3~~ | ⬛ **已永久封印（2026-10-16），不再评估** |
+-| 3 | 6 | `yomi_caoshibingfa_qingchengerchu` | 曹氏兵法：倾城而出 | 宝物 equip5 | 黑桃7 | 🟢 **P2 已修（2026-10-16）**，待实机检验 |
+-| 4 | 25 | `yomi_dangtou_banghe` | 当头棒喝 | 基本 basic | 红桃9 | 🟡 功能在 · 注释与代码打架 |
+-| 5 | 49 | `yomi_jiezhe_zouyue` | 接着奏乐接着舞 | 锦囊 trick | 方块Q | 🟠 **半成品 · 已知语义偏差** |
+-| 6 | 50 | `yomi_sanjun_tingling` | 三军听令，自刎归天! | 锦囊 trick | 黑桃K | 🟢 **P1 已修（2026-10-16）**，待实机检验 |
+-| 7 | 17 | `yomi_huogong3` | 火攻（改） | 锦囊 trick | 红桃J | 🟢 完工 · 待实测 |
+-| 8 | 53 | `yomi_gezhugong_daoxi` | 给主公道喜 | 锦囊 trick | 梅花A | 🟡 结构完整 · 2 处可疑 |
+-| 9 | 18 | `yomi_taoyuanjieyi2` | 桃园结义（改） | 锦囊 trick | 梅花Q | 🟢 完工 · 待实测 |
+-
+-牌堆实体：封印后 **8 张**（红桃 3 随封印释放回池，轮转游标未改）。
+-
+----
+-
+-## 二、逐卡取证（只列**有证据**的问题）
+-
+-### 🟢 1. 战无不胜 —— 本轮修复（2026-10-16，v10）
+-
+-**用户实机确认**：可以置入他人宝物区；但**毫无效果**，挡不住响应。
+-
+-拆出**三个互相独立**的原因（任一成立都足以让效果为 0）：
+-
+-| # | 缺陷 | 证据 | 修法 |
+-|:-:|---|---|---|
+-| ① | 技能挂载方式错（致命）：`addTempSkill(skill, { player: "phaseEnd" })` | `phaseEnd` 是**整回合末尾只触发一次**的事件（`content.ts:4907-4914`，等 phaseList 全跑完才 trigger，其后才是 phaseAfter）⇒ 技能在佩戴者回合末被卸下，**装备还在、技能没了** | 改用卡定义顶层 `skills: [...]` 声明式挂载 |
+-| ② | content 里 `if (!event.card …) return;` | 技能事件在 `content.ts:4281-4285` 只被赋 `player/_trigger/triggername/skillHidden`（命中时另加 `targets`/`cards`），**从不赋 `card`** ⇒ `event.card` 恒 undefined，必然 return | 改为只看 `trigger.directHit` |
+-| ③ | 语义门写在 content 里、且过滤口径不易核 | 语义判定藏在结算里，实机无法从日志判断是"没挂上"还是"口径不生效" | 判定提到 `filter`，并加 `game.log(trigger.card, "不可被响应")` 作铁证 |
+-
+-**声明式挂载的承重链路（已在引擎源码逐环证实）**：
+-`target.equip(card)` → `lib.element.content.equip`（`content.ts:1017`）→ `player.addVirtualEquip`（`:1100`）
+-→ `$addVirtualEquip`（`player.js:15824`）→ `addEquipTrigger(card)`（`player.js:11644-11655`，读 `get.skillsFromEquips`）
+-→ `addSkillTrigger`；离场时 `removeEquipTrigger`（`player.js:11714-11735`）回收；
+-`getSkills()` 另把装备区技能并入（`player.js:5641-5646`，文档注释明写「包含装备技能」）。
+-同包 `yomi_caoshibingfa_qingchengerchu` 用的就是这条路径。
+-
+-**语义口径（v11 · 创作者 2026-10-16 口述确认，v10 的「持有者受益」口径作废）**：
+-> 受益者 = **本局游戏中第一个「使用」本牌的角色**（≠ 第一个装备它的人）；
+-> 生效条件 = 本牌正被**任意**角色装备着。
+-
+-- 把牌塞给别人（装到任意角色宝物区）→ 效果**依然只影响自己**（自己是首个使用者），不转移给持有者；
+-- 牌一离开装备区 → 效果**立即失效**；牌进弃牌堆后又回到任意角色装备区 → 效果**恢复**，
+-  且仍指向**原**首个使用者（后来者就算把牌再打一次也抢不走这个身份）；
+-- 新开一局 → 按新局首个使用者**重算**。
+-
+-**v11 的两处实现落点**：
+-
+-| 要求 | 落点 | 依据 |
+-|---|---|---|
+-| 「在装备区才有技能」→ 离开即失效、回来即恢复 | 卡定义顶层 `skills: [...]` 声明式挂载 | `$equip`/`addEquipTrigger` → `addSkillTrigger`（`player.js:15967-15972`/`11644-11655`）；离场 `removeEquipTrigger`（`player.js:11714-11735`） |
+-| 「受益者是首个使用者、不是持有者」 | 技能触发角色 `player` → **`global: "useCard1"`** | 引擎按座位收集 `lib.hook[playerid+"_"+role+"_"+name]`（`gameEvent.ts:623-631`）；`role === "global"` 时不做「技能拥有者 === 事件角色」准入（`library/index.js:11074-11077`）。`event.player` = 出牌者（`content.ts:10177`） |
+-| 「新开一局刷新」 | 新增 `yomi_caoshibingfa_zhanwubusheng_reset`（`global: "gameStart"`）在每局开始时清掉记录，且已加入**真·全局注册**名单 | `gameStart` 每局触发（`content.ts:4522`；`gameEvent.ts:472-484`）；本项目 `yomi_char_ba` 的 `yomi_ba_kaidiao` 与引擎 `_doublegroup_choice` 均为同款用法 |
+-
+-另：技能加了 `forceDie: true` / `forceOut: true` —— 技能名义上属于持有者，效果却属于首个使用者，
+-持有者已死亡/出局时只要牌还在装备区就仍应生效。
+-
+-> ✅ **卡面文案已同步（2026-10-16，创作者批准）**：`_info` 与装备技能 `_skill_info` 均已改为
+-> 「只要本牌在**任意角色**的宝物区存在……」。
+-> 创作者同时补充确认了旧措辞的读法：原「只要本牌**在你的**宝物区存在」里的「你」指**装备者**，
+-> 但受益者**始终**是「本局首个使用者」⇒ 两种措辞指向同一效果，新措辞更通俗，故采用。
+-> ⚠️ CSV 源文件 `游戏卡全量清单.csv` 的原文仍是旧措辞；若要求逐字一致需另行同步（本轮**未动** CSV）。
+-
+-### 🟢 6. 三军听令，自刎归天! —— P1 已修（2026-10-16）
+-
+-**修的是什么**：卡面「如果你还因此**陷入濒死**，流失的体力改为 2 点」这一分支**永远不会生效**。
+-旧实现在 `damageEnd` 里写 `const dying = player.hp <= 0;` —— 但**濒死此时早已结算完毕**：
+-濒死事件发生在 damage 结算内部（`player.js:9355-9372`），求桃后 `hp` 通常已回到 1（或被救到更高），
+-所以那一刻 `hp <= 0` 恒为 false ⇒ `lose` 永远是 1。
+-
+-**怎么修的**：把判定搬到「进入濒死」的那一刻，并把标记记在**引发濒死的那次伤害事件**上。
+-
+-| 环 | 依据 |
+-|---|---|
+-| 时点 | `content.ts:12409 await event.trigger("dying")`，位于 `_status.dying.unshift(player)` 之后、**求桃之前** ⇒ 此刻 `hp <= 0` 确实成立 |
+-| 落点 | `player.dying(reason)` 把引发濒死的事件挂在 `event.reason`（`player.js:9361-9364`），而 `content.ts:12161` / `12280` 传进去的**正是那次 damage 事件本身** ⇒ `reason` 与随后 `damageEnd` 收到的 trigger 是**同一个对象**，标记随事件回收、零残留状态 |
+-| 取用 | `damageEnd` 里读 `trigger.__yomiSjDying` 决定 `lose = 2 : 1` |
+-
+-**顺带两处**：
+-- 加 `forceDie: true`：本卡主题就是「自刎归天」，你真被这一刀砍死时响应链也必须照旧结算
+-  （否则 `createTrigger` 会因 owner 已死亡而整条链哑掉，`game/index.js:5996-6016`）。
+-- `damageEnd` 分支开头就 `delete player.storage.yomi_sanjun_tingling_active`（关窗），
+-  避免同一窗口内出现第二次「你是来源」的伤害时把整条链再跑一遍。
+-
+-**「无视规则限制」的口径（已写进包内注释，未越权扩大）**：①可以对自己使用（普通【杀】不允许）；②不计入次数。
+-**不含**「无视防具 / 不可被响应」——卡面没写这两项。另外「如果你因此受到伤害」的「如果」是认真的：
+-这张视为使用的【杀】**仍有【闪】的窗口**，防具等也照常对**你**生效 ⇒ 它是「自刎」而非「必中」。
+-（若你要把它改成必中/无视防具，说一声，改一处即可。）
+-
+-### 🟠 5. 接着奏乐接着舞 —— 经 3 轮修复，已知残留偏差
+-
+-- `untriggered = true` 使那张牌无效：对**锦囊**等效，对 **【杀】不彻底**（最坏情况对方仍能打出【闪】）。
+-- 奖励技能 `yomi_jiezhe_zouyue_skill` 监听**任何**【乐不思蜀】**判定失败**（`judgeAfter` + `get.name === "lebu"`），
+-  不限于本卡造出的那张 ⇒ 摸 5 张 + 跳弃牌阶段的奖励**口径偏宽**。
+-- 「可叠加」靠临时改 `lib.card.lebu.allowDuplicate` 绕过引擎判重（有 `finally` 复原，但仍是脆弱写法）。
+-
+-### 🟡 8. 给主公道喜
+-
+-- `yomi_gezhugong_daoxi_use` 的 expire 用 `{ player: ["phaseBegin", "phaseEnd"] }` ⇒ 窗口只在**该玩家自己的回合**
+-  开始/结束清除；若在别人回合受伤时开窗，会**跨回合存活**到该玩家下个回合开始。
+-- 开窗对象是"每个手上持有此牌且非受伤者"的角色（多人多窗），而卡面主语是"你"（可讨论）。
+-- 好的部分：楼层注释对 `addTempSkill` expire 形态的坑有实测级记载，是全包注释质量最高的一段。
+-
+-### 🟢 3. 倾城而出 —— P2 已修（2026-10-16）
+-
+-**用户实测**：装备后「没什么效果」；用了【杀】之后**这张宝物自己弃掉了**；对方的【杀】还能出【闪】。
+-
+-**三个缺陷（① 是总根因，②③ 是连带/潜在）：**
+-
+-| # | 缺陷 | 依据 |
+-|:-:|---|---|
+-| ① | **「弃牌阶段弃光手牌」从未生效** —— 旧实现在 `phaseDiscardBegin` 写 `trigger.num = player.countCards("h")`，但 phaseDiscard 的 content 第一行就是 `event.num = player.needsToDiscard()`（`content.ts:5104`）**把值覆盖回来**；且 `num <= 0` 时整个阶段 `event.finish()` 提前返回（`:5105-5107`），连 `phaseDiscard` 事件都不触发。⇒ 手牌没被弃光 ⇒ **结束阶段手上仍有牌 ⇒ 宝物在同一回合结束时自弃** ⇒ 此后自然「没效果、能被闪」 | `content.ts:5101-5120` |
+-| ② | **结束阶段自弃写成了「兜底分支」** —— 旧代码最后一段不判事件名，只要技能被任何未预料的事件触发就会误弃宝物 | 现显式判 `trigger.name === "phaseJieshuBegin"` |
+-| ③ | **`nowuxie` 标记泄漏** —— 打在**牌实例**上且从不清理；这张实体牌自弃后洗回牌堆、被任何人重新抽到再打出时，那**一张实体牌从此永久免无懈** | 现在 `useCardAfter` 摘掉（晚于无懈窗口、早于下一次使用） |
+-
+-**修法**：弃牌阶段改为在该时点**直接执行** `player.discard(player.getCards("h"))`（随后的阶段自动弃牌步骤因手牌已空而自然空转）✓；
+-结束阶段条件显式化 ✓；`useCardAfter` 清理标记 ✓。
+-「不可被响应 / 不会被无效」本身没动（`directHit.addArray(game.players)` + `card.storage.nowuxie = true`，与战无不胜同源机制、已实测可用）。
+-
+-#### P2b · 埃辛诺斯壁垒的耐久显示（在 `yomi_pack_crossover.js`，同一轮顺手修）
+-
+-**用户实测**：装备后**看不到**「耐N」标记；被【诸葛连弩】顶掉后，武将左上角反而**冒出一个「耐1」标记**。
+-
+-| # | 缺陷 | 依据 |
+-|:-:|---|---|
+-| ① | **裸 `equip` 不可触发** —— `trigger: { player: ["damageBegin", "equip", "loseAfter"] }` 里的 `equip` 不是可触发事件名：引擎对每个事件只发 `<name>Before / Begin / End / After`（`gameEvent.ts:247-292`），全仓除本包注释外**无任何技能**这样用（本体统一用 `equipAfter`，如 `character/bingshi/skill.js:64`）。⇒ 耐久重置与标记显示分支**从未执行**（这才是包内注释自陈「60 局零出现」的真根因；此前把 `equipEnd` 改成 `equip`，只是从一个不存在的名字换到另一个不可触发的名字） | 现改 `equipAfter` |
+-| ② | **离场时反而把标记画出来** —— 离场分支调用 `yomi_syncHpDisplay(card, holder)`，而它在 `hp > 0`（耐久还有余量，例如被顶替）时走的是**写标记**分支 ⇒ 「被顶掉后冒出耐1」 | 新增 `yomi_clearHpDisplay()`：**无条件清除**，离场与归零都走它 |
+-| ③ | **世界之树的嫩枝（id=14）同款两处** —— 它共用同一套耐久子系统，`"equip"` 触发名 + 离场误写标记一模一样 ⇒ 它的「登场技·弃2张手牌」与耐久显示同样**从未生效** | 一并修好（若你只想先动壁垒，说一声我就回滚这条） |
+-
+-**新增 · 你要的「右键卡牌看耐久」已做到**：`yomi_setCardInfo()` ——
+-引擎的卡牌详情面板是**显示时现场读** `lib.translate[<卡id>_info]`（`get/index.js:5465`），
+-所以把这条文案随耐久一起改写即可：装备中 → 末尾追加 `当前耐久：N`（实时更新）；离场 → 还原为原始文案（不残留）。
+-
+-> 引擎**没有**装备牌角标机制（`card.markimage` 相关在本体 `mark()` 里被注释掉，`player.js:10668-10670`），
+-> 所以「标记 + 卡牌文案」是仅有的两条显示通道，现在两条都通了：
+-> 武将旁的「耐N」标记（右键**标记**可看 `当前耐久：N`）+ **右键卡牌**同一数字。
+-> 局限：`lib.translate` 是全局表，同一张牌若有多份副本，文案只能反映最后一次写入的值
+-> （本包每种耐久装备在牌堆里各 1 张，无影响）。
+-
+-### 🟡 4. 当头棒喝
+-
+-- **注释与代码打架**：卡头注释仍写「计数暂由引擎默认处理」，但代码确实设了 `useEvent.addCount = false`。
+-  （`卡牌实现对照表.md` §五 已记录过；10-13 同步的是**卡面文案**，包内注释没同步。）
+-- `useEvent.addCount = false` 在 `await` **之前**写入（写法正确，引擎是否在 `useCard` 返回后仍读该字段 ⇒ 待实测）。
+-
+-### 🟢 7 / 9. 火攻（改）· 桃园结义（改）
+-
+-静态审查未发现缺陷。适合当"实机闭环"的**校准样本**（最可能本来就对）。
+-
+----
+-
+-## 三、包外相关物（未动）
+-
+-| 物 | 状态 |
+-|---|---|
+-| `apps/core/_yomi_devtools.js` | 只读探针，名单含 5 个 `shibuguosan` 名；封印后显示「定义无」，**不会报错** |
+-| `apps/core/_yomi_orphan_probes/*.js`（5 个） | **未被任何代码加载**（全仓 0 引用），历史探针孤儿，可另行清理 |
+-| `apps/core/card/*.bak-*`（2 个） | 事不过三时代的手工备份，保留 |
+-
+----
+-
+-## 四、修改优先级
+-
+-| 优先级 | 目标 | 为什么排这里 | 成本 |
+-|:-:|---|---|---|
+-| **P0** | 战无不胜 | ✅ 本轮已完成（v10），**待你实机检验** | —— |
+-| ~~P1~~ ✅ | 三军听令（濒死判定时点） | **已修（2026-10-16）**：判定搬到 `dying` 时点、标记记在伤害事件上 | —— |
+-| ~~P2~~ ✅ | 倾城而出（弃牌失效 / 标记泄漏）+ 埃辛诺斯壁垒耐久显示（含世界之树同款） | **已修（2026-10-16）**，详见 §二 / P2b | —— |
+-| **P3** | 给主公道喜 窗口跨回合 | 需要重新设计关窗时点 | 中 |
+-| **P4** | 接着奏乐接着舞 `untriggered` 对【杀】/ 奖励口径 | 语义偏差大、牵涉响应链，容易再烧时间，**不建议早碰** | 大 |
+-| **P5** | 当头棒喝注释同步 | 纯一致性整理（代码不动） | 极小 |
+-| **P6** | 火攻（改）· 桃园结义（改）基线确认 | 想先跑通"你测→我改"流程的话，拿它们当校准样本 | 1 局 |
+-
+----
+-
+-## 五、实机检验步骤（P0 战无不胜 / P1 三军听令）
+-
+-> 前提：重启/刷新游戏页面（dev 直接读 `apps/core` 源码，无需构建）。
+-
+-**测试 A —— 主力验证：装给自己（应生效）**
+-1. 出牌阶段使用【曹氏兵法：战无不胜】，目标选**自己**。
+-   - 预期日志：`XXX 是本局第一个使用【曹氏兵法：战无不胜】的角色`，
+-     紧接着 `XXX 将 曹氏兵法：战无不胜 置入 XXX 的宝物区`。
+-2. 本回合对任意角色使用【杀】。
+-   - **预期**：日志出现 `曹氏兵法：战无不胜 不可被响应`；对方**没有出【闪】的窗口**。
+-
+-**测试 B —— 核心口径：装给别人，效果仍只影响自己（v11 的头号验证项）**
+-3. 新开一局，使用本牌，目标选**别人**（把宝物塞给对方）。
+-4. **自己**使用【杀】 → **预期**：`不可被响应`（受益者＝首个使用者＝你，不是持有者）。
+-5. 让**持有者**（拿到宝物那个人）使用【杀】 → **预期**：**没有**该效果（他不是首个使用者）。
+-
+-**测试 C —— 离开装备区立即失效 / 回到装备区恢复**
+-6. 用【顺手牵羊】/【过河拆桥】把宝物区里的它弄走，再由自己使用【杀】 → **预期**：无效果。
+-7. 让它重新被某个角色装备上，再由自己使用【杀】 → **预期**：效果恢复，
+-   且仍然只认**本局最早**那个使用者（新持有者不会变成受益者）。
+-
+-**测试 D —— 新开一局刷新**
+-8. 结束本局 → 用**另一个角色**第一个使用本牌 → **预期**：效果归新局的首个使用者；
+-   上一局记录已被每局 `gameStart` 清掉（本局没人用过时，任何人都不应获得效果）。
+-
+-**测试 E —— 跨回合存活（v10 修掉的旧病，v11 不许复发）**
+-9. 装备未变动的情况下结束回合，下一回合再用【杀】 → **预期**：仍然 `不可被响应`。
+-
+-**反馈格式**（人肉闭环）：把 `_yomi_event_log.txt` / 控制台日志里含
+-`战无不胜`、`不可被响应`、`首个使用`、`宝物区`、`三军听令`、`陷入过濒死` 的行贴回来即可。
+-
+----
+-
+-### P1 · 三军听令，自刎归天!（`yomi_sanjun_tingling`）
+-
+-**前置**：把自己体力压到 **1**，并留一张【桃】（自己或队友手上都行），保证自刎后救得回来。
+-
+-**测试 F —— 基础链条（不进入濒死）**
+-1. 出牌阶段对自己使用【三军听令，自刎归天!】→ 会提示你用一张【杀】打自己（这一步**有【闪】窗口**）。
+-2. 不出【闪】、老实挨刀 → **预期**：
+-   - 日志 `三军听令：本次未陷入濒死，其它角色流失体力 1 点`；
+-   - 之后**每个其它角色依次**被要求打出一张【杀】，否则**流失 1 点体力**；
+-   - 打出【杀】的角色会「视为对自己使用一张【杀】」（他自己也能出【闪】躲）。
+-
+-**测试 G —— 濒死分支（本次修复的核心，重点看这里）**
+-3. 体力 1 时自刎 → 挨刀后进入**濒死** → 用【桃】把自己救回（hp 回到 1）。
+-4. **预期**：日志 `三军听令：本次陷入过濒死，其它角色流失体力 2 点`，且每个人的**实际流失量是 2 点**。
+-   - ⚠️ 辨识要点：判定发生在「**进入濒死的那一刻**」，**不看**你后来被救回多少。
+-     旧版正因为只看结算末的体力，这一行永远是「未陷入濒死 / 1 点」。
+-
+-**测试 H —— 边界与反向验证**
+-5. 自刎时自己出【闪】躲掉伤害 → **预期**：整条响应链**完全不触发**（卡面是「如果你因此受到伤害」）。
+-6. 自刎致死、**没人救** → **预期**：响应链**仍然照旧结算**（`forceDie`：自刎归天，三军照样得听令）。
+-7. 观察次数：这张视为使用的【杀】**不计入出杀次数**（日志会写「不计入次数」），
+-   之后你仍能正常再出一张【杀】（若次数未用完）。
+-
+----
+-
+-### P2 · 倾城而出（`yomi_caoshibingfa_qingchengerchu`）+ 埃辛诺斯壁垒耐久
+-
+-**P2-A · 倾城而出：装备后不再「自杀式弃置」**
+-1. 出牌阶段装备【曹氏兵法：倾城而出】→ 随手用一张牌 → **预期**：
+-   - 进入**弃牌阶段**时，你的手牌被**直接弃光**（不再弹选择框、也不会保留弃牌上限以内的牌）；
+-   - 进入**结束阶段**时，因为你**没有手牌** ⇒ 宝物**留在装备区**（旧版正是在这里把它弃掉的）。
+-2. 之后你使用的牌 → **预期**：不可被响应（【杀】对方没有出【闪】窗口；锦囊不弹【无懈可击】）。
+-3. 若结束阶段前你又摸到了牌（手牌 > 0）→ **预期**：此时才弃置此宝物（卡面后半句）。
+-
+-**P2-B · 倾城而出：标记不再泄漏**
+-4. 让这张牌自弃后重新被某人抽到、再次使用 → **预期**：它能被【无懈可击】响应
+-   （旧版那张实体牌会**永久免无懈**）。
+-
+-**P2-C · 埃辛诺斯壁垒：耐久标记出现 / 消失**
+-5. 装备【埃辛诺斯壁垒】→ **预期**：武将旁出现 **「耐2」** 标记（旧版这里什么都没有）。
+-6. **右键该卡牌** → **预期**：卡牌详情末尾多一行 **`当前耐久：2`**。
+-7. 受到伤害 → **预期**：伤害被「改为」扣耐久（本次伤害不再结算），标记与卡牌文案同步变成 **1**。
+-8. 用【诸葛连弩】把它顶掉 → **预期**：**标记完全消失 + 卡牌文案还原**（旧版会冒出「耐1」）。
+-9. 耐久掉到 0 → **预期**：该装备被弃置，标记消失。
+-
+-**P2-D · 世界之树的嫩枝（同款修复，一并验）**
+-10. 装备它 → **预期**：出现「耐5」标记、右键卡牌可见耐久，
+-    **并且真的弃掉 2 张手牌**（旧版这两件事都不会发生）。
+-
+----
+-
+-## 六、本轮改动清单（2026-10-16）
+-
+-1. **封印**：`yomi_caoshibingfa_shibuguosan` 全链路（卡定义 / 4 个装备技能 / 翻译 / 牌堆登记 / 全局注册名单）
+-   块注释包裹 + 横幅标注，见 `_yomi_seal_archive.md` §七。
+-2. **修复**：战无不胜 v10 —— 声明式挂载装备技能、content 语义门提到 filter、补生效日志、补 `game.log` 置入提示。
+-3. **新增**：本文档。
+-
+-### v11（同日，口径重做 —— 创作者口述设计）
+-
+-4. **口径重做**：战无不胜的受益者由「持有者」改为「本局第一个**使用**本牌的角色」。
+-   触发角色 `player` → **`global: "useCard1"`**（能看见任何人出的【杀】），
+-   并加 `forceDie: true` / `forceOut: true`。
+-5. **新增** `yomi_caoshibingfa_zhanwubusheng_reset`：`global: "gameStart"` 每局清掉首个使用者记录，
+-   已加入 `registerSanguoGlobalSkills()` 的真·全局注册名单。
+-6. **移除** v10 的 `YOMI_ZWS_GRANT_TO_HOLDER` 口径开关（口径已定，不再需要）。
+-
+-### P1（同日，三军听令 —— 濒死判定时点）
+-
+-7. **修复**：`yomi_sanjun_tingling_buff` 的 `trigger` 由 `player: "damageEnd"` 扩展为
+-   `player: ["dying", "damageEnd"]`；`dying` 时点把标记写在那次 damage 事件上
+-   （`trigger.reason.__yomiSjDying`），`damageEnd` 读它决定流失 1 点还是 2 点。
+-   旧实现的 `const dying = player.hp <= 0;`（在 `damageEnd` 猜体力）已删除。
+-8. **新增** `forceDie: true`：自刎致死时响应链不哑。
+-9. **新增** 关窗（`delete …_tingling_active`）防同窗口二次结算，并补一行取证日志
+-   `三军听令：本次[未]陷入过濒死，其它角色流失体力 N 点`。
+-10. **补注释**：「无视规则限制」的实现口径（①可对自己使用 ②不计入次数；不含无视防具/不可被响应）。
+-
+-### P2（同日，倾城而出 + 埃辛诺斯壁垒耐久）
+-
+-11. **倾城而出**：弃牌阶段的「弃光手牌」改为直接 `player.discard(player.getCards("h"))`
+-    （旧写法改 `trigger.num` 会被 phaseDiscard content 覆盖，从未生效）；结束阶段自弃改为**显式判事件名**；
+-    新增 `useCardAfter` 摘掉 `card.storage.nowuxie`（防那张实体牌永久免无懈）。
+-12. **埃辛诺斯壁垒**：触发名 `equip` → **`equipAfter`**（裸事件名不可触发，导致重置与显示从未执行）；
+-    新增 `yomi_clearHpDisplay()` 用于离场**无条件**清标记（旧写法在耐久 > 0 时反而重写标记）；
+-    新增 `yomi_setCardInfo()` 把当前耐久写进卡牌 `_info` 文案 ⇒ **右键卡牌可见实时耐久**。
+-13. **世界之树的嫩枝**：同一根因的两处（`equip` 触发名 / 离场误写标记）一并修好。
+-14. **包内注释订正**：`yomi_pack_crossover.js` 头部的耐久机制说明改为 `equipAfter`，
+-    并记录「`equipEnd` → `equip` → `equipAfter`」两跳错因（都是事件名不可触发）。
+-
+----
+-
+-# 七、P2-v2 根因订正（2026-10-16 二次修复）——「钩子名 ≠ 事件对象名」
+-
+-## 7.1 上一轮（P2-v1）错在哪
+-
+-P2-v1 把 `equip` 改成 `equipAfter`（**对的**：钩子名必须带后缀），
+-但**同时**把 content/filter 里的判定也从 `trigger.name === "equip"` 改成了 `"equipAfter"` —— **这就错了**。
+-
+-**引擎规则（已用用户实机日志钉死）**：
+-- 注册用的**钩子名**带后缀（`equipAfter` / `useCard1` / `phaseJieshuBegin` …）；
+-- 但传进 `content`/`filter` 的**事件对象始终是「父事件」**：
+-  `gameEvent.ts:248-253 await this.trigger(this.name + trigger)` ⇒
+-  `equipAfter` 的对象名是 `"equip"`、`useCard1` 的对象名是 `"useCard"`、`phaseJieshuBegin` 的对象名是 `"phaseJieshu"`。
+-- 用户截图里那条 `[观察者] yomi_aixinnuosi_bilei_skill 首次触发 via equip` 就是铁证
+-  （钩子是 `equipAfter`，对象名却是 `equip`；也正是它暴露了 v1 的失配）。
+-
+-**正确拿钩子名的两种方式**：
+-
+-| 位置 | 写法 | 本体先例 |
+-|---|---|---|
+-| `filter` | 第 3 个参数 `triggerName` | `character/standard/skill.js:2482` |
+-| `content` | `event.triggername` | `content.ts:4284` 赋值 + `character/bingshi/skill.js:1666` 读取 |
+-
+-## 7.2 本轮（P2-v2）改了什么
+-
+-| 卡 | 改动 |
+-|---|---|
+-| 倾城而出 | 4 处分支判定 → `event.triggername`（`useCard1` / `useCardAfter` / `phaseDiscardBegin` / `phaseJieshuBegin`）⇒ 「不可被响应 / 不会被无效」「弃光手牌」「结束阶段自弃」三条同时复活 |
+-| 埃辛诺斯壁垒 | ① 伤害钩子 `"damageBegin"` → **`"damageBegin1"`**（裸名不可触发：damage 只显式触发 1/2/3/4）⇒ 这才是「一次伤害都没减免」的真因；② filter 用第 3 参、content 用 `event.triggername` |
+-| 世界之树的嫩枝 | 同族订正；并按创作者要求**改设计**：「(在任意你指定的时刻)失1耐久」→ **「结束阶段，你失去1点耐久度。」**（必发、不再询问），卡面 `_info` 已同步，钩子改 `phaseJieshuBegin` |
+-| 守护者的力量（id=15） | 同族隐患顺手修：`useCardAfter` / `drawAfter` 判定（同类错） |
+-| 当头棒喝 buff | 同族隐患顺手修：`useCardAfter` 判定 |
+-
+-## 7.3 尚未审计
+-
+-`yomi_pack_meme.js` / `yomi_pack_reactive.js` / `yomi_pack_core.js` 未做同族审计（同类 `trigger.name` 判定的写法可能还有）。需要就说一声。
+-
+-## 7.4 「登场技」词条口径
+-
+-**登场技 = 该装备牌从手牌以正常方式装备之后触发**（创作者定义）。
+-当前实现落在 `equipAfter`（即"进入装备区即触发"，含被【顺手牵羊】之类效果放进装备区的情形）。
+-若要严格限定「只能由自己从手牌正常装备」，加一条来源判断即可（未改，等你定）。
+-
+-## 7.5 本轮重测要点（替换 §五 里的 P2 步骤）
+-
+-1. **倾城而出**：装备 → 用【杀】对方**不能出闪**、用锦囊**不弹无懈**；弃牌阶段**手牌被直接弃光**；
+-   若无手牌，宝物**留在装备区**。
+-2. **埃辛诺斯壁垒**：装备后**出现「耐2」**、右键卡牌见 `当前耐久：2`；
+-   受到伤害 → 伤害被取消、耐久 **2→1**（再受伤 → 1→0 时自动弃置）；
+-   被【诸葛连弩】顶掉 → 标记消失、文案还原。
+-3. **世界之树的嫩枝**：装备后**真的弃 2 张手牌**、出现「耐5」；
+-   自己的**结束阶段**必发 **-1 耐久**（不再询问）；离场（亡语）**摸 5 张**。
+-
+----
+-
+-# 八、P2-v3 根因订正（2026-10-16 三次修复）
+-
+-## 8.1 埃辛诺斯 / 世界之树：被其它装备顶掉时，标记不清、亡语不发
+-
+-**根因**：两个技能的 `loseAfter` 判据里都写了 `event.type === "lose"`。
+-但**装备被顶替**时，引擎走的是 `content.equip` 内部的
+-`owner.lose(cards, ui.special).set("type", "equip")`（**`content.ts:1059`**）
+-⇒ 那次 lose 事件的 `type` 是 **`"equip"`**，于是「被顶掉」这一整类被漏掉：
+-标记不清除、亡语（摸5张）不触发。
+-
+-**修法**：判据只保留「这次 lose 的牌里有本装备」——顶替 / 过河拆桥 / 耐久归零弃置 全覆盖。
+-（埃辛诺斯 filter、世界之树 filter、以及世界之树 content 内的 `trigger.type` 判断，共 3 处。）
+-
+-## 8.2 守护者的力量：为什么「没有任何效果」
+-
+-两个独立原因，都属"名字/做法写错"：
+-
+-| # | 缺陷 | 依据 |
+-|:-:|---|---|
+-| ① | 伤害+1 的落地技能挂了**裸 `"damageBegin"`** —— 引擎**没有这个钩子**（damage 只显式触发 `damageBegin1/2/3/4`，`content.ts:12047-12059`）⇒ 该技能**从未触发过** | 改 **`damageBegin1`**（`event.num` 在 `:12062` 才被读取，此处置 +1 必生效） |
+-| ② | 「下一张锦囊」用**猜牌堆顺序**实现（直接给 `ui.cardPile` 靠前某张写 storage）⇒ 抽到的不是那一张就彻底失效 | 改按创作者口径：只置**待生效标记**，由 `drawAfter` 观察器在"你摸到锦囊"的那一刻打标记 |
+-
+-**顺带收窄触发角色**：`global` → `player` —— 卡面主语是「**你**抽到／你使用该牌后」，
+-只认持有该能力者本人的摸牌与用牌。
+-
+-**效果链（现在的实现）**：
+-1. 使用【守护者的力量】→ `yomi_guard_pending = true`（日志：下一张摸到的锦囊牌将获得【伤害+1】）；
+-2. 你**摸到**第一张锦囊 → `card.storage.yomi_guard = 1`（日志：<牌> 获得【伤害+1】）；
+-3. 那张牌造成伤害 → `damageBegin1` 里 `num += 1`（日志：因【守护者的力量】伤害 +1）；
+-4. 你**使用**那张牌后 → 能力继承（`pending` 再次置位）→ 回到第 2 步，自续下去。
+-   没有伤害的锦囊照常"获得 +1"，只是不产生伤害事件、自然无感 ✓ 与卡面一致。
+-
+-## 8.3 「亡语」词条口径（创作者定义）
+-
+-**亡语 = 该装备牌被从装备区弃置时触发** —— 包含被其它装备**顶替**、被【过河拆桥】等弃置、
+-以及**耐久耗尽自动弃置**。对应世界之树：提前顶掉它即可提前摸 5 张；耐久归零弃置时同样摸 5 张。
+-（已按此实现，见 8.1。）
+-
+-## 8.4 本轮重测要点
+-
+-1. **埃辛诺斯**：装备 → 受击（伤害被取消、耐久 2→1→0）；**用【诸葛连弩】顶掉它 ⇒ 标记消失、卡牌文案还原**。
+-2. **世界之树**：装备（弃 2 张 + 耐 5）→ 自己的结束阶段 -1 耐久；
+-   **用别的防具顶掉它 ⇒ 立刻触发亡语摸 5 张 + 标记消失**；耐久耗尽自动弃置 ⇒ 同样摸 5 张。
+-3. **守护者的力量**：用它 → 之后摸到的第一张锦囊被标记（有日志）→ 该牌结算时伤害 +1（有日志）→
+-   用掉它后再摸到的下一张锦囊接上标记（链式传递）。
+-
+----
+-
+-# 九、P3 修复（2026-10-16 四次修复）——「装备离场」改用**卡牌自带 `onLose`**
+-
+-## 9.1 为什么挂在技能上的 `loseAfter` 挂不住
+-
+-`removeEquipTrigger`（**player.js:11714-11747**）在装备离开装备区时是这么走的：
+-1. 先摘掉该装备技能的 trigger（`:11728-11734`，`removeSkillTrigger`）；
+-2. **紧接着**才触发卡牌自带的 `onLose`（`:11736-11741`，条件 `info.clearLose && typeof info.onLose == "function"`）。
+-
+-⇒ 挂在**装备技能**上的 `loseAfter`，在「被顶掉 / 被拿走」时**根本不会触发**（技能已经先被摘了）。
+-这才是「标记清不掉」与「亡语不发」的真正根因 —— P2 系列改的 `event.type === "lose"` 只是这条链上的一环。
+-
+-**修法**：两张耐久装备的卡定义都加上 **`clearLose: true` + `onLose(event, trigger, player)`**，
+-耐久标记**无条件清除**（所有离场路径统一走这里）。
+-
+-## 9.2 亡语口径（创作者定义）
+-
+-**亡语 = 被弃置才触发**；被【顺手牵羊】之类"拿走/获得"**不触发**。
+-实现：`onLose` 里判 `event.getParent("loseAsync")` —— 引擎处理"从别人处获得"用的就是 `loseAsync`
+-（`content.ts:9251 / 10040 / 11127` 的 `game.loseAsync({ lose_list })`），
+-`getParent` 是**精确名匹配**（`gameEvent.ts`：`evt.name === level`），不会误命中 `lose`。
+-日志会打印「离开装备区（当前位置：X，被拿走/被弃置）」，实机可直接核对走的是哪条分支。
+-
+-## 9.3 世界之树登场技：弃牌改为**玩家自选**
+-
+-`chooseToDiscard({ position:"h", selectCard:[n,n], forced:true, prompt })` ——
+-弃满 2 张是强制的（卡面无「可以」），但**弃哪两张由玩家自己挑**（旧实现自动弃前两张）。
+-
+-## 9.4 守护者的力量：伤害+1 的可靠落地
+-
+-- 钩子：裸 `damageBegin` → **`damageBegin1`**（P2-v3 已修）。
+-- 判据升级为**窗口标记**：`useCard1` 置 `player.storage.yomi_guard_firing` →
+-  `damageBegin1` 读它 +1 → `useCardAfter` 清除。
+-  原因：【火攻】这类牌是 `target.damage(num, player, "fire")`，**伤害事件上根本不带 card**，
+-  光靠 `event.card.storage.yomi_guard` 会漏判（这正是用户实测"火攻/魔能爆没有加成"的原因之一）。
+-
+-## 9.5 已知同类隐患（**未改，等你决定**）
+-
+-`yomi_kongjuzhanma_skill`（恐惧战马）的「本坐骑离开装备区」也挂在技能的 `loseAfter` 上
+-（`trigger: { player: ["loseAfter"] }`，全文件仅此一处仍在用这个挂不住的方式）⇒ **同款挂不住**：
+-它的亡语（回合结束时再次装备该坐骑）在被顶替/被拿走时不会触发。
+-修法与 9.1 相同（卡牌级 `clearLose` + `onLose`），是否要动它由你定。
+-
+----
+-
+-# 十、ECNU 子代理复查（2026-10-16）与采纳情况
+-
+-复查人：**老法师**（ECNU 通道，四段式输出）。它指出 P3 的两处判定问题，**我逐条回引擎源码复核，均成立**：
+-
+-## 10.1 已采纳并已改
+-
+-| 复查意见 | 我的复核 | 处理 |
+-|---|---|---|
+-| 🔴 高：`takenAway` 判据**选错了锚点** —— 【顺手牵羊】不走 `loseAsync`，而是 `gain` 流程内部的 `owner.lose(cards, ui.special).set("type", "gain")`（**`content.ts:11273`**）⇒ 原判据两头都错：拦不住"被拿走"、而 `loseAsync` 表示的是"多源批量流失"，与"被拿走"无对应关系 | ✅ 实读 `content.ts:11260-11280`，确认 `type: "gain"` | 判据改为：沿事件链向上找 `lose` 事件看其 `type` —— `"gain"`＝被拿走⇒**不触发**；`"equip"`＝被顶替⇒触发；其余（普通弃置/耐久归零）⇒触发 |
+-| 🟢 低：窗口标记 `yomi_guard_firing` **冗余且危险** —— `damage()` 会从当前事件继承 `card`（**`player.js:8955-8960`**），`event.card.storage.yomi_guard` 本来够用；而窗口从 `useCard1` 开到 `useCardAfter`，期间**该玩家的任何伤害**都会 +1，且异常路径（使用者中途死亡等）会让标记长期残留 ⇒ 之后任意伤害凭空 +1 | ✅ 实读 `player.js:8945-8975`，确认继承逻辑 | **整个窗口标记已移除**（trigger 的 `useCard1`、filter 分支、content 分支一并删）；伤害判据回到 `event.card` / `event.cards[0]`；我原先注释里"火攻不传牌所以判不到"的论证**已作废改写**（真正原因是裸 `damageBegin` 钩子不存在） |
+-| 🟡 中：`card.storage` 标记残留（`yomi_guard` 只在 `useCardAfter` 清；`yomi_fromEquip` 在提前 `return` 时不清） | ✅ 逻辑成立 | ① 守护者的力量新增 `loseAfter` 分支：带标记的锦囊**未打出就离手** ⇒ 立刻摘标记；② 世界之树 `onLose` 的**所有出口**都清 `yomi_fromEquip`；③ 两张耐久装备 `onLose` 里 `delete card.storage.hp`（防"0 耐久"的牌洗回牌堆再被装回时立刻自弃） |
+-| 🟢 低：`onLose(event, trigger, player)` 的 `trigger` **恒为 undefined**（引擎创建 `lose_<name>` 时未设 `_trigger`） | 采纳（我们本就没用它） | 两处 `onLose` 加注释说明 |
+-| 🟡 中：虚拟(viewAs)装备入场时 `onLose` 可能被**两条通道**各触发一次（`content.ts:11947-11974` 那条不看 `clearLose`） | 采纳为备注 | 注释写明；亡语的单次保护是**同步清标在 await 之前**，不会重复摸牌 |
+-
+-## 10.2 未采纳 / 仍待你决定
+-
+-- **中-4（虚拟装备双通道）**：本包两张装备目前只以实体牌入场，要不要额外做 viewAs 兼容，取决于你以后是否给它们加"视为装备"类效果 —— 暂记备注。
+-- **低-3（`markSkill`/`removeMark`/`unmarkSkill` 对 `storage`/`marks` 的写入矩阵）**：复查人标"未验证"，我同判 —— 症状①既已修复，暂不动。
+-- **9.5 的恐惧战马**：复查未涉及，仍是我提的同类隐患，等你定。
+-
+-## 10.3 复查的总体结论（原文摘要）
+-
+-「**不阻塞合并**」：症状①确认真修好（`onLose` 是合法通道）；症状②③的**触发面**已通，
+-问题在判据细节 —— 即本节 10.1 已全部改掉的内容。
+-
+----
+-
+-# 十一、P4/P5 修复（2026-10-16 五、六次修复）——draw 字段错误 + 临时技能到期陷阱
+-
+-## 11.1 守护者的力量：为什么「完全没有效果」——**draw 事件没有 `cards` 字段**
+-
+-`content.draw` 的结尾是 `event.result = { bool: true, cards }`（**content.ts:10897-10900**），
+-**事件上从不设 `event.cards`**。而观察器在 `drawAfter` 分支里读的是 `trigger.cards` ⇒ 恒为 `undefined`
+-⇒ **永远拿不到刚摸到的牌 ⇒ 打标记从未发生过**（这就是实测"没有任何效果"的真根因）。
+-
+-**修法**：改读 `trigger.result?.cards || trigger.cards || []`（`yomi_pack_crossover.js` drawAfter 分支）。
+-
+-> **已知边界（未改，等你定）**：少数效果是"直接从牌堆把牌拿到手"（`player.gain(get.cards(n))` 一类，
+-> 本体先例 `character/refresh/skill.js:16592`、`character/tw/skill.js:21171`），它们**不经过 `draw` 事件**
+-> ⇒ 不会触发 `drawAfter`、也不会打标记。按你的口径「通过**摸牌**方式得到」这算符合设计；
+-> 若你想把这类"从牌堆获得"也算作摸牌，加一个 `gainAfter` 分支即可（说一声）。
+-
+-## 11.2 🚨 新发现的引擎陷阱：`addTempSkill(..., { player: "某事件" })` 到期点 = 该事件时，技能自己的 content 永远轮不到
+-
+-引擎派发事件时的顺序（`gameEvent.ts:585-626`）：
+-1. **先**跑临时技能到期循环：命中 `expire[role]` ⇒ `delete player.tempSkills[skill]; player.removeSkill(skill);`（`:618-621`）；
+-2. **之后**才把钩子收进执行队列：`roles.forEach(role => doing.addList(lib.hook[...]))`（`:623-626`）。
+-
+-⇒ 若把到期点写成技能**自己的触发事件**（如 `{ player: "phaseEnd" }` 而技能也挂 `phaseEnd`），
+-技能会在钩子入队之前就被卸掉 ⇒ **content 永不执行**（"说了却做不到"）。
+-
+-**受影响并已修**：
+-| 位置 | 原写法 | 现写法 |
+-|---|---|---|
+-| 恐惧战马亡语结算体 `yomi_kongjuzhanma_revive` | `addTempSkill(..., { player: "phaseEnd" })` | `addSkill`（常驻）+ 结算完自行 `removeSkill` |
+-| 给主公道喜窗口开关 `yomi_gezhugong_daoxi_use` | `addTempSkill(..., { player: ["phaseBegin","phaseEnd"] })` | `addSkill` + 关窗后 `removeSkill` |
+-| 三军听令 buff / 当头棒喝 buff | `{ player: "phaseUseEnd" }` | **无需改**：两者的 content 跑在 `damageEnd`/`damageBegin1` 上，与到期点无关 |
+-
+-## 11.3 恐惧战马：亡语检测彻底搬到卡牌级
+-
+-`yomi_kongjuzhanma` 卡定义加 `clearLose: true` + `onLose`：
+-判「被弃置」⇒ 记牌 + 置 `pending` + 给**玩家**挂结算技能；`yomi_kongjuzhanma_skill` 退化为纯声明式载体
+-（不能承载逻辑：装备离场时它会被 `removeEquipTrigger` 摘掉）。
+-
+-## 11.4 亡语判据收紧为「显式白名单」（采纳复查建议）
+-
+-两张亡语装备统一判据：
+-```js
+-const loseType = event.getParent("lose")?.type;
+-const discarded = loseType === undefined || loseType === "equip" || loseType === "discard";
+-```
+-- `undefined`：引擎未设 type 的普通 lose（耐久归零弃置）；
+-- `"equip"`：被其它装备顶替（`content.ts:1059`）；
+-- `"discard"`：`content.discard` 里 `event.done.type = "discard"`（`content.ts:10906`，过河拆桥等走这条）；
+-- 其余（`"gain"`＝被拿走、`"use"`＝被使用后离开…）**一律不触发**。
+-
+-## 11.5 本轮重测要点
+-
+-1. **守护者的力量**：用它 → 之后**摸到**第一张锦囊（日志：`<牌> 获得【伤害+1】`）→ 用它造成伤害
+-   （日志：`因【守护者的力量】伤害 +1`，实际数值 +1）→ 用掉后再摸到下一张锦囊接上标记。
+-2. **恐惧战马**：装备 → 被顶掉/过河拆桥 ⇒ 日志 `离开装备区，将在本回合结束时重新装备` →
+-   **本回合结束时它真的回到装备区**。
+-3. **恐惧战马被【顺手牵羊】拿走**：不触发亡语（日志：`被拿走/其它（gain）⇒ 不触发亡语`）。
+-4. **给主公道喜**：开窗后若一直不用，到**你自己回合结束/开始时**窗口应关闭（日志：`放弃了使用…的机会`）。
+-
+----
+-
+-# 十二、P6 修复（2026-10-16 七次修复）
+-
+-## 12.1 恐惧战马"说好回合结束重新装备却没装"——真根因
+-
+-用户日志已证明 **亡语检测已通**（打出 `离开装备区，将在本回合结束时重新装备`），但复活体走不到装备那一步：
+-
+-> 被其它装备**顶替**时，引擎走的是 `player.lose(result.cards, "visible")`（**content.ts:1204-1227**，
+-> 位置参数是字符串 `"visible"`），而 lose content 对非牌堆位置只做 `card.goto(event.position)`（`:194-212`）
+-> ⇒ **那张牌根本不在弃牌堆**。而复活体里写的是「`get.position(card,true) === "d"` 才找回」⇒ 直接 return ⇒ 永不复活。
+-
+-**修法**：判据放宽为「位置不是 `h`/`e`/`j`（即真的不在任何人的手牌/装备区）就找回」，并打印实际位置便于核对。
+-
+-## 12.2 给主公道喜：改为**立即弹窗**（按创作者口径）
+-
+-创作者要求：「当有其它角色受到那名角色以外角色的伤害之后，**给我一个弹窗**，点确定则发动这张牌的效果。」
+-旧实现只挂一个 storage 窗口、指望卡牌自己亮起来（卡级 `enable` 认窗口）—— 实测**卡从不亮**。
+-现改为：对每个**手上持有本牌**的其它角色 `chooseBool` 询问（弹窗），
+-**确定** ⇒ `await current.useCard(ownCard, current)`（用真牌走一次使用流程：卡面效果、弃置、窗口清理全由卡的 content 完成）；
+-**取消** ⇒ 清掉窗口、什么都不发生。
+-
+-## 12.3 同族尾巴①：限一锁鸟的"回合末清理"分支
+-
+-其观察者技能自己的 trigger 里有 `player: "phaseEnd"`，而原到期点也写 `{ player: "phaseEnd" }`
+-⇒ 命中"到期循环先于钩子收集"陷阱（gameEvent.ts:585-626）⇒ **清理分支永不执行**。
+-到期点改 `{ player: "phaseAfter" }`（在 `phaseEnd` 之后必定派发，content.ts:4913→4917），与自身触发事件不再重合。
+-
+-## 12.4 同族尾巴②：标记回收覆盖"被拿走"通道
+-
+-守护者的力量的回收分支原本只挂 `loseAfter`，现补 `loseAsyncAfter`（"牌被别人拿走"走这条），并加宽打标记通道：
+-`drawAfter` **或** `gainAfter`（兜住"不经 draw 事件、直接从牌堆拿牌"的效果，本体先例 `character/refresh/skill.js:16592`）。
+-
+-## 12.5 守护者的力量：链路已源码级复核，但**测试路径**需要你确认
+-
+-现链路：`useCard`（置 `pending`）→ 获得锦囊（打 `card.storage.yomi_guard = 1`）→
+-该牌造成伤害（`damageBegin1` 读 `event.card.storage.yomi_guard` 并 `num += 1`）→ `useCardAfter`（转移 `pending` + 摘标记）。
+-**卡面口径只认「你摸到的那张锦囊」** —— 用**已经握在手上**的锦囊（不是用它之后摸到的那张）**不会**吃 +1。
+-实机请贴这三行日志以便最终定性：
+-`的下一张摸到的锦囊牌将获得【伤害+1】` / `<牌> 获得【伤害+1】（守护者的力量）` / `<牌> 因【守护者的力量】伤害 +1`。
+-
+-## 12.6 ECNU 子代理复查：本轮**未完成**（限流）
+-
+-两次派发都因 **429（免费通道限流）** 中断（第二次是恢复上次中断的会话后再次失败）。
+-其半截输出里唯一有信息量的一句是「卡牌的 `enable` 可能以单参 `enable(event)` 调用」——
+-我回源码核对：那是 **技能** 的 `checkEnable`（`library/index.js:11160-11175`，处理 `enable === "phaseUse"`/字符串），
+-**卡牌** 走 `lib.filter.cardEnabled`（`:11314+`，取 `get.info(card).enable` 并传 `(card, player, event)`），
+-本体卡定义也都是 `enable(card, player)`（`standard.js:577/3236`）⇒ **该线索不成立**，本次弹窗改法不依赖 `enable`，不受影响。
+-**待办**：等 ECNU 额度恢复后再补一次完整复查。
+-
+----
+-
+-# 十三、P7 修复（2026-10-16 八次修复）+ ECNU 复查（**已完成**）
+-
+-## 13.1 复查通道问题已解决
+-
+-代理文件把 provider **写死**：`oldfox → ecnu-yhx`（正是被限流那把）、`rubber-duck → ecnu-chy`、`workhorse → ecnu-ct`。
+-第 4 把 Key `ecnu` 空着 ⇒ 已把 `.dsh-agents/oldfox.md` 的 `model:` 改为 **`ecnu/ecnu-max`**（创作者授权"换一把试"）。
+-> 想换回/重分：`pwsh -File tools\ecnu_quota_pick.ps1 -Retarget .dsh-agents\oldfox.md`
+-> 或 `-Distribute @('…oldfox.md','…rubber-duck.md','…workhorse.md')` 按剩余额度分摊。
+-
+-## 13.2 🔴 复查定位到「伤害永远 +1 不了」的**真根因**（我已复核行号）
+-
+-**打出这张牌本身就是一次 lose**：`useCard` 第 0 步是
+-`ownerx.lose(ownerCards, "visible", ui.ordering).set("type", "use")`（**content.ts:10059**；loseAsync 分支同款 `:11151`），
+-它会派发 `loseAfter`。而我上一轮加的"标记回收"分支**只看牌上有没有 mark、不看 type**
+-⇒ **标记在刚打出的瞬间就被自己摘掉** ⇒ `damageBegin1` 读到 `undefined` ⇒ 永不 +1；
+-`useCardAfter` 的"能力转移"也因同样原因失效 ⇒ 整条链静默断裂。玩家连续两轮实测完全吻合。
+-
+-**修法**：回收分支加 type 白名单 —— 只回收 `undefined`（普通 lose）/`"discard"`（弃置）/`"equip"`（顶替）；
+-`"use"`（打出）与 `"gain"`（被拿走）**一律不动标记**。
+-
+-## 13.3 🔴 死技能泄漏（给主公道喜）
+-
+-确定使用后，卡的 content 会 `removeSkill("yomi_gezhugong_daoxi_use")` 并清窗口，
+-而观察者在 `useCard` **之后**又 `addSkill` 把它加回来 ⇒ 留下一个 **filter 恒 false 的"死技能"**永久挂在技能栏。
+-已删除该调用；同时把 `ownCard` 的取值挪到"置窗口之前"（避免取不到牌却留下永不清理的窗口）。
+-
+-## 13.4 🟡 订正我上一轮对恐惧战马的**错误推断**
+-
+-`player.lose(result.cards, "visible")` 里的 `"visible"` **不是位置**，而是**显示标志**
+-（`player.js:8834-8835`）；位置未给时**默认落到弃牌堆**（`player.js:8853-8855`）
+-⇒ 被顶掉的装备牌**确实在弃牌堆**，原先 `=== "d"` 的判据本来就对（我上轮"牌不在弃牌堆"的判断是错的）。
+-**已回退**该判据，并加了三段取证日志：
+-`亡语结算：当前位置 X` → `开始从弃牌堆找回并重新装备` → `已收回手牌（位置 X）` → `已重新装备完成`。
+-**"到底卡在哪一环"仍待你实机日志定性**（上一轮失败时只走到 onLose 的日志，复活体内部无日志）。
+-
+-## 13.5 复查明确「成立」的两点（不必再怀疑）
+-
+-- `current.useCard(ownCard, current)`（真实牌对象 + 目标传自己）**可行**：会正确把牌打进 `ui.ordering`→弃牌堆，并执行卡的 content。
+-- `recastable: true` 与 `enable` **正交**（`cardRecastable` 走独立路径），不冲突。
+-- 旧实现"卡从不亮"的机制根因（复查给出）：`cardEnabled` 会把牌包成 `VCard` 再调 `enable(card2, player, event)`（`library/index.js:11314+`），
+-  而 `enable` 里用 `player.getCards("h").includes(card)` 比对**物理牌** ⇒ 恒 false。弹窗改法已绕开该层。
+-
+----
+-
+-# 十四、P8 修复（2026-10-16 九次修复）
+-
+-## 14.1 ✅ 给主公道喜：创作者实测通过
+-
+-观察者（`via damage`）与弹窗→确定→真实使用全流程正常。（复查确认：`useCard(真实牌, 自己)` 可行、`recastable` 与之正交。）
+-
+-## 14.2 恐惧战马：**用户日志直接定位到卡点** —— `gain` 对弃牌堆里的牌是空转
+-
+-日志链：`离开装备区，将在本回合结束时重新装备` → `亡语结算：当前位置 d` → `开始从弃牌堆找回并重新装备`
+-→ **`已收回手牌（位置 d）`** ← 关键：`player.gain(card, "gain2")` 之后牌**仍在弃牌堆**，
+-于是后面"位置是 `h` 才装备"必然失败 ⇒ 永不重新装备。
+-
+-**根因**：`player.gain()` 走的是"从某个归属者手里取走"的流程（内部先找 `get.owner` 再 `lose`），
+-对**弃牌堆里、无归属**的牌是**空转**。
+-**修法**：改用引擎的**直接入手**接口 `player.directgain(cards)`（本体先例 `character/diy/skill.js:7303`，只做 DOM 搬运、不看来源区域）；
+-并兜一手 vcard 包装（`card.cards?.[0] || card`）。
+-
+-## 14.3 守护者的力量：第三次仍无 +1 ⇒ 新增**可见状态标记**以定位
+-
+-链路已逐环复核（且 `addSkill` 确认会注册触发器，`player.js:11282`），但连续三轮实测无 +1，
+-而唯一的取证通道是战报日志（玩家很难确认"效果到底挂上没有"）。
+-**新增**：静态声明的 `yomi_guard_pending_mark`（`marktext: "守"`）+ `yomi_guardMark()` 辅助函数：
+-- 用完【守护者的力量】⇒ 武将旁出现 **「守」**（= 待生效已挂上）；
+-- 摸到/拿到一张锦囊 ⇒ 「守」消失，战报出现 `<牌> 获得【伤害+1】`（= 效果已落到那张牌）；
+-- 该牌造成伤害 ⇒ 战报出现 `<牌> 因【守护者的力量】伤害 +1`；
+-- 用掉它继续链式 ⇒ 「守」再次出现。
+-
+-> 诊断口径：**「守」不出现 ⇒ 卡 content 没跑；「守」不消失 ⇒ 摸牌/获得那条没挂上；「守」消失了但伤害没变 ⇒ 伤害加成环节没触发。**
+-> 另：`魔能爆` 已核实是 `type: "trick"` ✓（不是类型问题）；它的伤害算式是 `min(5, floor(手牌/2))`，**先算上限再 +1**，所以 +1 不会被它自己的 5 点上限吃掉。
+-
+-## 14.4 关于那串 404 报错（与本次改动无关）
+-
+-`sbdengxian*.mp3` / `sbzhejian*.mp3` / `sb_chentai.jpg|mp3` / `audio/card/male/tao.mp3`
+-＝**本体素材缺失**（这个 dev 树里没有这些原版音频/立绘文件），只影响播放与立绘显示，不影响逻辑；
+-`yomi_ba_hoshino_battle.mp3` ＝**创作者自己 `yomi_char_ba` 扩展的阵亡语音文件缺失**（`audio/die/` 下没放）。
+-⇒ 都不是我们的卡造成的，可按需补文件。
+-
+----
+-
+-# 十五、P9（2026-10-16 十次修复）
+-
+-## 15.1 ✅ 恐惧战马：创作者实测通过
+-
+-回合结束**自动装回** ✓；被【顺手牵羊】**顺走则不装回** ✓ —— 与设计一致（"只有被弃置才触发亡语"）。收工。
+-
+-## 15.2 守护者的力量：为什么连「守」标记都看不到 —— 只剩"异常被吞"一种解释
+-
+-已排除的路径（都取到了源码/日志证据）：
+-| 怀疑 | 结论 |
+-|---|---|
+-| 卡是不是本包卡？ | **是**。测试工具 `调度` 位于 `apps/core/character/yomi_char_test/skill.js:131`，它从**真实牌堆/弃牌堆/他人区域**取现成牌 `player.gain(card,"gain2")` 进手 ⇒ 就是本包实体牌、`lib.card` 存在 ⇒ content 本该执行。（日志里显示【♠2】而本包登记是♣2，判断为截图 OCR 的♠/♣误读。） |
+-| 是不是类型/上限问题？ | **不是**。`蝙蝠` = `yomi_pack_core.js:365` `type: "trick"` ✓；`魔能爆` = `type: "trick"` ✓。且 `蝙蝠` 的吸血是 `player.recover(damageEvent.num \|\| 1)`（`:393-395`），**回复量跟着伤害走** ⇒ 只要 +1 生效，伤害与吸血会一起变 2 ✓ 与创作者预期一致。 |
+-| 是不是标记载体问题？ | 不是诊断方向：标记与日志**同时**消失，说明连 content 都没跑到那一行。 |
+-
+-**剩下的唯一解释**：content 内部**抛了异常被引擎吞掉**（`lib.config.ignore_error` 时只往控制台打 `游戏出错：…`，游戏内无感）。
+-⇒ **P9 加固**：content **第一行无条件写日志**「【守护者的力量】content 开始执行（诊断行）」，全程 `try/catch`，异常转为游戏内日志；
+-`yomi_guardMark()` 也整体 try/catch（显示层失败绝不允许拖垮效果链）。
+-
+-**判读口径**（只要一句话就能定性）：
+-- 用完卡**连诊断行都没有** ⇒ 使用流程没走到这张卡的 content（`enable`/使用路径问题）；
+-- **诊断行有、但没有「出错：xxx」** ⇒ content 正常执行，问题在后面的摸牌/伤害环节（看那两条日志）；
+-- **诊断行 + 「出错：xxx」** ⇒ 直接把它贴给我，异常信息会点名具体是哪个 API。
+-
+----
+-
+-# 十六、P10 —— **真根因找到并修复**：「无目标卡必须写 `notarget`」
+-
+-## 16.1 真根因（引擎源码，逐行核实）
+-
+-`content.ts` 的 useCardToPlayer 流程：
+-
+-```js
+-10329|			if (targets.length == 0 && !info.notarget) {
+-10330|				return;                    // ← 零目标 + 未声明 notarget ⇒ 直接返回
+-10331|			}
+-...
+-10344|			const next = game.createEvent(event.card.name);   // ← 卡的结算事件（content）**在这里才创建**
+-```
+-
+-⇒ 一张"效果不吃目标"的卡（守护者的力量正是），如果**没写 `notarget: true`**：
+-**能被正常使用**、引擎照打 `使用了守护者的力量` 的日志、**不报任何错**，但卡的 `content` **永远不执行**
+-⇒ 没有日志、没有标记、没有 `pending`、更没有 +1。**这才是三轮"完全没效果"的真根因**
+-（也解释了为什么前三轮修链路的任何一环都无效 —— **第一环根本没接上**）。
+-
+-`notarget` 同时让引擎跳过"选择目标"提示（`content.ts:2635` / `:2647`）。本体先例：
+-【闪】`{ type: "basic", notarget: true, async content(...) }`（`card/standard.js:538-546`）。
+-同包 魔能爆 / 蝙蝠 都带 `selectTarget: 1` ⇒ 它们一直正常，所以问题只在这一张。
+-
+-## 16.2 同族扫描：一次扫出 4 张同类"死卡"（已一并修）
+-
+-扫描规则：卡对象 `type` 为 `trick`/`basic`，且块内既无 `selectTarget`、也无 `notarget`/`filterTarget`/`viewAs`。
+-
+-| 卡 | 处理 |
+-|---|---|
+-| `yomi_shouhuzhe_liliang` 守护者的力量 | ✅ 已修（本轮主线，一行 `notarget: true`） |
+-| `yomi_shengtu_zeruila` 圣徒泽瑞拉 | ✅ 已修 |
+-| `yomi_xianyi_suoniao` 限一锁鸟 | ✅ 已修（此前修的"到期点"其实是空转 —— 它的 content 根本不跑，现在才真正活） |
+-| `yomi_huiliuli_zhixiao` 灰流丽之笑 | ✅ 已修 |
+-| `yomi_jinghua_suipian` 净化的碎片（衍生牌） | ✅ 已修 |
+-| `yomi_gezhugong_daoxi` 给主公道喜 | ⚠️ 同样在名单里，但**它已经能跑**：弹窗实现用的是 `useCard(真实牌, 自己)`（**带目标**）⇒ 恰好绕过该坑。**保持现状**。 |
+-| `yomi_reshen`（`yomi_pack_meme.js`，不在本次两个包内） | ⚠️ 同类，**未动**，等你决定 |
+-
+-## 16.3 收尾待办
+-
+-P9 加的 `【守护者的力量】content 开始执行（诊断行）` **先保留一轮**（这次你应该能亲眼看到它出现 = content 终于跑起来）。
+-确认无误后我再删掉这行噪音；「守」标记保留（是有用的状态显示）。
+diff --git a/新会话提示词-事不过三v9实机验证.md b/新会话提示词-事不过三v9实机验证.md
+deleted file mode 100644
+index 9a69f990a..000000000
+--- a/新会话提示词-事不过三v9实机验证.md
++++ /dev/null
+@@ -1,76 +0,0 @@
+-# 新会话提示词（复制下面代码块整体发送）
+-
+----
+-
+-```
+-读 D:\Documents\dsh-YMCG003.online-agent\noname\交接文档-yomi_pack_sanguo-事不过三-v9.md
+-
+-这是一个"代码已改完、但实机验证未做"的续接任务。请严格按下面顺序执行。
+-
+-【第一优先：先验活浏览器，再进游戏】
+-
+-判据必须是 browser_execute 能取回活 DOM，不是 browser_open 拿到标题。
+-"导航成功"和"CDP attach 可用"是两层，只验证前者会漏掉本故障。
+-
+-1. browser_execute({ script: "document.readyState" }) → 期望秒回 "complete"。
+-   超时 = tab wedged。
+-2. 超时则 browser_reset_session（比 browser_reset 轻）。
+-   被 "locked category cannot be released" 拒绝是临时状态，重试即通。
+-3. 仍超时则不要再在当前会话重试，告诉我开新会话。
+-4. 新会话也超时 → 宿主退化，我会关掉 DSH 并 Stop-Process -Name electron -Force 重启。
+-   （别用 -Force 扫 node，会误杀 vite。）
+-
+-验活成功之前不要开始做游戏内验证，也不要宣布"已恢复"。
+-
+-【第二优先：游戏内验证（本次任务的核心价值）】
+-
+-注意：该扩展目前被禁用了，测试前请提醒我重新启用并刷新页面。
+-（HMR 不会重新注册模块级引导，改代码后必须刷新。）
+-
+-请逐条实测并回报证据：
+-
+-| # | 场景 | 期望 | 旧版行为 |
+-|---|---|---|---|
+-| 4 | 第 4 次使用【无懈可击】 | **弹窗询问** | ❌ 必然不弹（v9 修复点） |
+-| 5 | 选取消后本回合再使用/打出响应牌 | **被拒** | ❌ 可能仍能打出 |
+-| 6 | 选取消后本回合再使用【无懈可击】 | **被拒** | ❌ 必然不被拒 |
+-| 1-3 | 第 4 次造成伤害 / 回复体力 / 打出响应牌 | 弹窗询问 | 正常（回归确认） |
+-| 7 | 同一类效果本回合只弹一次 | 不重复弹窗 | v7 已修 |
+-
+-第 4、5、6 条是本次交付尚未验证的部分，最需要证据。第 1-3、7 条是回归确认。
+-
+-【如果实测发现缺陷】
+-
+-先回报现象与证据，不要立刻改代码。改动前请确认你已读懂：
+-- 计数侧走 useCard1（filter 只认 wuxie），拦截侧走 onChooseToUse（守卫 event.type !== "wuxie"）
+-- 两类动作共用 respond 槽位
+-- 拦截必须用 event.result = { bool: false }，绝不能用 event.forced = true
+-  （content.ts:5534-5535 的 || forced 会强制 ui.click.ok()，效果与封锁相反）
+-- 取消语句已按类别处理：kind !== "respond" 才动 trigger.num
+-
+-【约束】
+-
+-- 目标文件 apps/core/card/yomi_pack_sanguo.js（58887 字节 / 1162 行）
+-  改前先核对 SHA256：856E0A9302A305A12555649548747B7467AFFE96BEED0899332DF602F059E444
+-- 源码约定：仅 LF、制表符缩进、文件末尾换行
+-- 编辑必须用唯一字符串锚点；按行号 splice 曾损坏过此文件，不要再用
+-- 校验：noname_validate（ok:true/errors:0）+ ESM node --check
+-- dist/ 是旧构建产物不参与 dev 运行，别去改它
+-- 不要回滚备份 .bak-20261014-113714，它不含 v9 改动
+-```
+-
+----
+-
+-## 附：本次交接摘要（供参考，不必发送）
+-
+-**已完成**：v9 两处改动 —— ① `useCard1` 把"使用无懈可击"计入 respond 槽位；
+-② 新增 `onChooseToUse` 钩子，与 `onChooseToRespond` 共用 `tryBlockResponse` 拦截。
+-另修掉一个隐患：取消语句原本无条件 `trigger.num = 0`，对 `useCard1` 是无效字段，已改为按类别处理。
+-
+-**已验证**：ESM 语法 OK；`noname_validate` ok:true/errors:0；dev server 200 且含全部 5 处关键改动；
+-四个技能块与 6 条注册名完整；`发动`=0 规范化到位。
+-
+-**未验证**：全部游戏内行为（弹窗/计数/无懈拦截）。
+-
+-**环境**：vite dev 于 `127.0.0.1:8081`（pid 32760），`apps/core/game/config.json` 中
+-`mode = identity` 且 `cards` 已含 `yomi_pack_sanguo`。
+diff --git a/新会话提示词-六卡修复后实机测试.md b/新会话提示词-六卡修复后实机测试.md
+deleted file mode 100644
+index fe2cd0f52..000000000
+--- a/新会话提示词-六卡修复后实机测试.md
++++ /dev/null
+@@ -1,40 +0,0 @@
+-# 新会话提示词 · 六卡修复后 · 实机测试与收尾
+-
+-> 用法：新开一个对话，把下面 `====` 之间的内容整段贴给它。已按"自包含"写，它不需要本次会话的历史。
+-
+-====
+-
+-【任务】继续《无名杀》(noname) 自制游戏卡的**实机测试与修复**。
+-
+-【环境】
+-- 工作区 `D:\Documents\dsh-YMCG003.online-agent\noname` —— **这个目录就是授权根**，它的父目录不可写（写会被自动审批硬拒）。要落脚本就写进 `noname/` 内。
+-- 游戏跑 `apps/core` **源码**（dev：Vite 8081 + FS 服务 `--dirname=../../apps/core`）：我改完代码刷新页面即生效，**不需要构建**。
+-- 不要读 `apps/core/dist/**`（gitignored 的旧构建产物）与 `*.bak-*`（历史备份，不会被加载）。
+-
+-【先读这两份，不要重读全部历史】
+-1. `noname\交接文档-2026-10-16-事不过三封印与六卡修复会战.md` —— **总交接**：环境 / 工具坑 / 六卡完整档案 / **10 条引擎铁律** / 方法论复盘 / 待办 / 验收判据。
+-2. `noname\交接文档-游戏牌现状档案-2026-10-16.md` —— 逐轮战报（§一~§十六）：要查某次修复的**源码依据**时看它。
+-3. 工作区根 `_yomi_seal_archive.md` —— "曹氏兵法：事不过三"**已永久封印**，**别再碰它的逻辑、别再提它**。
+-
+-【本会话要做的事】
+-1. 按我实测反馈逐张定位 + 修复。**待测清单（从未跑过，刚被"唤醒"）**：
+-   `yomi_shengtu_zeruila` 圣徒泽瑞拉 · `yomi_xianyi_suoniao` 限一锁鸟 · `yomi_huiliuli_zhixiao` 灰流丽之笑 · `yomi_jinghua_suipian` 净化的碎片
+-2. **回归基线（这六张已通过实测，改动后不要破坏）**：
+-   倾城而出 · 埃辛诺斯壁垒（耐久+右键看耐久）· 世界之树的嫩枝 · 给主公道喜 · 恐惧战马 · 守护者的力量
+-3. 已知同类隐患（等我说了再动）：`yomi_pack_meme.js` 的 `yomi_reshen`（无目标却没 `notarget: true`）。
+-
+-【硬规矩】
+-1. **动手前先读交接文档 §四「10 条引擎铁律」** —— 上一轮 4 轮弯路几乎全踩在这十条上（尤其：无目标卡必须 `notarget`、钩子名 ≠ 事件对象名、装备离场必须挂卡牌 `onLose`）。
+-2. **任何修复前先输出「需求理解确认」**（逐技能/逐条规则：触发时机·频率·目标·数值·边界），**我回复"确认"后**才动代码；有歧义先问我。
+-3. **一轮只验证一个假设**；遇到"完全没效果"类症状，**先证明最上游那一步发生了没有**（例如：这张牌的 `content` 到底被执行了吗），别从链路中后段开始猜。
+-4. 每改完必跑 `node --check <两个包>`；**不要提交 git、不要自己跑对局**（测试由我手动做：我测 → 我贴日志 → 你改）。
+-5. **别整份读大文件**（`apps/core/card/*.js` 都上千行）：用 `grep -n` + `awk 'NR>=x&&NR<=y'` 取片段；`ops_replace` 批量改比逐行 `edit` 稳。
+-6. 引用引擎行为必须给 **file:line**（`apps/core/noname/**`）；不许把"应该是这样"当结论 —— 本次我三次凭推理下结论、三次被源码和复查推翻。
+-7. 诊断脚手架（探针 `game.__yomiObserverHits`、诊断日志、临时状态标记）**用完要拆掉**；只保留"写给玩家看的、能定性的效果日志"。
+-8. 需要独立复查就拉子代理（`oldfox`=老法师）；若报 **429**，把 `.dsh-agents\*.md` 的 `model:` 换到另一把 ECNU Key（`ecnu` / `ecnu-chy` / `ecnu-ct` / `ecnu-yhx`），或用 `tools\ecnu_quota_pick.ps1 -Retarget <agent文件>` 按剩余额度重分。
+-
+-【反馈与验收】
+-- 我会贴**战报日志原文**（面板里**最新在最上方**）+ 症状；你对照交接文档 §八 的验收判据给结论。
+-- 交付时请给：改了什么（file:line）、依据、以及"我回来该测哪几步 / 看哪几行日志"。
+-
+-====

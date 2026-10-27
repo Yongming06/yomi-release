@@ -1,0 +1,189 @@
+From 50aa467cef21cb380fcf62e4c583c7b8dbe65b37 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 26 Oct 2026 10:43:33 +0800
+Subject: [PATCH 137/150] =?UTF-8?q?feat(card-ai):=208=20=E5=BC=A0=E8=A3=85?=
+ =?UTF-8?q?=E5=A4=87=E8=A1=A5=20equipValue=E3=80=81=E5=BD=97=E6=98=9F?=
+ =?UTF-8?q?=E5=85=81=E8=AE=B8=E8=87=AA=E6=9D=80=E5=BC=8F=E5=87=BB=E6=9D=80?=
+ =?UTF-8?q?=E3=80=81=E5=B0=81=E5=8D=B0=E5=8D=A1=E9=80=80=E5=87=BA=E4=BD=93?=
+ =?UTF-8?q?=E6=A3=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 8 张自制装备牌补 `ai.basic.equipValue`（get.equipValue 只读它，缺了直接 return 0 ⇒ AI 估值偏低）：
+  光刃 3.5 / 隼鳞 3 / 索瑞森大帝之锤 3 / 埃辛诺斯壁垒 3 / 恐惧战马 2.5 / 世界之树的嫩枝 4 /
+  曹氏兵法：倾城而出 3 / 不是我害了你… 3；战无不胜并入它自己的 ai 块（原有 order 10 保留）
+- 【彗星】按创作者 2026-10-26 口径**允许自杀式击杀**：order 与 result.target 同步去掉「要有桃」的门，
+  只保留「这一下打得死敌方」；两处判据保持一致，避免 order 有值但选目标被取消的抖动
+- 事不过三（已封印）不再受体检约束（tools 侧 SEALED 白名单）
+---
+ apps/core/card/yomi_pack_core.js      | 26 +++++++++++++++-----------
+ apps/core/card/yomi_pack_crossover.js | 20 ++++++++++++++++++++
+ apps/core/card/yomi_pack_meme.js      |  5 +++++
+ apps/core/card/yomi_pack_sanguo.js    |  9 +++++++++
+ 4 files changed, 49 insertions(+), 11 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index b917d7585..a11ece750 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -239,15 +239,13 @@ export default {
+ 				}
+ 			},
+ 			ai: {
+-				// 代价极高（自己体力流失至 0）⇒ 与下方 result.target 同一套判据：打得死、且自己救得回来
++				// 代价极高（自己体力流失至 0）⇒ 判据 = 「这一下打得死敌方」。
++				// 【创作者 2026-10-26 口径】**允许自杀式击杀**：只要能换掉敌方，自己进濒死也算值
++				//   （与下方 result.target 用同一套判据，避免「order 有值但选目标那步取消」的抖动）。
+ 				order(card, player) {
+ 					if (!player) {
+ 						return 0;
+ 					}
+-					const hasTao = player.countCards("h", c => get.name(c) === "tao") > 0;
+-					if (player.hp <= 1 && !hasTao) {
+-						return 0;
+-					}
+ 					const damage = Math.min(5, player.hp + 1);
+ 					const viable = game.hasPlayer(
+ 						t => t !== player && get.attitude(player, t) < 0 && damage >= t.hp + (t.hujia || 0)
+@@ -257,7 +255,8 @@ export default {
+ 				basic: { useful: 3, value: 4 },
+ 				tag: { damage: 1 },
+ 				result: {
+-					// AI：本牌代价极高（自己体力流失至 0），只在「打得死对方、且自己大概率救得回来」时才用。
++					// AI：本牌代价极高（自己体力流失至 0），只在「打得死对方」时才用。
++					// 【创作者 2026-10-26 口径】允许**自杀式击杀**：能换掉敌方就换，不再要求手里有【桃】。
+ 					target(player, target) {
+ 						if (get.damageEffect(target, player, player) <= 0) {
+ 							return -1;
+@@ -267,11 +266,6 @@ export default {
+ 						if (damage < target.hp + (target.hujia || 0)) {
+ 							return -1;
+ 						}
+-						// 自己血太少、手上又没【桃】时不冒险
+-						const hasTao = player.countCards("h", card => get.name(card) === "tao") > 0;
+-						if (player.hp <= 1 && !hasTao) {
+-							return -1;
+-						}
+ 						return 1;
+ 					},
+ 				},
+@@ -706,6 +700,11 @@ export default {
+ 			type: "equip",
+ 			subtype: "equip2",
+ 			skills: ["yomi_sunlin_skill"],
++			// 【2026-10-26 · 只加 ai】防具：记录你造成的伤害类型：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3 },
++			},
+ 		},
+ 
+ 		// 光刃：CSV id=42。武器，攻击范围 4。「每个回合你使用的第一张属性伤害牌伤害+1。」
+@@ -714,6 +713,11 @@ export default {
+ 			subtype: "equip1",
+ 			distance: { attackFrom: -3 }, // 攻击范围 4 → -(4-1) = -3
+ 			skills: ["yomi_guangren_skill"],
++			// 【2026-10-26 · 只加 ai】武器：每回合首张属性伤害 +1：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3.5 },
++			},
+ 		},
+ 
+ 		// 生日蛋糕：CSV id=46。「准备阶段，弃一张其它手牌才能使用本牌。选择你判定区内的任意张牌，将其弃置。
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index ebdc33eff..633388d63 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -594,6 +594,11 @@ export default {
+ 			subtype: "equip1",
+ 			distance: { attackFrom: 0 }, // 攻击范围 1 → -(1-1) = 0
+ 			skills: ["yomi_suoruisendadi_chui_skill"],
++			// 【2026-10-26 · 只加 ai】武器：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3 },
++			},
+ 		},
+ 
+ 		// 魔能爆：CSV id=32。「弃掉你的所有手牌，每弃掉两张，对你选定的固定的一名其它角色造成1点伤害
+@@ -721,6 +726,11 @@ export default {
+ 				delete card.storage.hp;
+ 				// 注：`trigger` 参数恒为 undefined（引擎创建 `lose_<name>` 时未设 `_trigger`），故只用 event。
+ 			},
++			// 【2026-10-26 · 只加 ai】武器（带耐久）：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3 },
++			},
+ 		},
+ 
+ 		// 恐惧战马：CSV id=12。坐骑（-1马），CSV 距离 -3。
+@@ -792,6 +802,11 @@ export default {
+ 				}
+ 				game.log(card, "离开装备区，将在本回合结束时重新装备（恐惧战马·亡语）");
+ 			},
++			// 【2026-10-26 · 只加 ai】坐骑（亡语回装）：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 2.5 },
++			},
+ 		},
+ 
+ 		// 世界之树的嫩枝：CSV id=14。防具，CSV 耐久 5（无攻击范围）。
+@@ -847,6 +862,11 @@ export default {
+ 				await player.draw(5);
+ 				game.log(player, "触发【世界之树的嫩枝】亡语：摸五张牌");
+ 			},
++			// 【2026-10-26 · 只加 ai】防具（耐久 + 亡语摸五张，强）：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 4 },
++			},
+ 		},
+ 
+ 		// 守护者的力量：CSV id=15。锦囊。卡面：
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 4e7349879..c9f84047f 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -144,6 +144,11 @@ export default {
+ 			type: "equip",
+ 			subtype: "equip5",
+ 			skills: ["yomi_luanshi_haileni_skill"],
++			// 【2026-10-26 · 只加 ai】宝物：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3 },
++			},
+ 		},
+ 
+ 		// 热身：CSV id=33。锦囊。卡面：
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 181e72867..7932b3ec9 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -108,6 +108,10 @@ export default {
+ 
+ 			},
+ 			ai: {
++				// 【2026-10-26 · 只加 ai】装备牌也必须有 equipValue：
++				//   get.equipValue 只读 ai.equipValue / ai.basic.equipValue，缺了直接 return 0
++				//   （get/index.js:6712 起）⇒ AI 把这张宝物当零价值。
++				basic: { equipValue: 3 },
+ 				order: 10,
+ 				result: {
+ 					target(player, target) {
+@@ -151,6 +155,11 @@ export default {
+ 			type: "equip",
+ 			subtype: "equip5",
+ 			skills: ["yomi_caoshibingfa_qingchengerchu_skill"],
++			// 【2026-10-26 · 只加 ai】宝物：本体装备都写 ai.basic.equipValue，
++			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
++			ai: {
++				basic: { equipValue: 3 },
++			},
+ 		},
+ 
+ 		// 当头棒喝：CSV id=25。视为你对攻击范围内的一名其它角色使用一张计入次数的普通【杀】；

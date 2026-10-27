@@ -1,0 +1,139 @@
+From c2eeb24410a4beb930aba75013ec6ea44335b31d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 28 Oct 2026 00:17:57 +0800
+Subject: [PATCH 148/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha09=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/card/yomi=5Fpack=5Fmeme.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js | 79 ++++++++++++++++++++++++++++----
+ 1 file changed, 71 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 7520d637e..fa642acc9 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -421,8 +421,8 @@ export default {
+ 		//     **只用牌者本人** `useCard` 时才被引擎派发（本轮 v4：原来用 `global` 型，
+ 		//     任何人用任何牌都会进 content → 询问刷爆）；
+ 		//     若该角色手上还有本牌，就 `chooseBool` 询问是否一起打出；
+-		//     确认后 `discard` 本牌，并 `chooseControl` 六选一（④ 未实现）把效果
+-		//     施加到**那张被使用的牌**上。
++		//     确认后 `discard` 本牌，并 `chooseControl` 六选一（①②③④⑤⑥；④ 于 2026-10-27 补回）
++		//     把效果施加到**那张被使用的牌**上。
+ 		//     ⚠️ 旧设计「先出本牌 → addTempSkill(yomi_buqiguaile_escort) 挂窗口」
+ 		//        已废止（用户指出方向说反了）；本牌现 `enable() { return false; }`。
+ 		yomi_buqiguaile: {
+@@ -936,9 +936,10 @@ export default {
+ 		//     这比全局注册更精确：技能只存在于持有者身上，别人压根不会被派发。
+ 		//
+ 		// 六选一效果：① 无视距离与次数 ② 不可被响应 ③ 不会被无效
+-		//            ⑤ 造成任意属性伤害 ⑥ 成为无来源牌
+-		//            （④ 额外指定一名目标 —— 引擎无原生「事后加目标」→ 明确未实现，
+-		//              故**不在 chooseControl 选项里出现**，不假装可选）
++		//            ④ 额外指定一名目标 ⑤ 造成任意属性伤害 ⑥ 成为无来源牌
++		//            （④ 曾因「引擎无事后加目标 API」被删；2026-10-27 用官方 skill 同款写法补回：
++		//              在 useCard 触发期直接 `trigger.targets.push(target)`，
++		//              先例 `character/key/skill.js:4018-4023` erika_yousheng）
+ 		yomi_buqiguaile_watch: {
+ 			forced: true,
+ 			charlotte: true,
+@@ -1007,16 +1008,24 @@ export default {
+ 				if (!ask || !ask.bool) return;
+ 				// 弃置前重新确认（询问期间牌可能已失去）
+ 				if (!has().length) return;
+-				// 六选一（④ 已标未实现，不在选项中，避免假装可选）
++				// 六选一（①②③④⑤⑥；④ 于 2026-10-27 补回）
+ 				const choices = [
+ 					"①无视距离和次数限制",
+ 					"②不可被响应",
+ 					"③不会被无效",
++					"④额外指定一名目标",
+ 					"⑤造成任意一种属性伤害",
+ 					"⑥成为无来源牌",
+ 				];
+ 				const res = await user
+-					.chooseControl("①无视距离和次数限制", "②不可被响应", "③不会被无效", "⑤造成任意一种属性伤害", "⑥成为无来源牌")
++					.chooseControl(
++						"①无视距离和次数限制",
++						"②不可被响应",
++						"③不会被无效",
++						"④额外指定一名目标",
++						"⑤造成任意一种属性伤害",
++						"⑥成为无来源牌"
++					)
+ 					.set("prompt", "【这就不奇怪了】：选择赋予" + get.translation(card) + "的效果")
+ 					.set("forced", true)
+ 					.forResult();
+@@ -1031,6 +1040,60 @@ export default {
+ 					return obj.storage;
+ 				};
+ 
++				// ④ 额外指定一名目标（2026-10-27 补回，此前标「难以实现」被删）
++				//    引擎没有「事后加目标」的公开 API，但**官方技能自己就是这么干的**：
++				//      `character/key/skill.js:4018-4023`（erika_yousheng）
++				//      → `evt.targets.push(player); evt.triggeredTargets2.push(player);`
++				//    我们此刻在 `useCard` **触发期**（早于目标结算 step 6~15，也早于无懈询问），
++				//    所以只要往 `trigger.targets` 里加一名角色，引擎随后会：
++				//      · 派发它的 useCardToPlayer / useCardToTarget / … （`_triggerTo` 遍历 targets）
++				//      · 让它走完整的目标结算（step 12 按 `targets[num]` 逐个跑卡 content）
++				//    因此只需 push targets（`sortTarget()` 之后由引擎自己排座次）；
++				//    顺带同步引擎在 player.js:7734 留的目标快照 `_targets`。
++				//    「合理」的边界（创作者卡面允许"合理解释"）：
++				//      · 只能选**这张牌本来就能指定**的角色 ⇒ 遵守该牌的 `filterTarget`；
++				//      · 不能重复指定已在目标里的人；不能是自己、不能是已阵亡/休整角色。
++				if (choice.indexOf("④") === 0) {
++					const info = get.info(card, false) || {};
++					const already = trigger.targets || [];
++					const okTarget = target => {
++						if (!target || target === user || already.includes(target)) {
++							return false;
++						}
++						if (!target.isAlive() || target.isOut() || target.removed) {
++							return false;
++						}
++						if (typeof info.filterTarget !== "function") {
++							return true;
++						}
++						try {
++							return !!info.filterTarget(card, user, target);
++						} catch (e) {
++							return true; // filterTarget 依赖"正在使用"的上下文，抛错就宽松放行
++						}
++					};
++					if (!game.players.some(okTarget)) {
++						game.log(card, "因", "#y这就不奇怪了", "想额外指定一名目标，但没有合法目标");
++					} else {
++						const pick = await user
++							.chooseTarget({
++								prompt: "【这就不奇怪了】④：额外指定一名目标（" + get.translation(card) + "）",
++								filterTarget: (card2, self, target) => okTarget(target),
++								selectTarget: 1,
++								forced: true,
++							})
++							.forResult();
++						const extra = pick && pick.targets && pick.targets[0];
++						if (extra) {
++							trigger.targets.push(extra);
++							if (Array.isArray(trigger._targets)) {
++								trigger._targets.push(extra);
++							}
++							game.log(card, "因", "#y这就不奇怪了", "额外指定了目标：", extra);
++						}
++					}
++				}
++
+ 				// ① 无视距离和次数限制
+ 				//    次数：`mod.cardUsable(card, player, num)` 返回非 number → 引擎按 true 放行
+ 				//      （apps/core/noname/library/index.js:11471-11474：
+@@ -1201,7 +1264,7 @@ export default {
+ 			"这张牌不可被响应，不会被无效。你使用另一张牌时，可将本牌一起打出，如此做，那张牌具有以下效果之一：①无视距离和次数限制；②不可被响应；③不会被无效；④额外指定一名目标（合理解释）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌（合理解释）。",
+ 		yomi_buqiguaile_skill: "这就不奇怪了",
+ 		yomi_buqiguaile_skill_info:
+-			"这张牌不可被响应、不会被无效。你使用另一张牌时，可将本牌一起打出，令那张牌获得：①无视距离和次数限制；②不可被响应；③不会被无效；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌之一。（④「额外指定一名目标」引擎无原生机制，未实现。）",
++			"这张牌不可被响应、不会被无效。你使用另一张牌时，可将本牌一起打出，令那张牌获得：①无视距离和次数限制；②不可被响应；③不会被无效；④额外指定一名目标（只能选该牌本来就能指定的角色）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌。",
+ 		// 内部载体（2026-10-26 补；只补翻译，不改任何逻辑）
+ 		yomi_reshen_watch: "热身·监听",
+ 		yomi_reshen_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",

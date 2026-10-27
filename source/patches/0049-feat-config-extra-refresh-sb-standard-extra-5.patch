@@ -1,0 +1,68 @@
+From b627d86404b7a9b378d0071e6e1fff8e6206aeb9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 17:09:31 +0800
+Subject: [PATCH 049/150] =?UTF-8?q?feat(config):=20=E7=B2=BE=E7=AE=80?=
+ =?UTF-8?q?=E5=8C=85=E5=88=97=E8=A1=A8=E2=80=94=E2=80=94=E4=BB=85=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=20=E6=A0=87=E5=87=86/=E7=A5=9E=E8=AF=9D=E5=86=8D?=
+ =?UTF-8?q?=E4=B8=B4/=E7=BB=8F=E5=85=B8=E7=A5=9E=E5=B0=86(extra)/=E4=B8=80?=
+ =?UTF-8?q?=E5=B0=86=E6=88=90=E5=90=8D/=E7=95=8C=E9=99=90=E7=AA=81?=
+ =?UTF-8?q?=E7=A0=B4(refresh)/=E8=B0=8B=E6=94=BB=E7=AF=87(sb)=20+=20?=
+ =?UTF-8?q?=E8=87=AA=E5=88=B6=E6=AD=A6=E5=B0=86(=E4=B8=8D=E5=90=AB?=
+ =?UTF-8?q?=E6=B5=8B=E8=AF=95)=EF=BC=9B=E5=8D=A1=E7=89=8C=E4=BB=85=20stand?=
+ =?UTF-8?q?ard/extra=20+=20=E8=87=AA=E5=88=B6=205=20=E5=8C=85?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/game/config.json | 26 ++++----------------------
+ 1 file changed, 4 insertions(+), 22 deletions(-)
+
+diff --git a/apps/core/game/config.json b/apps/core/game/config.json
+index fc1df3bb3..54db4f645 100644
+--- a/apps/core/game/config.json
++++ b/apps/core/game/config.json
+@@ -246,39 +246,21 @@
+   "cards": [
+     "standard",
+     "extra",
+-    "yomi_pack_core",
+     "yomi_pack_sanguo",
+-    "yomi_pack_reactive",
+     "yomi_pack_crossover",
++    "yomi_pack_core",
++    "yomi_pack_reactive",
+     "yomi_pack_meme"
+   ],
+   "characters": [
+     "standard",
+     "shenhua",
+-    "sp",
+-    "sp2",
++    "extra",
+     "yijiang",
+-    "newjiang",
+-    "sixiang",
+     "refresh",
+-    "mobile",
+-    "extra",
+-    "yingbian",
+     "sb",
+-    "tw",
+-    "offline",
+-    "clan",
+-    "collab",
+-    "xianding",
+-    "huicui",
+-    "shiji",
+-    "bingshi",
+-    "jsrg",
+-    "sxrm",
+-    "onlyOL",
+     "yomi_char_ba",
+-    "yomi_char_genshin",
+-    "yomi_char_test"
++    "yomi_char_genshin"
+   ],
+   "moderned_modes": [
+     "guozhan"

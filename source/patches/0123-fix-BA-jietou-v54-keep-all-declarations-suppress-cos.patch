@@ -1,0 +1,44 @@
+From b43a9110dde22646de8df8d5d7099a30458195b7 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 16:55:31 +0800
+Subject: [PATCH 123/150] fix(BA): jietou v54 - keep all declarations, suppress
+ cost via discard=false only
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 23 +++++++++++++++++------
+ 1 file changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index be94151c4..131160360 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3967,12 +3967,23 @@ function yomiJietouArm(operator, owner, copied) {
+ 		//   代价改由壳的 content **向原主收取**（用户口径：处理看原主、操作看莉音）。
+ 		shim.discard = false;
+ 		shim.lose = false;
+-		// yomiJietouV53：**只删「代价」类字段**（filterCard/selectCard/position）—— 让引擎不向莉音收代价；
+-		//   **目标类字段必须保留**（filterTarget/selectTarget/filterOk）：否则引擎不会问目标，
+-		//   技能自己的 content 读 event.target 就是 undefined（实机：宴诛 yijiang/skill.js:8010 崩溃）。
+-		delete shim.filterCard;
+-		delete shim.selectCard;
+-		delete shim.position;
++		/* yomiJietouV54 · 姐头壳装配「字段保底清单」（按引擎读取点，逐条不可删）
++		 * 引擎读法：gameEvent.ts:763 backup(skill) ← ui/click/index.js:3045
++		 * ── 目标链 ──
++		 *  filterTarget → 必须保留（check.js:151 驱动 Check.target；缺 → targets 空 → event.target undefined
++		 *                 → 实机崩过两次：离间 sb/skill.js:6456、宴诛 yijiang/skill.js:8010）
++		 *  selectTarget  → 必须保留（get.select 范围；缺 → 目标数失控）
++		 *  filterOk      → 必须保留（gameEvent.ts:823-838；缺 → 原技能「已选牌数=目标数」等式失效）
++		 * ── 代价链（代价消化在 content，不靠删声明）──
++		 *  filterCard    → 保留（check.js:113）；免代价只靠 shim.discard=false（content.ts:10501）
++		 *  selectCard    → 保留（check.js:108 的 range[0] 约束）；缺 → 选牌数不受约束
++		 *  position      → 保留（check.js:113 的 player.getCards(position)）；缺 → 退化为全位置
++		 * ── 手搓内层事件必须补 ──
++		 *  target/targets/cards/num/multitarget/forceDie/includeOut（引擎原生见 content.ts:10738-10768）
++		 * ── 严禁 ──
++		 *  event.type = "card" → 实测崩（v48：会让出牌类触发器_如无懈可击_挂到技能事件上，standard.js:4231）
++		 */
++		// 结论：**一个字段都不要删** —— 免代价由上面的 discard/lose=false 达成，删声明只会破坏选择/目标链。
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",

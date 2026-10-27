@@ -1,0 +1,100 @@
+From b9d1e4b84f4a8f087970fd69e2d4c0833c11b2e9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 11:27:49 +0800
+Subject: [PATCH 087/150] fix(BA): jietou v14 - entry shell metadata moves to
+ storage (survives lib.skill wipe)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 42 ++++++++++++++---------
+ 1 file changed, 25 insertions(+), 17 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index de8bef6b0..1de852c69 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3387,16 +3387,9 @@ function yomiJietouLoseCopy(player) {
+ 			if (player.hasSkill(id)) player.removeSkill(id);
+ 		} catch (e) {}
+ 	}
+-	game.broadcastAll(
+-		list => {
+-			for (const id of list) {
+-				delete lib.skill[id];
+-				delete lib.translate[id];
+-				delete lib.translate[`${id}_info`];
+-			}
+-		},
+-		ids,
+-	);
++	// yomiJietouV14（A）：**不再**删除 lib.skill / lib.translate。
++	//   键是按技能名固定的，重复装配会覆盖；而同局复制同一技能两次时，
++	//   先失去的那份若把键删掉，会让仍在生效的那份入口壳读不到元数据（点了没反应）。
+ 	player.storage.yomi_ba_jietou_shim = null;
+ 	player.storage.yomi_ba_jietou_entry = null;
+ 	player.storage.yomi_ba_jietou_subs = [];
+@@ -3461,8 +3454,9 @@ function yomiJietouPassFilter(origFilter) {
+  *  没有 cost 的触发技 → 切到原主身份问一次「是否发动」，由你来答（AI 沿用原技能的 check） */
+ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ 	const self = lib.skill[event.skill] || {};
+-	const copied = self._yomiCopied || player.storage.yomi_ba_jietou_copied;
+-	const owner = self._yomiOwner || player.storage.yomi_ba_jietou_owner;
++	const meta = player.storage.yomi_ba_jietou_meta || {};
++	const copied = self._yomiCopied || meta.copied || player.storage.yomi_ba_jietou_copied;
++	const owner = self._yomiOwner || meta.owner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
+ 	if (!info || !owner || !owner.isIn()) {
+ 		event.result = { bool: false };
+@@ -3491,8 +3485,9 @@ const YOMI_JIETOU_COST = async function (event, trigger, player) {
+ /** 壳技能的 content（v6b）：enable 类由原主本人使用；触发类切控制权后以**真原主**为 player 跑原实现 */
+ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	const self = lib.skill[event.skill] || {};
+-	const copied = self._yomiCopied || player.storage.yomi_ba_jietou_copied;
+-	const owner = self._yomiOwner || player.storage.yomi_ba_jietou_owner;
++	const meta = player.storage.yomi_ba_jietou_meta || {};
++	const copied = self._yomiCopied || meta.copied || player.storage.yomi_ba_jietou_copied;
++	const owner = self._yomiOwner || meta.owner || player.storage.yomi_ba_jietou_owner;
+ 	const info = copied ? lib.skill[copied] : null;
+ 	if (!info || !owner || !owner.isIn() || typeof info.content !== "function") return;
+ 
+@@ -3540,9 +3535,11 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ /** 按钮壳的 content：把控制权临时切给原主，让他原生发动「完整壳」，由你来点 */
+ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 	const self = lib.skill[event.skill] || {};
+-	const copied = self._yomiCopied;
+-	const owner = self._yomiOwner;
+-	const useId = self._yomiUseId;
++	const meta = player.storage.yomi_ba_jietou_meta || {};
++	// yomiJietouV14（B）：优先读 storage，lib.skill 丢了也能工作
++	let copied = self._yomiCopied || meta.copied;
++	let owner = self._yomiOwner || meta.owner;
++	let useId = self._yomiUseId || meta.useId;
+ 	// yomiJietouV11：**不再静默返回** —— 每种失败都打日志（会落进 _yomi_errors.log），便于外部区分
+ 	//   「没跑」与「跑了但条件不满足」。
+ 	if (!copied || !useId) {
+@@ -3560,6 +3557,13 @@ const yomiJietouEntryContent = async function (event, trigger, player) {
+ 		if (player.hasSkill(event.skill)) player.removeSkill(event.skill);
+ 		return;
+ 	}
++	// yomiJietouV14（C）：库键被热重载清空时，按 storage 现场重装一次
++	if (!lib.skill[useId] && typeof yomiJietouArm === "function") {
++		console.error("[姐头·诊断] 壳在 lib.skill 里缺失（热重载/键删除），按 storage 现场重装：", copied);
++		yomiJietouArm(player, owner, copied);
++		const m2 = player.storage.yomi_ba_jietou_meta || {};
++		if (m2.useId) useId = m2.useId;
++	}
+ 	console.error("[姐头] 入口壳发动：视为", owner.name, "发动【" + get.translation(copied) + "】，切换操作权");
+ 	// yomiJietouV12（A1）：折扣是**可选**的（卡面「你可以令此弃牌量减少一张」）→ 先问玩家
+ 	const shimInfo = lib.skill[useId];
+@@ -3699,8 +3703,12 @@ function yomiJietouArm(operator, owner, copied) {
+ 		if (lib.translate[`${copied}_info`]) lib.translate[`${bid}_info`] = lib.translate[`${copied}_info`];
+ 		shim._yomiEntryId = bid;
+ 		operator.storage.yomi_ba_jietou_entry = bid;
++		operator.storage.yomi_ba_jietou_meta.entryId = bid;
+ 	}
+ 	operator.storage.yomi_ba_jietou_shim = sid;
++	// yomiJietouV14（B）：把元数据存进**玩家 storage**，这样 lib.skill 被热重载清空也不怕
++	operator.storage.yomi_ba_jietou_meta = { copied: copied, owner: owner, useId: sid };
++
+ 	operator.storage.yomi_ba_jietou_copied = copied;
+ 	operator.storage.yomi_ba_jietou_owner = owner;
+ 	return sid;

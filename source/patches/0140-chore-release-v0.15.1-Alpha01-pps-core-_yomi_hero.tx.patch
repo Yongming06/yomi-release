@@ -1,0 +1,813 @@
+From c05c6d059dd6d1b88ed00f7a4136d8cab063f74a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 27 Oct 2026 10:57:41 +0800
+Subject: [PATCH 140/150] =?UTF-8?q?chore(release):=20v0.15.1-Alpha01=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20pps/core/=5Fyomi=5Fhero.txt,=20apps/core/?=
+ =?UTF-8?q?=5Fyomi=5Fparty.txt,=20apps/core/=5Fyomi=5Froster=5Ftuning.js,?=
+ =?UTF-8?q?=20apps/core/card/yomi=5Fpack=5Fcrossover.js,=20apps/core/card/?=
+ =?UTF-8?q?yomi=5Fpack=5Fmeme.js,=20apps/core/card/yomi=5Fpack=5Fsanguo.js?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_hero.txt              |   1 -
+ apps/core/_yomi_party.txt             |  20 --
+ apps/core/_yomi_roster_tuning.js      |  26 +++
+ apps/core/card/yomi_pack_crossover.js | 104 +++++++++
+ apps/core/card/yomi_pack_meme.js      | 291 +++++++++++++++++++++++++-
+ apps/core/card/yomi_pack_sanguo.js    | 190 +++++++++++++++++
+ 6 files changed, 609 insertions(+), 23 deletions(-)
+
+diff --git a/apps/core/_yomi_hero.txt b/apps/core/_yomi_hero.txt
+index aa908a665..e69de29bb 100644
+--- a/apps/core/_yomi_hero.txt
++++ b/apps/core/_yomi_hero.txt
+@@ -1 +0,0 @@
+-yomi_ba_alice_battle
+\ No newline at end of file
+diff --git a/apps/core/_yomi_party.txt b/apps/core/_yomi_party.txt
+index 12c9749cb..e69de29bb 100644
+--- a/apps/core/_yomi_party.txt
++++ b/apps/core/_yomi_party.txt
+@@ -1,20 +0,0 @@
+-# ============================================================================
+-# 聚焦批名单（4 名 / 建议 40 局）—— 专验两批里发现问题的技能
+-# ============================================================================
+-# 用法：把本文件内容覆盖到 _yomi_party.txt（或在控制台执行 __yomiPartyFocus()），
+-#       然后 __yomiAutoStop(); __yomiAutoMatch(40);
+-# 验完记得切回大名单：把 _yomi_party_b.txt / 组 B 的内容换回来（__yomiPartySwap()）
+-# ============================================================================
+-# 要验的三件事：
+-#  · yomi_ba_alice_battle  【光剑】ai.result 已改成「按还缺几个光标记给分」⇒ 看用牌是否 > 0
+-#                          同名武将的回复语音载体曾出现「候选 29 / 触发 0」，顺便一起看
+-#  · yomi_morax            【金汤】ai.result 已改成「按友方人数给分」⇒ 看用牌是否 > 0
+-#                          【天星】只有 3 次候选、0 触发，样本不足，这批一起观察
+-#  · yomi_ba_mika / _mika_swim  【必暴】卡面窗口极窄（"影响你造成伤害的判定"），
+-#                          60 局里基本测不到；列进来是为确认它「不是坏了」而不是「没实现」
+-# ============================================================================
+-
+-yomi_ba_alice_battle
+-yomi_morax
+-yomi_ba_mika
+-yomi_ba_mika_swim
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index 14805d16c..a4f387266 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -51,6 +51,9 @@ import { lib, game, get } from "noname";
+ 	const KEY_OWNER = "_yomi_roster_owner"; // 当前「批次属主」标签页（localStorage，跨标签页可见）
+ 	const PARTY_LAG = 3; // 落后「倒数第二少」几局就保底上场
+ 
++	// 【2026-10-27 创作者要求退休】=true ⇒ 本模块整块 no-op（见 boot() 顶部注释）。
++	const RETIRED = true;
++
+ 	const OUR_PACKS = ["yomi_char_ba", "yomi_char_genshin"]; // 自制包（要抬高的那些）
+ 	const TEST_PACK = "yomi_char_test"; // 人工测试包：不参与、不禁用、不统计
+ 	const HERO_FILE = "_yomi_hero.txt"; // 主视角钉死文件（挂具 :461 同款读法）
+@@ -981,6 +984,29 @@ import { lib, game, get } from "noname";
+ 	}
+ 
+ 	async function boot() {
++		// 【2026-10-27 创作者要求退休】批次 04 验收完成，本模块的三件事
++		//   ① AI 池加权（改 forbidai）② 主视角钉死（_yomi_hero.txt）③ 待测四人轮转（_yomi_party.txt）
++		//   **都不再需要** ⇒ 整模块 no-op（代码全部保留，将来要恢复只把 RETIRED 改回 false，
++		//   并往 `_yomi_hero.txt` / `_yomi_party.txt` 填回目标即可）。
++		//   注意：主视角的「钉死」还有一条独立路径 —— 挂具 `_yomi_devtools.js` 自己会读
++		//   `_yomi_hero.txt`；那边是封版区不能动，故同时把该文件清空（空内容 ⇒ 挂具回落轮换）。
++		if (RETIRED) {
++			// ★ 退休前**必须**先恢复一次：本模块上一批可能把「加权后的 forbidai」写进了用户配置，
++			//   不恢复就会让「AI 池只剩几十人」永久留在 `noname.config.txt` 里。
++			//   maybeRestore 自带保护：无备份 / 备份 <2 分钟 / 别的标签页正在跑批 ⇒ 直接跳过。
++			try {
++				if (!batchActive()) maybeRestore("模块退休前的最后一次 forbidai 恢复");
++			} catch (e) {
++				console.warn("[将池] 退休前的恢复失败（不影响对局）", e);
++			}
++			console.log("[将池] 已退休（RETIRED=true）：不加权 / 不钉主视角 / 不轮转待测名单");
++			// 留一个手动口子：万一历史加权仍残留在 `lib.config.forbidai`（备份已被消费的情形），
++			// 控制台 `__yomiRosterRestore()` 仍能强制按「空限制」复原一次。
++			try {
++				window.__yomiRosterRestore = reason => restore(reason || "手动恢复（模块已退休）");
++			} catch (e) {}
++			return;
++		}
+ 		state.booted = true;
+ 		// 立刻装入座钩子：选将可能发生在第一次 tick 之前
+ 		try {
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 633388d63..2416d83ee 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -29,6 +29,9 @@
+  *   D 档（第四批 · 待实机验证）：
+  *   - `yomi_xianyi_suoniao`      限一锁鸟       CSV id=21；
+  *   - `yomi_huiliuli_zhixiao`    灰流丽之笑     CSV id=30。
++ *   **批次 04（2026-10-27）**：
++ *   - `yomi_yigenuosi_zhiyi`     伊格诺斯之翼   CSV id=11，防具 ♠7（CSV 原值；
++ *     与【曹氏兵法：倾城而出】同花数，登记为已知重复）。
+  *   ⚠ 原计划中的 `yomi_shengtu_zeruila`（圣徒泽瑞拉）+ 其衍生牌 `yomi_jinghua_suipian`（净化的碎片）
+  *     已按创作者 2026-10-17 指令**整体删除**（不在计划内，系意外进入本包）。梅花 6 永久废弃。
+  *
+@@ -733,6 +736,31 @@ export default {
+ 			},
+ 		},
+ 
++		// 伊格诺斯之翼：CSV id=11，防具（黑桃 7，CSV 原值 ⇒ 不参与无色轮转）。
++		// 卡面（创作者 2026-10-26 线上化定稿）：
++		// 「每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害。
++		//   你的普通【杀】具有吸血。」
++		// ① 术语：CSV 原文的「英雄 / 生命值」按迁移规范线上化（英雄→武将、生命值→体力）；
++		//    原文「你的英雄攻击时，若攻击力小于3，该攻击具有吸血」由创作者直接改成
++		//    「你的普通【杀】具有吸血」，本实现只按定稿文案写，不再有「攻击力」概念。
++		//    「敌方角色」按 2026-10-26 迁移规范第 4 条改写成「其他角色」（与实现一致）。
++		// ② 回复改伤害：装备技能 `…_skill` 的 `{player:"recoverBegin"}` 分支；
++		//    没有可指派的「其他角色」时**不 cancel**，回退成正常回复。
++		// ③ 普通【杀】吸血：同一技能的 `{source:"damageAfter"}` 分支，取 `event.num`
++		//    （= 本次**实际**伤害值，不固定 1；手册 §7.3）。
++		// ④ 已知联动（卡面字面如此）：吸血产生的回复会被 ② 再改成伤害；转出的伤害
++		//    **没有 `card`** ⇒ 不会再进 ③，无递归。
++		yomi_yigenuosi_zhiyi: {
++			type: "equip",
++			subtype: "equip2",
++			// 声明式挂载装备技能（装到谁身上谁生效，离场由引擎自动卸下）
++			skills: ["yomi_yigenuosi_zhiyi_skill"],
++			ai: {
++				// 装备牌必须给 equipValue（get/index.js:6712 起）
++				basic: { equipValue: 4 },
++			},
++		},
++
+ 		// 恐惧战马：CSV id=12。坐骑（-1马），CSV 距离 -3。
+ 		// 卡面：-3。亡语：在回合结束时，再次装备该坐骑。
+ 		// 坐骑距离写在卡定义**顶层** `distance`，键名是 `globalFrom`（本体先例：
+@@ -1108,6 +1136,73 @@ export default {
+ 	skill: {
+ 		// 索瑞森大帝之锤的装备技能：每个玩家的回合结束时，你可使其额外摸一张牌。
+ 		// forced: true —— 让「是否发动本技能」这一层不再单独询问，玩家只需点一次 content 里的确认框。
++		// 伊格诺斯之翼 · 血翼（装备技能，锁定）
++		// 两个分支共用一条技能，用第三参 triggername / event.triggername 分流
++		// （⚠️ 手册：判定步名只能用 event.triggername / filter 第三参，不能写 trigger.name === "xxxBegin"）
++		yomi_yigenuosi_zhiyi_skill: {
++			forced: true,
++			trigger: { player: "recoverBegin", source: "damageAfter" },
++			filter(event, player, triggername) {
++				if (!player.isIn()) {
++					return false;
++				}
++				if (triggername === "recoverBegin") {
++					// 没有「其他角色」可指派 ⇒ 不发动、不 cancel（回退成正常回复）
++					return (event.num || 0) > 0 && game.hasPlayer(target => target !== player && target.isAlive());
++				}
++				// damageAfter 分支：只认「你使用的普通【杀】」造成的伤害
++				if (!event.card || get.name(event.card) !== "sha") {
++					return false;
++				}
++				if (get.nature(event.card)) {
++					return false; // 普通【杀】= 无属性（火/雷【杀】不吸血）
++				}
++				return (event.num || 0) > 0;
++			},
++			async content(event, trigger, player) {
++				if (event.triggername === "recoverBegin") {
++					const num = trigger.num || 0;
++					if (num <= 0) {
++						return;
++					}
++					// 锁定技：forced 选人（人类也不能取消）
++					// 创作者 2026-10-26 定：卡面写「其他角色」，选人不在 filterTarget 里硬排除队友，
++					// 只用 ai 给队友负分（本包纪律：负面效果不硬禁队友）。
++					// ⚠️ 【2026-10-27 实机报错修复】`filterTarget` 的签名是 **(card, player, target)**，
++					//   上一版写成 `(card, target)` ⇒ 第二参拿到的是**持有者自己**，
++					//   于是 `target !== player` 恒为假 ⇒ 所有角色都点不亮；点空白处退出后回退成正常回复
++					//   （用户实机：「弹窗出现但没有可选目标，点场中央就退出了」）。
++					//   第三参才是候选目标，务必写全三个参数。
++					const result = await player
++						.chooseTarget({
++							prompt: "伊格诺斯之翼：将本次回复改为对一名其他角色造成等量伤害",
++							prompt2: "伤害量 " + num + " 点",
++							filterTarget: (card, self, target) => target !== self && target.isAlive(),
++							forced: true,
++							ai(target) {
++								const me = _status.event.player;
++								const att = get.attitude(me, target);
++								const hurt = Math.max(1, me.maxHp - target.hp); // 越残血量分越高
++								return att < 0 ? 10 + hurt : att > 0 ? -10 - hurt : hurt;
++							},
++						})
++						.forResult();
++					const target = result.targets && result.targets[0];
++					if (!target) {
++						return; // 无合法目标 ⇒ 不 cancel，正常回复
++					}
++					trigger.cancel();
++					await target.damage(num, player);
++					return;
++				}
++				// 吸血：回复量 = 本次实际伤害值
++				const num = trigger.num || 0;
++				if (num > 0) {
++					await player.recover(num);
++				}
++			},
++		},
++
+ 		yomi_suoruisendadi_chui_skill: {
+ 			forced: true,
+ 			charlotte: true,
+@@ -2084,6 +2179,14 @@ export default {
+ 		yomi_suoruisendadi_chui_skill: "索瑞森大帝之锤",
+ 		yomi_suoruisendadi_chui_skill_info: "每个玩家的回合结束时，你可以令其额外摸一张牌。",
+ 
++		yomi_yigenuosi_zhiyi: "伊格诺斯之翼",
++		yomi_yigenuosi_zhiyi_bg: "翼",
++		yomi_yigenuosi_zhiyi_info:
++			"每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害。你的普通【杀】具有吸血。",
++		yomi_yigenuosi_zhiyi_skill: "伊格诺斯之翼",
++		yomi_yigenuosi_zhiyi_skill_info:
++			"锁定技，每当你的武将回复体力时，将其改为对一名其他角色造成等量的伤害；你的普通【杀】具有吸血。",
++
+ 		yomi_monengbao: "魔能爆",
+ 		yomi_monengbao_bg: "爆",
+ 		yomi_monengbao_info:
+@@ -2161,6 +2264,7 @@ export default {
+ 		["heart", 1, "yomi_shoupai_mosha"], // 红桃 A（无色卡轮转全局第 1 位，游标已推进）
+ 		["diamond", 3, "yomi_aixinnuosi_bilei"], // 方块 3（CSV 原值）
+ 		["spade", 6, "yomi_kongjuzhanma"], // 黑桃 6（CSV 原值）
++		["spade", 7, "yomi_yigenuosi_zhiyi"], // 黑桃 7（CSV 原值；与【倾城而出】同花数，已登记 KNOWN_DUP）
+ 		["heart", 13, "yomi_shijiezhishu_nenzhi"], // 红桃 K(13)（CSV 原值）
+ 		["club", 2, "yomi_shouhuzhe_liliang"], // 梅花 2（CSV 原值）
+ 		// ⚠ 梅花 6 曾是 `yomi_shengtu_zeruila`（已按创作者指令删除，2026-10-17）。
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index c9f84047f..285edf083 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -15,7 +15,10 @@
+  * 本批内容（B 档第一批 18 张中的 1 张）：
+  *   - `yomi_liema_fengbao` 猎马风暴 CSV id=31，「弃置场上所有的坐骑」。
+  *     其余 7 张（不是我害了你 / 一对笑面虎 / 热身 / 这就不奇怪了 / 神行太保陶商之马 /
+- *     死亡是凉爽的夏夜 / 遗失）为 C、D 档，后续批次补入。
++ *     死亡是凉爽的夏夜 / 遗失）为 C、D 档 ——
++ *     **批次 04（2026-10-27）** 已补入：神行太保陶商之马（CSV 51，♠4）、
++ *     死亡是凉爽的夏夜（CSV 52，♣5）；遗失（CSV 67）按创作者决定**封印登记、不实现**
++ *     （见 `_Docs/方案文档/_yomi_seal_archive.md` §八）。
+  *
+  * 命名依据：`名称登记表.md`（一律 `yomi_` 前缀）。本包暂无与本体重名的显示名。
+  */
+@@ -151,6 +154,85 @@ export default {
+ 			},
+ 		},
+ 
++		// 死亡是凉爽的夏夜：CSV id=52。锦囊（无色 3 → 轮转发号 **梅花 5**）。卡面（创作者 2026-10-26 降级定稿）：
++		// 「重铸。有一名角色陷入濒死时，在其他效果与响应之前，你可以使用本牌，使其陷入休整状态。
++		//   在下轮结束时，其休整结束，并以原本的体力上限、体力值、护甲值回归，并摸四张牌。」
++		// ① 「休整」= **引擎原生**：`player.rest(restMap)` / `player.restEnd({hp})`
++		//    （`library/element/player.js:9396/9411`；事件内容 `content.ts:12705/12745`），
++		//    与十常侍同款 —— 移出游戏、不可操作、跳过其回合，别自己写冻结。
++		// ② 时机：「濒死」事件的 trigger 阶段早于一切救援响应（`content.ts:12396-12410`），
++		//    故 `trigger:{global:"dying"}` 就是「在其他效果与响应之前」。
++		//    不死开关用原生 `trigger.nodying = true`（同处 step② 读它）。
++		// ③ 使用方式：观察者只做「提示 → 置窗 → 真 useCard（可被【无懈可击】）→ 清窗」，
++		//    **效果全写在卡的 content 里**（手册 §8.2：无懈走 neutralize→finish，
++		//    写在观察者里挡不住）。
++		// ④ 醒来：「下轮结束」= `global:"roundEnd"` + `game.roundNumber >= 进入轮+1`；
++		//    唤醒用 `restEnd({hp:快照hp})` 再把体力上限 / 护甲按快照补齐，最后摸四张。
++		// ⑤ 创作者 2026-10-26 定：醒来**严格按快照**体力（hp≤0 ⇒ 回归后立即重新进入濒死）。
++		//    ⚠️ 已知引擎细节：`reviveEvent` 里 `if (hp) … else next.hp = 1`（player.js:9498-9502），
++		//    所以快照 hp **正好为 0** 时引擎会兜成 1 点、不会立刻再濒死；hp<0 才严格按负数回归。
++		// ⑥ 两个入口都走卡定义顶层 `global:[…]`：引擎在卡牌实例化时
++		//    `game.addGlobalSkill(name)`（`library/element/card.js:302-311`）。
++		yomi_siwang_shiliangshuang: {
++			type: "trick",
++			recastable: true,
++			enable: false, // 不在出牌阶段主动使用：只在「角色陷入濒死」窗口使用
++			selectTarget: 1,
++			filterTarget: (card, player, target) => target.isDying(),
++			global: ["yomi_siwang_shiliangshuang_use", "yomi_siwang_shiliangshuang_wake"],
++			async content(event, trigger, player) {
++				const target = event.target || (event.targets && event.targets[0]);
++				if (!target) {
++					return;
++				}
++				// 只允许从「濒死」窗口使用（enable:false 已挡出牌阶段；此处再兜一层）
++				const win = player.storage.yomi_siwang_window;
++				if (!win || win.target !== target) {
++					return;
++				}
++				if (target.isRest() || target.isDead()) {
++					return;
++				}
++				const snap = { maxHp: target.maxHp, hp: target.hp, hujia: target.hujia || 0 };
++				// 原生「不死」开关：濒死事件 step② 读 event.nodying（content.ts:12403-12410）
++				if (win.dying) {
++					win.dying.nodying = true;
++				}
++				game.yomi_siwang_sleep = game.yomi_siwang_sleep || [];
++				game.yomi_siwang_sleep.push({ target, snap, round: game.roundNumber, owner: player });
++				// 「休整」用常驻模式（count:-1）：`_rest_return`（library/skill.js:2055-2075）对
++				// count<0 直接 return false ⇒ 引擎不会自己唤醒，唤醒时机交给本卡的 …_wake 载体。
++				await target.rest({ type: "round", count: -1 });
++			},
++		},
++
++		// 神行太保陶商之马：CSV id=51，坐骑（无色 2）。卡面：
++		// 「-5000。你指定目标或被指定为目标时，必须进行一次判定，若结果为黑色，则取消该目标。
++		//   每回合本判定至多进行三次。」
++		// ① 距离：`distance:{globalFrom:-5000}` 与本体 -1 马**同族字段**
++		//    （赤兔 `distance:{globalFrom:-1}`，card/standard.js:860）。
++		//    引擎在 `get/index.js:3734-3746` 对「from 侧」每张装备累加 `globalFrom`，
++		//    再 clamp 到最小 1 ⇒「-5000」只是把数字改大，**不需要任何 hack**。
++		//    注意 `globalFrom` 只影响「你到别人」的距离，别人到你的距离仍按座次算。
++		// ② 判定 / 取消：装备技能 `yomi_shenxingtaibao_zhima_skill`，
++		//    `trigger:{global:"useCardToPlayer"}`；黑 ⇒ `useCard 事件.excluded.add(目标)`，
++		//    官方先例 `character/onlyOL/skill.js:10986`（ol'sbguliang 取消自身目标）。
++		// ③ 次数：`player.storage.yomi_shenxing_n`，≥3 不再判定；清零由
++		//    `…_reset` 内部载体在 `global:"phaseBegin"` 完成
++		//    （创作者 2026-10-26 定案：**任一角色**回合开始清零 ⇒ 每个回合各 3 次）。
++		yomi_shenxingtaibao_zhima: {
++			type: "equip",
++			subtype: "equip4", // 效果写「-5000」⇒ 减距离马（-1 马栏，同赤兔）
++			distance: { globalFrom: -5000 },
++			// 声明式挂载装备技能：装到哪个角色身上就挂给谁，离场时引擎自动卸下
++			// （`$equip → addSkillTrigger(info.skills)`、`removeEquipTrigger`；先例 yomi_pack_sanguo.js 战无不胜）
++			skills: ["yomi_shenxingtaibao_zhima_skill"],
++			ai: {
++				// 装备牌必须给 equipValue，否则 get.equipValue 直接 return 0（get/index.js:6712 起）
++				basic: { equipValue: 5 },
++			},
++		},
++
+ 		// 热身：CSV id=33。锦囊。卡面：
+ 		// 「你的牌被响应而未造成伤害时可以使用本牌，令你本回合下一张伤害牌的伤害翻倍。
+ 		//   若响应牌为[无懈可击]，改为伤害变为三倍。」
+@@ -328,6 +410,174 @@ export default {
+ 		//              ② `cardResponded` 中响应者是别人（≠你） → 视为你的牌被响应；
+ 		//              ③ 响应牌 name === "wuxiekeji"（无懈可击） → 倍率 3，否则 2。
+ 		// 这是等效降级：引擎未提供「响应是否造成伤害」的集中判据，故以「有响应者」代替。
++		// 神行太保陶商之马 · 判定取消目标（装备技能，必发）
++		// 死亡是凉爽的夏夜 · 濒死窗口（全局入口；卡定义 global:[…] 注册）
++		// ⚠️ 手册 §8.1：global 型技能的 content 会按「当前玩家数」各跑一次 ⇒
++		//    filter 必须带「本技能（本玩家）与该事件相关」的门：**自己手上有本牌**才问。
++		yomi_siwang_shiliangshuang_use: {
++			forced: true,
++			charlotte: true,
++			trigger: { global: "dying" },
++			filter(event, player) {
++				const target = event.player;
++				if (!target || target.isRest()) {
++					return false;
++				}
++				if (target.hp > 0) {
++					return false;
++				}
++				// 相关门：自己手牌里有本牌
++				return player.countCards("h", card => card.name === "yomi_siwang_shiliangshuang") > 0;
++			},
++			async content(event, trigger, player) {
++				const target = trigger.player;
++				if (!target) {
++					return;
++				}
++				const result = await player
++					.chooseBool(`死亡是凉爽的夏夜：是否对${get.translation(target)}使用？`)
++					.set("ai", () => {
++						// AI：只在「救自己 / 队友」时才用（救人牌，不给敌人白送一张）
++						return get.attitude(player, target) > 0;
++					})
++					.forResult();
++				if (!result.bool) {
++					return;
++				}
++				const ownCard = player.getCards("h", card => card.name === "yomi_siwang_shiliangshuang")[0];
++				if (!ownCard) {
++					return;
++				}
++				// 观察者只置窗；效果在卡的 content（无懈可击挡得住）
++				player.storage.yomi_siwang_window = { target, dying: trigger };
++				try {
++					await player.useCard(ownCard, target);
++				} finally {
++					delete player.storage.yomi_siwang_window;
++				}
++			},
++		},
++		// 死亡是凉爽的夏夜 · 下轮结束醒来（全局入口）
++		// 门：存在「属于我 / 我代管」的沉睡记录且已跨轮；content 里先给记录打 done 标记再处理
++		//   （global 型技能每人一份 ⇒ 用 done 做一次性认领，避免同一记录被处理 N 次）
++		yomi_siwang_shiliangshuang_wake: {
++			forced: true,
++			charlotte: true,
++			silent: true,
++			popup: false,
++			nopop: true,
++			trigger: { global: "roundEnd" },
++			filter(event, player) {
++				const list = game.yomi_siwang_sleep || [];
++				return list.some(
++					rec =>
++						!rec.done &&
++						rec.round >= 0 &&
++						game.roundNumber >= rec.round + 1 &&
++						(!rec.owner || rec.owner === player || rec.owner.isDead())
++				);
++			},
++			async content(event, trigger, player) {
++				const list = (game.yomi_siwang_sleep || []).filter(
++					rec =>
++						!rec.done &&
++						rec.round >= 0 &&
++						game.roundNumber >= rec.round + 1 &&
++						(!rec.owner || rec.owner === player || rec.owner.isDead())
++				);
++				for (const rec of list) {
++					// 一次性认领（同步置位，后面的 await 不会让别的副本重复处理）
++					rec.done = true;
++					const target = rec.target;
++					if (!target || target.isDead()) {
++						const idx = game.yomi_siwang_sleep.indexOf(rec);
++						if (idx >= 0) {
++							game.yomi_siwang_sleep.splice(idx, 1);
++						}
++						continue;
++					}
++					// 以原本的体力上限 / 体力值 / 护甲值回归
++					await target.restEnd({ hp: rec.snap.hp });
++					const dh = rec.snap.maxHp - target.maxHp;
++					if (dh > 0) {
++						await target.gainMaxHp(dh);
++					} else if (dh < 0) {
++						await target.loseMaxHp(-dh);
++					}
++					const hj = rec.snap.hujia - (target.hujia || 0);
++					if (hj) {
++						await target.changeHujia(hj, null);
++					}
++					await target.draw(4);
++					// 创作者定案：严格按快照 ⇒ 体力仍 ≤0 就立刻重新进入濒死
++					if (target.isAlive() && target.hp <= 0) {
++						await target.dying();
++					}
++					const idx = game.yomi_siwang_sleep.indexOf(rec);
++					if (idx >= 0) {
++						game.yomi_siwang_sleep.splice(idx, 1);
++					}
++				}
++			},
++		},
++
++		yomi_shenxingtaibao_zhima_skill: {
++			// 必发（卡面「必须进行」）：forced ⇒ 不弹询问
++			forced: true,
++			trigger: { global: "useCardToPlayer" },
++			// ⚠️ 手册 §8.1：global 型 trigger 会按「拥有该技能的玩家」各派发一份 ⇒
++			//    filter 必须自带「与本技能相关」的门，否则同一次用牌会被问/判多次。
++			//    这里只有「使用者或目标就是本技能持有者」这一份才放行。
++			filter(event, player) {
++				if (!player.isIn()) {
++					return false;
++				}
++				if (event.player !== player && event.target !== player) {
++					return false;
++				}
++				// 每回合至多三次（计数由 …_reset 在任一角色回合开始时清零）
++				return (player.storage.yomi_shenxing_n || 0) < 3;
++			},
++			async content(event, trigger, player) {
++				const target = trigger.target;
++				const useCard = trigger.getParent("useCard");
++				if (!target || !useCard) {
++					return;
++				}
++				// 幂等兜底：同一目标已被取消过就不再判定
++				const excluded = useCard.excluded || [];
++				if (excluded.includes(target)) {
++					return;
++				}
++				player.storage.yomi_shenxing_n = (player.storage.yomi_shenxing_n || 0) + 1;
++				const judge = player.judge(card => (get.color(card) === "black" ? 1 : 0));
++				judge.judgestr = "神行太保";
++				const result = await judge.forResult();
++				// 黑 ⇒ 取消该目标（你是使用者 ⇒ 取消该目标；你是被指定者 ⇒ 取消你自己；
++				// 两种情况在 useCardToPlayer 事件里都是同一个 trigger.target）
++				if (result.color === "black") {
++					excluded.add(target);
++					game.log("【神行太保陶商之马】令", target, "不再是", trigger.card, "的目标");
++				}
++			},
++			group: ["yomi_shenxingtaibao_zhima_reset"],
++		},
++		// 内部载体：每回合三次的计数清零（任一角色回合开始）
++		yomi_shenxingtaibao_zhima_reset: {
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			trigger: { global: "phaseBegin" },
++			filter(event, player) {
++				return player.isIn() && (player.storage.yomi_shenxing_n || 0) > 0;
++			},
++			content(event, trigger, player) {
++				delete player.storage.yomi_shenxing_n;
++			},
++		},
++
+ 		yomi_reshen_watch: {
+ 			forced: true,
+ 			charlotte: true,
+@@ -761,6 +1011,25 @@ export default {
+ 		yomi_luanshi_haileni_skill_info:
+ 			"锁定技，你造成的伤害均视为无来源伤害。你使用牌指定目标时视为由一名其它角色指定（仅提示，结算仍按你正常结算）。",
+ 
++		yomi_siwang_shiliangshuang: "死亡是凉爽的夏夜",
++		yomi_siwang_shiliangshuang_bg: "眠",
++		yomi_siwang_shiliangshuang_info:
++			"重铸。有一名角色陷入濒死时，在其他效果与响应之前，你可以使用本牌，使其陷入休整状态。在下轮结束时，其休整结束，并以原本的体力上限、体力值、护甲值回归，并摸四张牌。",
++		yomi_siwang_shiliangshuang_use: "死亡是凉爽的夏夜",
++		yomi_siwang_shiliangshuang_use_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++		yomi_siwang_shiliangshuang_wake: "死亡是凉爽的夏夜·醒来",
++		yomi_siwang_shiliangshuang_wake_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++
++		yomi_shenxingtaibao_zhima: "神行太保陶商之马",
++		yomi_shenxingtaibao_zhima_bg: "神",
++		yomi_shenxingtaibao_zhima_info:
++			"-5000。你指定目标或被指定为目标时，必须进行一次判定，若结果为黑色，则取消该目标。每回合本判定至多进行三次。",
++		yomi_shenxingtaibao_zhima_skill: "神行太保陶商之马",
++		yomi_shenxingtaibao_zhima_skill_info:
++			"锁定技，-5000。你指定目标或被指定为目标时，进行一次判定，若结果为黑色，则取消该目标。每回合本判定至多进行三次。",
++		yomi_shenxingtaibao_zhima_reset: "神行太保陶商之马·计数",
++		yomi_shenxingtaibao_zhima_reset_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++
+ 		yomi_reshen: "热身",
+ 		yomi_reshen_bg: "热",
+ 		yomi_reshen_info:
+@@ -809,6 +1078,8 @@ export default {
+ 		["spade", 9, "yomi_reshen"], // 黑桃 9（轮转分配）
+ 		["spade", 5, "yomi_xiaomianhu"], // 黑桃 5（轮转分配）
+ 		["heart", 11, "yomi_buqiguaile"], // 红桃 11（轮转分配）
++		["spade", 4, "yomi_shenxingtaibao_zhima"], // 黑桃 4（轮转发号；方块 3 已被埃辛诺斯壁垒占用，跳过）
++		["club", 5, "yomi_siwang_shiliangshuang"], // 梅花 5（轮转发号，接黑桃 4 之后）
+ 	],
+ };
+ 
+@@ -882,7 +1153,23 @@ function registerMemeGlobalSkills(final) {
+ 	if (_yomiRegistered) return;
+ 	registerGlobalSkill("yomi_reshen_watch", final);
+ 	registerGlobalSkill("yomi_xiaomianhu_watch", final);
+-	if (lib.skill && lib.skill.yomi_reshen_watch && lib.skill.yomi_xiaomianhu_watch) {
++	// 【批次 04 · 必须显式注册】死亡是凉爽的夏夜的两个全局入口。
++	//   卡定义上的 `global: […]` 由 `lib/element/card.js:302-311` 在**首次实例化该牌**时
++	//   `game.addGlobalSkill(...)` 并 **`delete info.global`**（只生效一次）。
++	//   ⇒ 只要那一次实例化发生在 `lib.skill` 就绪之前（或在别的包里被提前实例化），
++	//     `global` 就被吃掉了，两个入口**永远不会注册**（= 这牌只剩「重铸」能用）。
++	//   这里用同一条重试机制兜住：`game.addGlobalSkill` 对已注册技能是幂等的
++	//   （`lib.skill.global.add` 去重 + `if (!lib.hook.globalskill[name])` 保护，game/index.js:6324-6345），
++	//   且 `lib.skill[name]` 不存在时只 return false、不抛错。
++	registerGlobalSkill("yomi_siwang_shiliangshuang_use", final);
++	registerGlobalSkill("yomi_siwang_shiliangshuang_wake", final);
++	if (
++		lib.skill &&
++		lib.skill.yomi_reshen_watch &&
++		lib.skill.yomi_xiaomianhu_watch &&
++		lib.skill.yomi_siwang_shiliangshuang_use &&
++		lib.skill.yomi_siwang_shiliangshuang_wake
++	) {
+ 		_yomiRegistered = true;
+ 	}
+ }
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 7932b3ec9..66654854c 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -25,6 +25,9 @@
+  *   B 档（第二批）：
+  *   - `yomi_caoshibingfa_qingchengerchu` 曹氏兵法：倾城而出 CSV id=6，宝物；
+  *   - `yomi_dangtou_banghe`              当头棒喝        CSV id=25，视为使用【杀】的基本牌。
++ * **批次 04（2026-10-27）**：
++ *   - `yomi_youka_zhima`                 游卡之马        CSV id=24，坐骑 ♥2；
++ *     原生装备后「幽灵化」（`emptyequip` + 克隆补 name），可给其它角色装备、顶掉其它坐骑。
+  *
+  * 注：原 `yomi_huogong2`（CSV id=16 的无效果版火攻）已按用户要求**删除**，不再属于本包。
+  *
+@@ -48,6 +51,108 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 
+ export const type = "card";
+ 
++/* ============================================================================
++ * ——— 游卡之马 · 幽灵贴图（创作者 2026-10-26 定案：B「忠诚版」）———
++ * 卡面：「重铸。+0/-0。这张坐骑可给其它角色装备，同时占两个坐骑栏。
++ *   你装备此坐骑时，其视为不存在。你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。」
++ *
++ * ① 逻辑「视为不存在」= **数据脱钩**（不靠 CSS 假装）：
++ *   `player.removeVirtualEquip(vcard)` + `game.cardsDiscard(实体牌)` ⇒
++ *   不在 `vcardsMap.equips` 里 ⇒ 不占栏、不计距离、不被拆。
++ * ② 视觉「还在」= **克隆一份卡元素留在 `node.equips` 里并加 `emptyequip` 类**：
++ *   `getCards("e")` 遍历 `node.equips` 的**直接子节点**且**跳过** `removing / feichu / emptyequip`
++ *   （`player.js:5388` + `get.iterableChildNodes`、`get/index.js:4632/4643/4905/6164`、
++ *    `init/compatible.js:289`）⇒ 带类的幽灵在逻辑上彻底不存在，贴图却照旧。
++ * ③ ⚠️ **必须手工复制 `name / suit / number`**：
++ *   `$handleEquipChange`（`player.js:15553` 起）会遍历 `node.equips` 的每个直接子节点并读
++ *   `card.name.indexOf(...)` ⇒ 缺 `name` 的纯 DOM 克隆会让它抛 TypeError
++ *   （这正是交接文档原「wrapper 套一层」方案的崩溃点，本轮改成「原地加类 + 克隆补属性」）。
++ * ④ 「同时占两个坐骑栏」是**纯视觉**：两份幽灵，第二份往右平移约一张牌的宽度。
++ * ⑤ 实体牌进弃牌堆后原生元素随牌离开，装备区只剩幽灵 ⇒ 看起来「装备了、但没效果」。
++ * ==========================================================================*/
++const YOMI_YOUKA_ZHIMA = "yomi_youka_zhima";
++
++/** 取装备区里所有「本卡」的直接子节点（原生元素与幽灵都算） */
++function yomi_youkaNodes(player) {
++	const list = [];
++	if (!player || !player.node || !player.node.equips) {
++		return list;
++	}
++	for (const child of get.iterableChildNodes(player.node.equips)) {
++		if (child && child.name === YOMI_YOUKA_ZHIMA) {
++			list.push(child);
++		}
++	}
++	return list;
++}
++
++/** 装备完成 → 幽灵化（逻辑脱钩 + 留两份贴图）。全部 try/catch：观感失败不能影响对局。 */
++function yomi_youkaGhost(player, vcard, cards) {
++	try {
++		const nodes = yomi_youkaNodes(player);
++		nodes.forEach((node, index) => {
++			if (!node.parentNode) {
++				return;
++			}
++			const ghost = node.cloneNode(true);
++			// ③ 补 JS 属性（克隆不带），否则 $handleEquipChange 会炸
++			ghost.name = node.name;
++			ghost.suit = node.suit;
++			ghost.number = node.number;
++			ghost.classList.add("emptyequip");
++			ghost.style.cssText = node.style.cssText;
++			if (index > 0) {
++				// ④ 第二个坐骑栏：往右挪一张牌宽（纯视觉）
++				const width = node.offsetWidth || 60;
++				ghost.style.transform = `translateX(${Math.round(width * 0.6)}px)`;
++			}
++			node.parentNode.insertBefore(ghost, node.nextSibling);
++			// 原生元素也标记为逻辑不可见（随后它随实体牌离开装备区）
++			node.classList.add("emptyequip");
++		});
++		// ① 数据脱钩
++		if (vcard) {
++			player.removeVirtualEquip(vcard);
++		}
++		const lost = (cards && cards.length && cards) || (vcard && vcard.cards) || [];
++		if (lost.length) {
++			game.cardsDiscard(lost);
++		}
++	} catch (e) {
++		console.warn("[yomi] 游卡之马 · 幽灵贴图失败（逻辑不受影响）", e);
++	}
++}
++
++/** 装备区里是否还有本卡的幽灵（带 emptyequip 的处理后节点） */
++function yomi_youkaHasGhost(player) {
++	return yomi_youkaNodes(player).some(node => node.classList && node.classList.contains("emptyequip"));
++}
++
++/** 「突然闪现」：给幽灵加一次高亮动画类，600ms 后撤掉 */
++function yomi_youkaFlash(player) {
++	for (const node of yomi_youkaNodes(player)) {
++		try {
++			node.classList.add("thrownhighlight");
++			setTimeout(() => {
++				if (node.classList) {
++					node.classList.remove("thrownhighlight");
++				}
++			}, 600);
++		} catch (e) {}
++	}
++}
++
++/** 「消失」：把幽灵从装备区摘掉 */
++function yomi_youkaClearGhost(player) {
++	try {
++		for (const node of yomi_youkaNodes(player)) {
++			if (node.parentNode) {
++				node.parentNode.removeChild(node);
++			}
++		}
++	} catch (e) {}
++}
++
+ export default {
+ 	name: "yomi_pack_sanguo",
+ 	// 联机（connect）模式下允许使用本包：引擎对没有 connect 的包会把技能架空（loading.ts:70/:198）
+@@ -75,6 +180,46 @@ export default {
+ 		//        · 新开一局 → 按新局首个使用者重算。
+ 		//      「离开装备区即失效 / 回到装备区即恢复」由声明式挂载天然实现（见 ① 与下面的 skills 行）；
+ 		//      「受益者是首个使用者、不是持有者」由技能的 `global:"useCard1"` 触发角色实现（见 skill 段注释）。
++		// 游卡之马：CSV id=24，坐骑（无色 2 → 轮转发号 **红桃 2**）。卡面：
++		// 「重铸。+0/-0。这张坐骑可给其它角色装备，同时占两个坐骑栏。
++		//   你装备此坐骑时，其视为不存在。你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。」
++		// ① 「+0/-0」⇒ **不写 distance**（装备本身不提供任何距离）。
++		// ② 可给其它角色装备 ⇒ `selectTarget:1` + `filterTarget`（设计例外，已登记进
++		//    `tools/check_cards.mjs` 的 `EQUIP_TARGET_ALLOW` 与 `_yomi_card_target_spec.md` §三）。
++		// ③ 装备走**引擎原生流程**（`target.equip(event.card)`：贴图 / 动画 / 战报都是原生的），
++		//    随后由 `yomi_youkaGhost()` 做「幽灵化」：数据脱钩 + 留贴图（见文件头注释）。
++		// ④ 顶人观察者 `yomi_youka_zhima_watch` 由 content 里 `addSkill` 挂到持有者身上
++		//    （本卡逻辑上已不存在 ⇒ 不能靠 `skills:[…]` 声明式挂载）。
++		yomi_youka_zhima: {
++			type: "equip",
++			subtype: "equip4", // 「+0/-0」：占 -1 马栏，但不提供距离
++			recastable: true,
++			enable: true,
++			selectTarget: 1,
++			filterTarget: () => true,
++			async content(event, trigger, player) {
++				const target = event.target || player;
++				if (!target) {
++					return;
++				}
++				// ③ 原生装备
++				await target.equip(event.card);
++				// 「视为不存在」+ 留幽灵贴图
++				yomi_youkaGhost(target, event.card, event.cards);
++				// ④ 顶人观察者
++				target.addSkill("yomi_youka_zhima_watch");
++			},
++			ai: {
++				// 装备牌必须给 equipValue（get/index.js:6712 起）
++				basic: { equipValue: 1 },
++				result: {
++					target(player, target) {
++						return target === player ? 1 : 0;
++					},
++				},
++			},
++		},
++
+ 		yomi_caoshibingfa_zhanwubusheng: {
+ 			type: "equip",
+ 			subtype: "equip5",
+@@ -738,6 +883,43 @@ export default {
+ 		//   现由 `_lock` 的 `ai.norespond` + `skillTagFilter` 经
+ 		//   `lib.filter.cardRespondable` 真正剔除可响应牌（UI/AI 双路径），
+ 		//   `..._prevent` 只保留日志。本技能保留 `respond` 计数、摘掉 `useCard1`。
++		// 游卡之马 · 顶人（内部载体，由卡的 content `addSkill` 挂到持有者身上）
++		// 卡面：「你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。」
++		yomi_youka_zhima_watch: {
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			trigger: { player: "equipAfter" },
++			filter(event, player) {
++				const card = event.card;
++				if (!card) {
++					return false;
++				}
++				const subtype = get.subtype(card);
++				if (subtype !== "equip3" && subtype !== "equip4") {
++					return false;
++				}
++				if (get.name(card) === YOMI_YOUKA_ZHIMA) {
++					return false;
++				}
++				// 只有幽灵还在时才会「闪现并消失」
++				return yomi_youkaHasGhost(player);
++			},
++			async content(event, trigger, player) {
++				// 闪现 → 顶掉新坐骑（实体牌进弃牌堆）→ 幽灵消失 → 摘掉本载体
++				yomi_youkaFlash(player);
++				const vcard = trigger.card;
++				const lost = (vcard && vcard.cards) || trigger.cards || [];
++				if (lost.length) {
++					await player.discard(lost);
++				}
++				yomi_youkaClearGhost(player);
++				player.removeSkill("yomi_youka_zhima_watch");
++			},
++		},
++
+ 		yomi_caoshibingfa_shibuguosan_skill: {
+ 			forced: true,
+ 			charlotte: true,
+@@ -1659,6 +1841,13 @@ export default {
+ 		yomi_dangtou_banghe_buff: "当头棒喝",
+ 		yomi_dangtou_banghe_buff_info: "你使用的下一张【杀】伤害变为三倍。",
+ 
++		yomi_youka_zhima: "游卡之马",
++		yomi_youka_zhima_bg: "马",
++		yomi_youka_zhima_info:
++			"重铸。+0/-0。这张坐骑可给其它角色装备，同时占两个坐骑栏。你装备此坐骑时，其视为不存在。你装备其它坐骑后，本坐骑会突然闪现并消失，将其顶掉。",
++		yomi_youka_zhima_watch: "游卡之马·顶掉",
++		yomi_youka_zhima_watch_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
++
+ 		yomi_caoshibingfa_zhanwubusheng: "曹氏兵法：战无不胜",
+ 		yomi_caoshibingfa_zhanwubusheng_bg: "胜",
+ 		yomi_caoshibingfa_zhanwubusheng_info:
+@@ -1732,6 +1921,7 @@ export default {
+ 		["spade", 7, "yomi_caoshibingfa_qingchengerchu"], // 黑桃 7（无色卡轮转全局第 7 位）
+ 		["heart", 9, "yomi_dangtou_banghe"], // 红桃 9（无色卡轮转全局第 9 位）
+ 		["heart", 11, "yomi_huogong3"], // 红桃 J(11)（CSV id=17 原值）
++		["heart", 2, "yomi_youka_zhima"], // 红桃 2（无色卡轮转发号：游卡之马 CSV id=24 优先）
+ 		["club", 12, "yomi_taoyuanjieyi2"], // 梅花 Q
+ 		["club", 2, "yomi_caoshibingfa_zhanwubusheng"], // 梅花 2（轮转分配，CSV id=5）
+ 		/* 【测试废稿卡牌系列 - 永久封印，永不开启】曹氏兵法：事不过三（2026-10-16 封印，详见 _yomi_seal_archive.md）

@@ -1,0 +1,678 @@
+From e4c75ec19f41b6d23267fd1e3036fdeee4d8be9a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 22:55:35 +0800
+Subject: [PATCH 071/150] feat(BA batch03 done): Rio/Rio-battle/Neru-bunny 9
+ skills; suijia factory; 34 chars total
+
+---
+ apps/core/character/yomi_char_ba/character.js |  21 +
+ .../character/yomi_char_ba/characterTitle.js  |   5 +
+ apps/core/character/yomi_char_ba/skill.js     | 556 ++++++++++++++++--
+ apps/core/character/yomi_char_ba/translate.js |  25 +
+ 4 files changed, 562 insertions(+), 45 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/character.js b/apps/core/character/yomi_char_ba/character.js
+index ddf00aff8..cf8ff27ef 100644
+--- a/apps/core/character/yomi_char_ba/character.js
++++ b/apps/core/character/yomi_char_ba/character.js
+@@ -263,6 +263,27 @@ const characters = {
+ 		skills: ["yomi_ba_wuxu", "yomi_ba_duijue", "yomi_ba_sijue", "yomi_ba_baqi"],
+ 	},
+ 
++
++	// ——— 批次 03：莉音 / 莉音（临战）/ 妮露（邦尼）———
++	yomi_ba_rio: {
++		sex: "female",
++		group: "millennium",
++		hp: 3,
++		skills: ["yomi_ba_zhiyuan5", "yomi_ba_jietou", "yomi_ba_suijia2", "yomi_ba_nuoyong"],
++	},
++	yomi_ba_rio_battle: {
++		sex: "female",
++		group: "millennium",
++		hp: 3,
++		skills: ["yomi_ba_baoji3", "yomi_ba_diansha", "yomi_ba_caokong"],
++	},
++	yomi_ba_neru_bunny: {
++		sex: "female",
++		group: "millennium",
++		hp: 4,
++		skills: ["yomi_ba_yincang2", "yomi_ba_biekan", "yomi_ba_biedong"],
++	},
++
+ };
+ 
+ export default characters;
+diff --git a/apps/core/character/yomi_char_ba/characterTitle.js b/apps/core/character/yomi_char_ba/characterTitle.js
+index 3a8ea84bd..6d1fe1e1b 100644
+--- a/apps/core/character/yomi_char_ba/characterTitle.js
++++ b/apps/core/character/yomi_char_ba/characterTitle.js
+@@ -46,6 +46,11 @@ const characterTitles = {
+ 	yomi_ba_neru: "#y战斗女仆长",
+ 	yomi_ba_neru_uniform: "#y制服",
+ 
++
++	yomi_ba_rio: "#y千年会长",
++	yomi_ba_rio_battle: "#y临战",
++	yomi_ba_neru_bunny: "#y兔女仆长",
++
+ };
+ 
+ export default characterTitles;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9d692ced7..0c736d315 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2510,51 +2510,7 @@ const skillsBatch02 = {
+ 	// 0023 亚子（礼服）：碎甲 / 暴击（第二份已在上方）
+ 	// ================================================================
+ 	// 碎甲：准备阶段，你可弃一张牌，使一名其它角色受到的下一次伤害+1
+-	yomi_ba_suijia: {
+-		trigger: { player: "phaseZhunbeiBegin" },
+-		filter(event, player) {
+-			return player.countCards("he") > 0 && game.hasPlayer(current => current !== player && current.isIn());
+-		},
+-		async content(event, trigger, player) {
+-			const { targets } = await player
+-				.chooseTarget({
+-					prompt: "碎甲：选择一名其它角色，令其受到的下一次伤害+1",
+-					filterTarget: lib.filter.notMe,
+-					selectTarget: 1,
+-					ai: aiEnemy(player),
+-				})
+-				.forResult();
+-			if (!targets || !targets.length) return;
+-			const target = targets[0];
+-			const { bool } = await player
+-				.chooseToDiscard({ prompt: "碎甲：弃一张牌", position: "he", selectCard: 1 })
+-				.set("ai", card => 6 - get.value(card))
+-				.forResult();
+-			if (!bool) return;
+-			target.addSkill("yomi_ba_suijia_buff");
+-			game.log(player, "令", target, "受到的下一次伤害+1");
+-		},
+-		check(event, player) {
+-			return player.countCards("he") > 0 && game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0);
+-		},
+-	},
+-	yomi_ba_suijia_buff: {
+-		sub: true,
+-		charlotte: true,
+-		silent: true,
+-		forced: true,
+-		popup: false,
+-		nopop: true,
+-		trigger: { player: "damageBegin3" },
+-		filter(event, player) {
+-			return event.num > 0;
+-		},
+-		async content(event, trigger, player) {
+-			trigger.num++;
+-			game.log(player, "因【碎甲】受到的伤害+1");
+-			player.removeSkill("yomi_ba_suijia_buff");
+-		},
+-	},
++	...makeSuijia("yomi_ba_suijia"),
+ 
+ 	// ================================================================
+ 	// 0024 优香：前排（工厂已在上方）/ 完盾 / 心算
+@@ -3284,6 +3240,90 @@ function yomiClearDuijue(player) {
+ 	player.removeSkill("yomi_ba_ba");
+ 	delete player.storage.yomi_ba_baqi_gained;
+ }
++/** 碎甲（**同名同效果**：0023 亚子（礼服）/ 0039 莉音 → 工厂函数）
++ *  卡面：准备阶段，你可弃一张牌，以使一名其它角色受到的下一次伤害+1。 */
++function makeSuijia(id) {
++	const buff = `${id}_buff`;
++	return {
++		[id]: {
++			trigger: { player: "phaseZhunbeiBegin" },
++			filter(event, player) {
++				return player.countCards("he") > 0 && game.hasPlayer(current => current !== player && current.isIn());
++			},
++			async content(event, trigger, player) {
++				const { targets } = await player
++					.chooseTarget({
++						prompt: "碎甲：选择一名其它角色，令其受到的下一次伤害+1",
++						filterTarget: lib.filter.notMe,
++						selectTarget: 1,
++						ai: aiEnemy(player),
++					})
++					.forResult();
++				if (!targets || !targets.length) return;
++				const target = targets[0];
++				const { bool } = await player
++					.chooseToDiscard({ prompt: "碎甲：弃一张牌", position: "he", selectCard: 1 })
++					.set("ai", card => 6 - get.value(card))
++					.forResult();
++				if (!bool) return;
++				target.addSkill(buff);
++				game.log(player, "令", target, "受到的下一次伤害+1");
++			},
++			check(event, player) {
++				return (
++					player.countCards("he") > 0 &&
++					game.hasPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0)
++				);
++			},
++		},
++		[buff]: {
++			sub: true,
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			trigger: { player: "damageBegin3" },
++			filter(event, player) {
++				return event.num > 0;
++			},
++			async content(event, trigger, player) {
++				trigger.num++;
++				game.log(player, "因【碎甲】受到的伤害+1");
++				player.removeSkill(buff);
++			},
++		},
++	};
++}
++
++/** 操控用的四个基本牌名 */
++const YOMI_CAOKONG_NAMES = ["sha", "shan", "tao", "jiu"];
++
++/** 操控：本回合该牌名是否已用过 */
++function yomiCaokongUsed(player, name) {
++	const map = player.storage.yomi_ba_caokong_names;
++	return !!(map && map[name]);
++}
++
++/** 操控：标记本回合该牌名已用 */
++function yomiCaokongMark(player, name) {
++	if (!player.storage.yomi_ba_caokong_names) player.storage.yomi_ba_caokong_names = {};
++	player.storage.yomi_ba_caokong_names[name] = true;
++}
++
++/** 姐头：目标**当前实际拥有且能用**的技能清单
++ *  用户口径：内部载体不算技能（不能复制）；限定技不可复制；觉醒技可复制
++ *  （觉醒后自动替换掉的技能会自然从清单里消失）；对方没获得的衍生技取不到。 */
++function yomiJietouSkills(player, target) {
++	if (!target) return [];
++	return (target.getSkills(false) || []).filter(id => {
++		const info = lib.skill[id];
++		if (!info) return false;
++		if (info.sub || info.charlotte || info.nopop) return false;
++		if (info.limited) return false;
++		return true;
++	});
++}
+ const skillsBatch03 = {
+ 	// ————————————————————————————————————————————————
+ 	// 0029 白子（hp 4）—— 救济 / 抢劫
+@@ -4464,6 +4504,432 @@ const skillsBatch03 = {
+ 		ai: { check: () => true },
+ 	},
+ 
++
++	// ————————————————————————————————————————————————
++	// 0039 莉音（hp 3，千禧年）—— 支援 / 姐头 / 碎甲 / 挪用
++	// ————————————————————————————————————————————————
++	// 支援：与既有 yomi_ba_zhiyuan ~ 4 卡面逐字相同 → 复用工厂
++	...makeZhiyuan("yomi_ba_zhiyuan5"),
++	// 碎甲：同上（工厂化后与 0023 亚子（礼服）共用实现）
++	...makeSuijia("yomi_ba_suijia2"),
++	// 姐头：出牌阶段限一次，你可以弃一张牌，以直到你的下个回合开始，复制场上一名其它角色的一个非限定技，
++	//   你发动该技能时，视为是其发动的(由你操作)，该技能若需要弃牌，你可以令此弃牌量减少一张。
++	//   你发动该技能并结算后，失去该技能。
++	yomi_ba_jietou: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 1,
++		prompt: "姐头：弃一张牌，复制场上一名其它角色的一个非限定技（直到你的下个回合开始）",
++		filter(event, player) {
++			return (
++				player.countCards("he") > 0 &&
++				game.hasPlayer(cur => cur !== player && yomiJietouSkills(player, cur).length > 0)
++			);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "姐头：选择要复制技能的角色",
++					filterTarget: (card, p, target) => target !== p && yomiJietouSkills(p, target).length > 0,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			const list = yomiJietouSkills(player, target);
++			if (!list.length) return;
++			const { control } = await player
++				.chooseControl(list)
++				.set("prompt", `姐头：复制${get.translation(target)}的哪个技能？`)
++				.set("ai", () => list.find(id => !lib.skill[id].forced) || list[0])
++				.forResult();
++			const skill = control;
++			if (!skill || !lib.skill[skill]) return;
++			// 「直到你的下个回合开始」
++			player.addTempSkill(skill, { player: "phaseBegin" });
++			// ⚠️ 运行时 addSkill **不会**展开 `group`（引擎在包加载期处理 lib.skill[x].group）→
++			//   手动把衍生载体一起挂上，否则复制到「带载体的技能」只会复制到半个
++			//   （例：复制【唤星】却没有 `_huanxing_extra` ⇒ 永远只涨标记、不消耗）
++			const subs = [];
++			const info = lib.skill[skill];
++			if (info && info.group) {
++				for (const g of [].concat(info.group)) {
++					if (typeof g === "string" && lib.skill[g]) {
++						player.addTempSkill(g, { player: "phaseBegin" });
++						subs.push(g);
++					}
++				}
++			}
++			player.storage.yomi_ba_jietou_subs = subs;
++			player.storage.yomi_ba_jietou_copied = skill;
++			player.addSkill("yomi_ba_jietou_watch");
++			player.addSkill("yomi_ba_jietou_discount");
++			game.log(player, `发动【姐头】复制了`, target, `的【${get.translation(skill)}】`);
++		},
++		ai: { order: 3, result: { player: 1 } },
++	},
++	// 复制的技能「发动一次并结算后」即失去
++	yomi_ba_jietou_watch: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { player: "useSkillAfter" },
++		filter(event, player) {
++			const copied = player.storage.yomi_ba_jietou_copied;
++			return !!copied && event.skill === copied;
++		},
++		async content(event, trigger, player) {
++			const copied = player.storage.yomi_ba_jietou_copied;
++			const subs = player.storage.yomi_ba_jietou_subs || [];
++			delete player.storage.yomi_ba_jietou_copied;
++			delete player.storage.yomi_ba_jietou_subs;
++			for (const g of subs) player.removeSkill(g);
++			player.removeSkill(copied);
++			player.removeSkill("yomi_ba_jietou_discount");
++			game.log(player, "的【姐头】复制的技能已结算，失去该技能");
++		},
++	},
++	// 复制来的技能「若需要弃牌，可以少弃一张」
++	yomi_ba_jietou_discount: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		// chooseToDiscard 事件同样由引擎通用地 fire `<名>Begin`（gameEvent.ts:248-292）
++		trigger: { global: "chooseToDiscardBegin" },
++		filter(event, player) {
++			const copied = player.storage.yomi_ba_jietou_copied;
++			if (!copied || event.player !== player) return false;
++			// 只作用于「复制来的那个技能」（含其 group 载体）内部发起的弃牌：父链上找带 .skill 的事件
++			const ids = [copied].concat(player.storage.yomi_ba_jietou_subs || []);
++			let evt = event;
++			while (evt) {
++				if (ids.includes(evt.skill)) return true;
++				evt = evt.parent;
++			}
++			return false;
++		},
++		async content(event, trigger, player) {
++			const sc = trigger.selectCard;
++			if (typeof sc === "number") {
++				trigger.selectCard = Math.max(0, sc - 1);
++			} else if (Array.isArray(sc) && sc.length === 2) {
++				trigger.selectCard = [Math.max(0, sc[0] - 1), Math.max(0, sc[1] - 1)];
++			}
++			game.log(player, "的【姐头】令该技能弃牌量减少一张");
++		},
++	},
++	// 挪用：每回合一次，当前回合角色将于摸牌阶段外摸牌时，你可以改为令其摸一张牌，你摸剩下的牌。
++	yomi_ba_nuoyong: {
++		trigger: { global: "drawBegin" },
++		filter(event, player) {
++			if (!event.player || event.player === player) return false;
++			if (typeof event.num !== "number" || event.num < 2) return false;
++			// 摸牌阶段内不算（父链上会有 phaseDraw）
++			if (event.getParent("phaseDraw")) return false;
++			// 「当前回合角色」才会被挪用
++			if (_status.currentPhase && event.player !== _status.currentPhase) return false;
++			return !player.storage.yomi_ba_nuoyong_used;
++		},
++		async content(event, trigger, player) {
++			const actor = trigger.player;
++			const num = trigger.num;
++			player.storage.yomi_ba_nuoyong_used = true;
++			trigger.num = 1;
++			// 自己的这次摸牌不会回头触发本技能（filter 要求 event.player !== player）
++			await player.draw(num - 1);
++			game.log(player, `发动【挪用】：改为令`, actor, `摸一张，自己摸剩下的 ${num - 1} 张`);
++		},
++		ai: {
++			check(event, player) {
++				return get.attitude(player, event.player) < 0;
++			},
++		},
++		group: ["yomi_ba_nuoyong_reset"],
++	},
++	yomi_ba_nuoyong_reset: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { global: "phaseBegin" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_nuoyong_used;
++		},
++		async content(event, trigger, player) {
++			delete player.storage.yomi_ba_nuoyong_used;
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0040 莉音（临战）（hp 3，千禧年）—— 暴击 / 电杀 / 操控
++	// ————————————————————————————————————————————————
++	// 暴击：锁定技，你将要造成伤害时进行一次判定，若结果为黑桃，此伤害增加一倍。
++	yomi_ba_baoji3: {
++		forced: true,
++		locked: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return event.num > 0;
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player.judge(card => (get.suit(card) === "spade" ? 1 : 0)).forResult();
++			if (!bool) return;
++			trigger.num *= 2;
++			game.log(player, "的【暴击】判定为黑桃，伤害翻倍");
++		},
++	},
++	// 电杀：出牌阶段限一次，弃两张牌，以视为你对一名其它角色使用一张无次数距离限制、伤害+1的雷【杀】。
++	yomi_ba_diansha: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 2,
++		prompt: "电杀：弃两张牌，视为对一名其它角色使用一张无次数距离限制、伤害+1的雷【杀】",
++		filter(event, player) {
++			return player.countCards("he") >= 2 && game.hasPlayer(cur => cur !== player);
++		},
++		async content(event, trigger, player) {
++			const { targets } = await player
++				.chooseTarget({
++					prompt: "电杀：选择目标",
++					filterTarget: (card, p, target) => target !== p,
++					selectTarget: 1,
++					ai: aiEnemy(player),
++				})
++				.forResult();
++			if (!targets || !targets.length) return;
++			const target = targets[0];
++			// 「伤害+1的雷【杀】」→ 旗标 + 载体在 damageBegin3 加 1
++			player.storage.yomi_ba_diansha_power = true;
++			try {
++				await player.useCard({ name: "sha", nature: "thunder" }, target).set("addCount", false);
++			} finally {
++				delete player.storage.yomi_ba_diansha_power;
++			}
++			game.log(player, "发动【电杀】对", target, "使用了一张伤害+1的雷【杀】");
++		},
++		ai: { order: 3, result: { player: 1 } },
++		group: ["yomi_ba_diansha_power"],
++	},
++	yomi_ba_diansha_power: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { source: "damageBegin3" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_diansha_power && event.num > 0;
++		},
++		async content(event, trigger, player) {
++			trigger.num++;
++			game.log(player, "的【电杀】令此伤害+1");
++		},
++	},
++	// 操控：每回合每种牌名限一次，你可以将任意基本牌当作任意基本牌使用或打出。
++	yomi_ba_caokong: {
++		enable: ["chooseToUse", "chooseToRespond"],
++		filter(event, player) {
++			if (!player.countCards("h")) return false;
++			const cards = player.getCards("h");
++			return YOMI_CAOKONG_NAMES.some(name => {
++				if (yomiCaokongUsed(player, name)) return false;
++				return event.filterCard(get.autoViewAs({ name }, cards), player, event);
++			});
++		},
++		chooseButton: {
++			dialog(event, player) {
++				const list = [];
++				for (const name of YOMI_CAOKONG_NAMES) {
++					if (yomiCaokongUsed(player, name)) continue;
++					list.push(["基本牌", "", name]);
++				}
++				return ui.create.dialog("操控：将一张手牌当作任意基本牌使用或打出", [list, "vcard"]);
++			},
++			filter(button, player) {
++				const evt = _status.event.getParent();
++				return evt.filterCard(get.autoViewAs({ name: button.link[2] }, player.getCards("h")), player, evt);
++			},
++			check(button) {
++				const player = _status.event.player;
++				return player.getUseValue(get.autoViewAs({ name: button.link[2] }, player.getCards("h")), null, true);
++			},
++			backup(links, player) {
++				const name = links[0][2];
++				// 选定牌名即视为本回合已用过该牌名
++				yomiCaokongMark(player, name);
++				return {
++					filterCard: () => true,
++					selectCard: 1,
++					position: "h",
++					viewAs: { name },
++					prompt: `操控：将一张手牌当作【${get.translation(name)}】使用或打出`,
++				};
++			},
++		},
++		group: ["yomi_ba_caokong_reset"],
++	},
++	yomi_ba_caokong_reset: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { global: "phaseBegin" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_caokong_names;
++		},
++		async content(event, trigger, player) {
++			delete player.storage.yomi_ba_caokong_names;
++		},
++	},
++
++	// ————————————————————————————————————————————————
++	// 0041 妮露（邦尼）（hp 4，千禧年）—— 隐藏 / 别看 / 别动
++	// ————————————————————————————————————————————————
++	// 隐藏：与 0037 妮露逐字相同 → 工厂
++	...makeYincang("yomi_ba_yincang2"),
++	// 别看：锁定技，你即将受到伤害时，可以进行一次判定，若结果为红色，防止此伤害。
++	yomi_ba_biekan: {
++		forced: true,
++		locked: true,
++		trigger: { player: "damageBegin3" },
++		filter(event, player) {
++			return event.num > 0;
++		},
++		async content(event, trigger, player) {
++			const { bool } = await player.judge(card => (get.color(card) === "red" ? 1 : 0)).forResult();
++			if (!bool) return;
++			trigger.num = 0;
++			game.log(player, "的【别看】判定为红色，防止了此伤害");
++		},
++	},
++	// 别动：出牌阶段限一次，你可以弃两张牌，以和上家或下家交换位次，获得一点护甲值。
++	//   你可以令现在的上家和下家中的任意名角色需打出一张【闪】，否则流失一点体力。
++	//   那之后，直到你的下个出牌阶段开始，只要你存活，它们使用伤害牌时必须尽可能包括你为目标。
++	yomi_ba_biedong: {
++		enable: "phaseUse",
++		usable: 1,
++		position: "he",
++		filterCard: true,
++		selectCard: 2,
++		prompt: "别动：弃两张牌，与上家或下家交换位次，获得一点护甲值",
++		filter(event, player) {
++			return player.countCards("he") >= 2 && !!player.getNext();
++		},
++		async content(event, trigger, player) {
++			const prev = player.getPrevious();
++			const next = player.getNext();
++			const options = [];
++			if (prev && prev !== player) options.push({ key: "prev", player: prev, label: `上家：${get.translation(prev)}` });
++			if (next && next !== player && next !== prev) {
++				options.push({ key: "next", player: next, label: `下家：${get.translation(next)}` });
++			}
++			if (!options.length) return;
++			const { control } = await player
++				.chooseControl(options.map(o => o.key))
++				.set("choiceList", options.map(o => o.label))
++				.set("prompt", "别动：选择要与谁交换位次")
++				.forResult();
++			const chosen = options.find(o => o.key === control) || options[0];
++			const other = chosen.player;
++			if (!other || other === player || !other.isIn()) return;
++			// ① 交换位次（本项目既定写法：broadcastAll 里串 game.swapSeat）
++			game.broadcastAll((a, b) => {
++				game.swapSeat(a, b, false);
++			}, player, other);
++			game.log(player, "与", other, "交换了位次");
++			// ② 获得一点护甲值
++			await player.changeHujia(1);
++			// ③ 现在的上家与下家中的任意名角色，需打出一张【闪】，否则流失 1 点体力
++			const now = [player.getPrevious(), player.getNext()].filter((cur, i, arr) => {
++				return cur && cur !== player && arr.indexOf(cur) === i;
++			});
++			let forced = [];
++			if (now.length) {
++				const { targets } = await player
++					.chooseTarget({
++						prompt: "别动：令现在的上家/下家中的任意名角色打出一张【闪】，否则流失 1 点体力",
++						filterTarget: (card, p, target) => now.includes(target),
++						selectTarget: [0, now.length],
++						ai: target => (target.countCards("h") ? -1 : 1) * (1 - get.attitude(player, target)),
++					})
++					.forResult();
++				forced = targets || [];
++				for (const target of forced) {
++					const { bool } = await target
++						.chooseToRespond("别动：请打出一张【闪】，否则流失 1 点体力", { name: "shan" })
++						.forResult();
++					if (!bool) {
++						await target.loseHp(1);
++						game.log(target, "未打出【闪】，流失 1 点体力");
++					}
++				}
++			}
++			// ④ 那之后：直到你的下个出牌阶段开始，只要你存活，它们使用伤害牌时必须尽可能包括你为目标
++			const watch = now.slice();
++			if (!watch.length) return;
++			player.storage.yomi_ba_biedong_targets = watch;
++			player.addSkill("yomi_ba_biedong_force");
++			game.log(player, `的【别动】：`, watch, "本回合内使用伤害牌必须尽可能包括你为目标");
++		},
++		ai: { order: 3, result: { player: 1 } },
++		group: ["yomi_ba_biedong_reset"],
++	},
++	yomi_ba_biedong_force: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { global: "useCard" },
++		filter(event, player) {
++			const list = player.storage.yomi_ba_biedong_targets;
++			if (!list || !list.length || !player.isAlive()) return false;
++			if (event.respondTo) return false;
++			if (!event.player || !list.includes(event.player)) return false;
++			if (!event.card || !get.tag(event.card, "damage")) return false;
++			if ((event.targets || []).includes(player)) return false;
++			return lib.filter.targetEnabled(event.card, event.player, player);
++		},
++		async content(event, trigger, player) {
++			trigger.targets.add(player);
++			game.log(player, "的【别动】令", trigger.player, "必须将", player, "包含为目标");
++		},
++	},
++	yomi_ba_biedong_reset: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		trigger: { player: "phaseUseBegin" },
++		filter(event, player) {
++			return !!player.storage.yomi_ba_biedong_targets;
++		},
++		async content(event, trigger, player) {
++			delete player.storage.yomi_ba_biedong_targets;
++			player.removeSkill("yomi_ba_biedong_force");
++			game.log(player, "的【别动】效果结束（你的出牌阶段开始）");
++		},
++	},
++
+ };
+ 
+ Object.assign(skills, skillsBatch03);
+diff --git a/apps/core/character/yomi_char_ba/translate.js b/apps/core/character/yomi_char_ba/translate.js
+index 4a30ef6e6..5f354bf4c 100644
+--- a/apps/core/character/yomi_char_ba/translate.js
++++ b/apps/core/character/yomi_char_ba/translate.js
+@@ -655,6 +655,31 @@ const translates = {
+ 	...K("yomi_ba_sijue_watch", "死决", "（内部载体）统计发动后「再使用或打出三张牌」的冷却。"),
+ 	...K("yomi_ba_baqi", "霸气", "结束阶段，若本回合中你获得过「霸」标记，可以摸两张牌。你发动「对决」后你的下下下个回合开始时，你失去所有「霸」标记。那之后，重置该计数。"),
+ 
++
++	// —— 批次 03：莉音 / 莉音（临战）/ 妮露（邦尼）（千禧年）——
++	yomi_ba_rio: "莉音",
++	yomi_ba_rio_battle: "莉音（临战）",
++	yomi_ba_neru_bunny: "妮露（邦尼）",
++
++	...K("yomi_ba_zhiyuan5", "支援", "锁定技，包括多名角色为目标的效果对你造成的伤害-1。"),
++	...K("yomi_ba_suijia2", "碎甲", "准备阶段，你可弃一张牌，以使一名其它角色受到的下一次伤害+1。"),
++	...K("yomi_ba_suijia2_buff", "碎甲", "（内部载体）下一次受到的伤害+1。"),
++	...K("yomi_ba_jietou", "姐头", "出牌阶段限一次，你可以弃一张牌，以直到你的下个回合开始，复制场上一名其它角色的一个非限定技，你发动该技能时，视为是其发动的(由你操作)，该技能若需要弃牌，你可以令此弃牌量减少一张。你发动该技能并结算后，失去该技能。"),
++	...K("yomi_ba_jietou_watch", "姐头", "（内部载体）复制的技能结算一次后即失去。"),
++	...K("yomi_ba_jietou_discount", "姐头", "（内部载体）复制来的技能需要弃牌时，少弃一张。"),
++	...K("yomi_ba_nuoyong", "挪用", "每回合一次，当前回合角色将于摸牌阶段外摸牌时，你可以改为令其摸一张牌，你摸剩下的牌。"),
++	...K("yomi_ba_nuoyong_reset", "挪用", "（内部载体）每个回合开始时清除【挪用】的「本回合已发动」标记。"),
++	...K("yomi_ba_baoji3", "暴击", "锁定技，你将要造成伤害时进行一次判定，若结果为黑桃，此伤害增加一倍。"),
++	...K("yomi_ba_diansha", "电杀", "出牌阶段限一次，弃两张牌，以视为你对一名其它角色使用一张无次数距离限制、伤害+1的雷【杀】。"),
++	...K("yomi_ba_diansha_power", "电杀", "（内部载体）本次雷【杀】的伤害+1。"),
++	...K("yomi_ba_caokong", "操控", "每回合每种牌名限一次，你可以将任意基本牌当作任意基本牌使用或打出。"),
++	...K("yomi_ba_caokong_reset", "操控", "（内部载体）每个回合开始时清除「本回合已用过的牌名」。"),
++	...skillKeys("yomi_ba_yincang2", { name: "隐藏", info: "首轮，你使用或打出牌前，你不会受到伤害。" }, ["watch"]),
++	...K("yomi_ba_biekan", "别看", "锁定技，你即将受到伤害时，可以进行一次判定，若结果为红色，防止此伤害。"),
++	...K("yomi_ba_biedong", "别动", "出牌阶段限一次，你可以弃两张牌，以和上家或下家交换位次，获得一点护甲值。你可以令现在的上家和下家中的任意名角色需打出一张【闪】，否则流失一点体力。那之后，直到你的下个出牌阶段开始，只要你存活，它们使用伤害牌时必须尽可能包括你为目标。"),
++	...K("yomi_ba_biedong_force", "别动", "（内部载体）令被指定的角色使用伤害牌时必须尽可能包括你为目标。"),
++	...K("yomi_ba_biedong_reset", "别动", "（内部载体）到你的下个出牌阶段开始时结束强制目标效果。"),
++
+ };
+ 
+ 

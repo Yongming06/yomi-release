@@ -1,0 +1,84 @@
+From 2461f9b913694157610b19074422ee5ccea8770a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 13:57:45 +0800
+Subject: [PATCH 102/150] fix(BA): jietou v29 - Rio-originated enable use with
+ owner-paid cost
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 48 +++++++++++++++++++----
+ 1 file changed, 41 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b96b597be..955155ed3 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3570,8 +3570,33 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	};
+ 
+ 	// enable 类：完整壳的持有者**就是原主**（按钮壳临时授予）→ 直接按他跑
+-	if (self._yomiEnablePath && player === owner) {
+-		await runContent(owner);
++	// yomiJietouV29c：enable 类 —— 壳由**莉音**使用（她的出牌阶段，按钮正常）；代价向原主收、效果以原主跑。
++	if (self._yomiEnablePath) {
++		const info2 = lib.skill[copied] || {};
++		let yomiCards = [];
++		await yomiJietouRunAs(owner, async () => {
++			if (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined) {
++				const r = await owner
++					.chooseCard({
++						prompt: `视为${get.translation(owner)}发动【${get.translation(copied)}】：选择要弃置/给予的牌`,
++						position: info2.position || "he",
++						selectCard: info2.selectCard !== undefined ? info2.selectCard : 1,
++						filterCard: typeof info2.filterCard === "function" ? info2.filterCard : undefined,
++						ai: typeof info2.check === "function" ? info2.check : undefined,
++					})
++					.forResult();
++				if (!r || !r.bool || !r.cards || !r.cards.length) {
++					console.error("[姐头·诊断] enable：玩家在选牌阶段取消 → 不发动");
++					return;
++				}
++				yomiCards = r.cards.slice(0);
++			}
++			if (yomiCards.length && info2.discard !== false && info2.lose !== false && !info2.viewAs) {
++				await owner.discard(yomiCards);
++				console.error("[姐头·诊断] enable：已由原主弃置", yomiCards.length, "张");
++			}
++			await runContent(owner);
++		});
+ 		return;
+ 	}
+ 	// 触发类：触发时机跟莉音，但结算以原主为主体、选择由你来做
+@@ -3827,6 +3852,16 @@ function yomiJietouArm(operator, owner, copied) {
+ 	operator.storage.yomi_ba_jietou_meta = { copied: copied, owner: owner, useId: sid };
+ 	// enable 类：再生成一个「按钮壳」给莉音点（不带任何牌/目标要求）
+ 	if (info.enable) {
++		// yomiJietouV29：完整壳由**莉音本人**使用（她的阶段天然通过 enable:phaseUse 判定），
++		//   引擎不再自动扣代价（代价改在 content 里向原主收取），也不在莉音的出牌栏要求她自己的牌。
++		shim.discard = false;
++		shim.lose = false;
++		delete shim.filterCard;
++		delete shim.selectCard;
++		delete shim.position;
++		delete shim.filterTarget;
++		delete shim.selectTarget;
++		delete shim.filterOk;
+ 		const bid = `${copied}_yomiJietou_entry`;
+ 		lib.skill[bid] = {
+ 			enable: "phaseUse",
+@@ -5116,12 +5151,11 @@ const skillsBatch03 = {
+ 				// 视为技：壳跑不出正确语义（会把原主的手牌当牌用）→ 退化为「原样挂到你自己身上」
+ 				player.addTempSkill(skill, { player: "phaseBegin" });
+ 			} else if (copiedInfo && copiedInfo.enable) {
+-				// enable 类：莉音挂「按钮壳」（点了才把控制权切给原主，由原主原生发动完整壳）
++				// yomiJietouV29：enable 类不再用「按钮壳 + 切到原主 chooseToUse」（会撞 enable:phaseUse 的阶段判定 → 空按钮），
++				//   改为：完整壳挂**莉音**，她自己在出牌阶段点它（按钮正常），代价在 content 里向原主收。
+ 				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);
+-				const entryId = player.storage.yomi_ba_jietou_entry;
+-				const useId = player.storage.yomi_ba_jietou_shim;
+-				if (entryId) player.addTempSkill(entryId, { player: "phaseBegin" });
+-				// yomiJietouV7：不再长期把完整壳挂给原主（由按钮壳在发动瞬间临时授予）
++				const shimId2 = player.storage.yomi_ba_jietou_shim;
++				if (shimId2) player.addTempSkill(shimId2, { player: "phaseBegin" });
+ 			} else {
+ 				// 触发类：装配一个**正常技能**壳（触发时机跟莉音、数据按原主），再挂到身上
+ 				game.broadcastAll((op, ow, id) => yomiJietouArm(op, ow, id), player, target, skill);

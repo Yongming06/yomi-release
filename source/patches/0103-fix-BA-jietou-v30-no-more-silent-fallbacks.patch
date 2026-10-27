@@ -1,0 +1,40 @@
+From c9d31c532fe78203b4d40aa58f1aa0465846d15e Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 14:03:22 +0800
+Subject: [PATCH 103/150] fix(BA): jietou v30 - no more silent fallbacks
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 955155ed3..754e3d6f3 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3409,7 +3409,13 @@ let yomiJietouSwapPrev = null;
+ //   content 阶段再次 enter 时发现已在握权 → 不重复切换；结束时 leave(true) 归位。
+ //   这样一次发动只切一次/归位一次（复查指出旧写法会切 4 次、画面抖动，且嵌套会互相抹记号）。
+ async function yomiJietouRunAs(owner, fn, keep) {
+-	if (_status.auto || !game.swapPlayer || game.me === owner) return await fn();
++	if (_status.auto || !game.swapPlayer || game.me === owner) {
++		// yomiJietouV30：不再静默 —— 外部要能区分「没切」与「不需要切」
++		console.error("[姐头·诊断] 不切操作权：",
++			"auto=", !!_status.auto, "hasSwap=", !!game.swapPlayer, "alreadyOwner=", game.me === owner,
++			"game.me=", game.me && game.me.name, "owner=", owner && owner.name);
++		return await fn();
++	}
+ 	yomiJietouSwapDepth = (yomiJietouSwapDepth || 0) + 1;
+ 	const first = yomiJietouSwapDepth === 1;
+ 	if (first) {
+@@ -3591,6 +3597,11 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 				}
+ 				yomiCards = r.cards.slice(0);
+ 			}
++			// yomiJietouV30：声明了选牌却没选到 → 明确中止（避免「免费发动」且与「选了 0 张」不可分）
++			if (!yomiCards.length && (info2.filterCard !== undefined || info2.selectCard !== undefined || info2.position !== undefined)) {
++				console.error("[姐头·诊断] enable：未取得代价牌，已中止发动：", copied);
++				return;
++			}
+ 			if (yomiCards.length && info2.discard !== false && info2.lose !== false && !info2.viewAs) {
+ 				await owner.discard(yomiCards);
+ 				console.error("[姐头·诊断] enable：已由原主弃置", yomiCards.length, "张");

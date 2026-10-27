@@ -1,7 +1,7 @@
 From ed6c401ec469dbd56df7bfb26501d06787be9885 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 20:57:44 +0800
-Subject: [PATCH 28/37] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
+Subject: [PATCH 028/150] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=AF=B9?=
  =?UTF-8?q?=E5=B1=80=20v2=20=E6=94=B9=E7=94=A8=E5=BC=95=E6=93=8E=20API=20?=
  =?UTF-8?q?=E5=BC=80=E5=B1=80=EF=BC=88directstart+reload=20/=20reloadCurre?=
  =?UTF-8?q?nt=EF=BC=89=EF=BC=8C=E4=B8=8D=E5=86=8D=E7=82=B9=E8=8F=9C?=
@@ -19,7 +19,7 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/apps/core/_yomi_auto_report.txt b/apps/core/_yomi_auto_report.txt
 new file mode 100644
-index 0000000..3672a51
+index 000000000..3672a5133
 --- /dev/null
 +++ b/apps/core/_yomi_auto_report.txt
 @@ -0,0 +1,4 @@
@@ -28,7 +28,7 @@ index 0000000..3672a51
 +
 +===== AUTO MATCH START 2026-10-08T12:12:08.091Z target 20 matches =====
 diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
-index f67402f..1df7d4a 100644
+index f67402f5b..1df7d4a66 100644
 --- a/apps/core/_yomi_devtools.js
 +++ b/apps/core/_yomi_devtools.js
 @@ -1,19 +1,20 @@

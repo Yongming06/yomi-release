@@ -1,0 +1,99 @@
+From 3650a6bac89322672262c6632b5bb51a8cd4c21b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 00:01:50 +0800
+Subject: [PATCH 064/150] =?UTF-8?q?feat(BA):=20=E6=B3=B3=E8=A3=85=E8=8A=B1?=
+ =?UTF-8?q?=E5=AD=90=E3=80=90=E5=87=BA=E6=B0=B4=E3=80=91=E6=89=A9=E5=B1=95?=
+ =?UTF-8?q?=E5=88=B0=E6=8A=80=E8=83=BD=E5=A4=9A=E7=9B=AE=E6=A0=87=20+=20?=
+ =?UTF-8?q?=E5=90=8C=E4=B8=80=E6=AC=A1=E7=BB=93=E7=AE=97=E5=8E=BB=E9=87=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+用户需求：原来只有「用牌以多名角色为目标」才给两个水标记，
+现在「技能以多名角色为目标」（如界鲁肃【缔盟】交换两名角色手牌）也要给。
+用户补充：「要保证同一个技能的同一次结算只能获得一次两个水标记」。
+
+改动：
+- trigger 从 global:useCard 扩为 global:[useCard, useSkill]
+- filter 改用第三参 name 判定分支（event.name 在 filter 里也可用，但 name 更贴规范）
+- useSkill 分支用 get.sourceSkillFor 取源技能，排除内部载体（charlotte/sub）
+- 去重：旗标挂事件对象；并在 useCard 分支加 getParent("useSkill") 守卫，
+  防「同一次技能结算既发 useSkill 又发 useCard」导致 +4（独立复查指出，已核实）
+
+引擎依据（均已核对源码）：
+- player.js:7618  chooseToUse → useSkill(skill, cards, targets) → next.targets
+- content.ts:10688 useSkill 触发门槛（!info.direct && info.log !== false）
+- content.ts:10563 + player.js:5023  多目标连线 player.line(数组)
+- gameEvent.ts:157  getParent(name) 按事件名回溯
+
+已知边界（记档，非本次可解）：
+- 技能在 content 内用 chooseTarget 选多名角色的形态，引擎不派发任何事件也不画线
+  → 出水无法感知。需要覆盖的话得改引擎或逐个技能挂钩，另行确认口径。
+- direct:true / log:false 的技能不发 useSkill。
+- 第三条路径 player.logSkill(logSkillBegin) 不能直接加：本体 61 处
+  logTarget:"targets" 会导致同一张多目标牌 +4。
+---
+ apps/core/character/yomi_char_ba/skill.js | 46 +++++++++++++++++++++--
+ 1 file changed, 42 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index de767489f..714fc4f37 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2983,14 +2983,52 @@ const skillsBatch02 = {
+ 		},
+ 	},
+ 	// 出水：锁定技，其它角色以多个角色为目标时你获得两个「水」（上限 10）；每持有五个，【万箭齐发】伤害+1
++	//	2026-10-09 扩充（用户需求）：原来只监听 useCard（用牌），
++	//	现补上 useSkill（技能）—— 典型场景：界鲁肃【缔盟】oldimeng 令两名角色交换手牌，
++	//	它走的是 useSkill 而非 useCard（见 refresh/skill.js:6171，selectTarget:2 + multitarget）。
++	//	引擎侧依据：useSkill 事件同样携带 targets（player.js:7781 `next.targets = arg`），
++	//	且 useSkill 的 content 里会画多目标连线（content.ts:10563 `player.line(targets, config)`，
++	//	该函数接受数组 → 逐个目标画线，见 player.js:5023）。
++	//	★ 去重：同一次结算只能得一次。标记挂在**事件对象**上（不是 player.storage）——
++	//	  引擎的事件只是入队，storage 旗标在同一同步块就被删，做不了防重入（已踩过）。
+ 	yomi_ba_chushui: {
+ 		forced: true,
+ 		locked: true,
+-		trigger: { global: "useCard" },
+-		filter(event, player) {
+-			return event.player !== player && (event.targets || []).length > 1;
++		trigger: { global: ["useCard", "useSkill"] },
++		filter(event, player, name) {
++			if (event.player === player) return false;
++			if ((event.targets || []).length <= 1) return false;
++			if (name === "useSkill") {
++				// 技能名要走 get.sourceSkillFor（本体【精羽】jingyu 同款，xianding/skill.js:6212）：
++				// 直接读 event.skill 在“衍生技/子技能”场景下可能拿到 sub 载体。
++				const skill = get.sourceSkillFor(event);
++				if (!skill || skill === "yomi_ba_chushui") return false;
++				const info = get.info(skill);
++				if (!info) return false;
++				// 内部载体不算“以多个角色为目标”的真实技能（本包载体一律 charlotte+sub）
++				if (info.charlotte || info.sub) return false;
++				return true;
++			}
++			// ── name === "useCard" ──
++			// ★ 2026-10-09 独立复查指出：只把旗标挂在事件对象上，挡不住“同一次技能结算
++			//   产生两个事件”的重复计数 ——
++			//   例如某技能以≥2名角色为目标（useSkill 事件 → +2），其 content 内又用
++			//   chooseUseTarget/useCard 使用了多目标牌（useCard 事件 → 再 +2）。
++			//   两个事件对象不同，各写各的旗标 ⇒ 一共 +4，与用户要求「同一次结算只 +2」相违。
++			//   → 若这张牌的发起者正是「刚刚那次多目标 useSkill」，则本事件不再计数。
++			// ⚠️ 判据必须是「内层技能自身的 targets > 1」，不能写成「存在 useSkill 祖先」：
++			//   喷水/漏水这类技能自身 targets 为 0、靠内部 useCard 计数，用后者会被误杀。
++			// ⚠️ 还要限定同一使用者，避免误伤【借刀杀人】→对方用多目标【杀】这种**他人**的独立结算。
++			const skillEvt = event.getParent("useSkill");
++			if (skillEvt && skillEvt.player === event.player && (skillEvt.targets || []).length > 1) return false;
++			return true;
+ 		},
+-		async content(event, trigger, player) {
++		async content(event, trigger, player) {
++			// ★ 防重入：同一次结算只给一次。
++			//   标记挂在触发事件对象上，而不是 player 身上 —— 同一事件若被重新评估
++			//   （例如引擎重跑 filter）也不会重复发放。
++			if (trigger._yomiChushuiDone) return;
++			trigger._yomiChushuiDone = true;
+ 			player.setMark("yomi_ba_shui", Math.min(10, player.countMark("yomi_ba_shui") + 2));
+ 			game.log(player, "获得了两个「水」标记");
+ 		},

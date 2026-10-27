@@ -1,9 +1,9 @@
 From 41aecc2cb6d2f32e0a9f4f495646d7b9ebf4ef91 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 18:19:54 +0800
-Subject: [PATCH 10/37] =?UTF-8?q?feat(deploy):=20=E5=8A=A0=20cloudflared-h?=
- =?UTF-8?q?ttp2.vbs=EF=BC=88=E6=97=A0=E7=AA=97=E5=8F=A3=E5=8C=85=E8=A3=85?=
- =?UTF-8?q?=EF=BC=89+=20.bat=20=E5=A2=9E=E5=8A=A0=20--logfile?=
+Subject: [PATCH 010/150] =?UTF-8?q?feat(deploy):=20=E5=8A=A0=20cloudflared?=
+ =?UTF-8?q?-http2.vbs=EF=BC=88=E6=97=A0=E7=AA=97=E5=8F=A3=E5=8C=85?=
+ =?UTF-8?q?=E8=A3=85=EF=BC=89+=20.bat=20=E5=A2=9E=E5=8A=A0=20--logfile?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -15,7 +15,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 deploy/cloudflared-http2.vbs
 
 diff --git a/deploy/cloudflared-http2.bat b/deploy/cloudflared-http2.bat
-index 7aec385..492a445 100644
+index 7aec38578..492a44587 100644
 --- a/deploy/cloudflared-http2.bat
 +++ b/deploy/cloudflared-http2.bat
 @@ -6,10 +6,13 @@ rem      (measured 2026-10-07; see the online-server doc, section 9).
@@ -53,7 +53,7 @@ index 7aec385..492a445 100644
  endlocal
 diff --git a/deploy/cloudflared-http2.vbs b/deploy/cloudflared-http2.vbs
 new file mode 100644
-index 0000000..82ebeb8
+index 000000000..82ebeb8b3
 --- /dev/null
 +++ b/deploy/cloudflared-http2.vbs
 @@ -0,0 +1,23 @@

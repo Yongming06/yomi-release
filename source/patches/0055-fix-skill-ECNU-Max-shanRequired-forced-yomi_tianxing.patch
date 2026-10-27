@@ -1,0 +1,172 @@
+From 32ea1484e3702cdf90e8a408a288fca020af018a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 9 Oct 2026 20:21:31 +0800
+Subject: [PATCH 055/150] =?UTF-8?q?fix(skill):=20=E6=8C=89=20ECNU=20Max=20?=
+ =?UTF-8?q?=E5=AE=A1=E6=9F=A5=E4=BF=AE=E4=B8=A4=E5=A4=84=E9=AB=98=E5=8D=B1?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=E5=85=89=E7=82=AE=20shanRequired=20=E7=B4=AF?=
+ =?UTF-8?q?=E5=8A=A0=EF=BC=88=E6=9C=AC=E4=BD=93=E6=97=A0=E5=8F=8C=E5=90=8C?=
+ =?UTF-8?q?=E6=AC=BE=EF=BC=8C=E9=81=BF=E5=85=8D=E8=A6=86=E7=9B=96=EF=BC=89?=
+ =?UTF-8?q?=EF=BC=9B=E5=A4=A9=E6=98=9F=E6=8B=86=E5=87=BA=20forced=20?=
+ =?UTF-8?q?=E5=86=85=E9=83=A8=E8=BD=BD=E4=BD=93=20yomi=5Ftianxing=5Fclear?=
+ =?UTF-8?q?=EF=BC=88=E5=90=AB=20dieAfter+forceDie=20=E6=B8=85=E7=90=86?=
+ =?UTF-8?q?=EF=BC=8C=E9=81=BF=E5=85=8D=E4=BA=BA=E7=B1=BB=E6=8B=92=E7=BB=9D?=
+ =?UTF-8?q?/=E6=9C=AA=E8=A7=89=E9=86=92=E9=98=B5=E4=BA=A1=E5=AF=BC?=
+ =?UTF-8?q?=E8=87=B4=E7=A6=81=E7=94=A8=E6=B0=B8=E4=B9=85=E6=AE=8B=E7=95=99?=
+ =?UTF-8?q?=EF=BC=89=EF=BC=9B=E5=85=85=E8=83=BD=E5=85=9C=E5=BA=95=E4=B8=8D?=
+ =?UTF-8?q?=E5=86=8D=E8=AF=AF=E5=88=A0=20end?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js     | 16 ++++-
+ .../core/character/yomi_char_genshin/skill.js | 62 +++++++++++++------
+ .../character/yomi_char_genshin/translate.js  |  2 +
+ 3 files changed, 58 insertions(+), 22 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c00ac84a9..09fd858cb 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1774,13 +1774,16 @@ const skillsBatch02 = {
+ 			//   在 filter 里读 event.triggername 恒为 undefined → 会掉进伤害分支 →
+ 			//   `event.hasNature is not a function`（2026-10-08 实机报错，行号 1768）。
+ 			if (triggername === "phaseAfter") return player.phaseNumber >= end;
+-			if (typeof event.hasNature !== "function") return player.phaseNumber >= end; // 兜底
++			// ★ 兜底：非伤害事件不在这里处理（ECNU 审查：原写法会误删 end 值，让加成提前消失 ✗）
++			//   过期只由上面的 phaseAfter 分支负责 ✓
++			if (typeof event.hasNature !== "function") return false;
+ 			// 传导伤害不重复加成（本项目自定义，见 isChainedDamage 注释）
+ 			return player.phaseNumber <= end && event.num > 0 && event.hasNature("thunder") && !isChainedDamage(event);
+ 		},
+ 		async content(event, trigger, player) {
+ 			// content 里 event.triggername 是有效的（规范第 1 条）；再留一道「非伤害事件」兜底
+-			if (event.triggername === "phaseAfter" || typeof trigger.hasNature !== "function") {
++			// 只有 phaseAfter 才负责过期清理 ✓（非伤害事件已被 filter 挡掉）
++			if (event.triggername === "phaseAfter") {
+ 				delete player.storage.yomi_ba_chongneng_end;
+ 				return;
+ 			}
+@@ -1871,7 +1874,14 @@ const skillsBatch02 = {
+ 			const map = trigger.getParent()?.customArgs;
+ 			if (id == null || !map) return;
+ 			if (!map[id]) map[id] = {};
+-			map[id].shanRequired = 2;
++			// ★ 必须**累加**而非赋值（本体【无双】同款写法 ✓）：
++			//   customArgs[playerid] 是跨技能共享的同一张表，若另有【无双】等来源也要求多张闪，
++			//   赋值会把总数覆盖回 2 ✗（ECNU 审查发现）
++			if (typeof map[id].shanRequired === "number") {
++				map[id].shanRequired++;
++			} else {
++				map[id].shanRequired = 2;
++			}
+ 			game.log(trigger.target, "需要两张【闪】才能抵消此【杀】");
+ 		},
+ 	},
+diff --git a/apps/core/character/yomi_char_genshin/skill.js b/apps/core/character/yomi_char_genshin/skill.js
+index 361b340df..fee00f18c 100644
+--- a/apps/core/character/yomi_char_genshin/skill.js
++++ b/apps/core/character/yomi_char_genshin/skill.js
+@@ -328,24 +328,14 @@ const skills = {
+ 	// ——————————————————————————————
+ 	yomi_tianxing: {
+ 		trigger: {
+-			player: ["changeHujiaAfter", "phaseBegin"],
++			player: "changeHujiaAfter",
+ 		},
+ 		filter(event, player) {
+-			if (event.name === "phaseBegin") {
+-				// 自己的回合开始 → 解除上轮的禁用
+-				return Array.isArray(player.storage.yomi_tianxing_banned) && player.storage.yomi_tianxing_banned.length > 0;
+-			}
+ 			// 其他角色的回合 + 失去最后一点护甲
+ 			return event.num < 0 && player.hujia === 0 && _status.currentPhase && _status.currentPhase !== player;
+ 		},
+-		// ★ AI 判据（2026-10-09 静态审计补）：
+-		//   · `phaseBegin` 是**必发的清理**（解除上轮禁用）→ 必须恒 true，否则（人类玩家）
+-		//     拒绝发动就会让「不能使用【杀】」的禁用残留到下一轮 ✗
+-		//   · 施加禁用：敌方多于友方时才值得（该效果对敌我双方都禁止【杀】）
++		// ★ AI 判据：该效果对敌我双方都禁【杀】→ 敌方不少于友方才值得
+ 		check(event, player) {
+-			if (event.name === "phaseBegin") {
+-				return true;
+-			}
+ 			let enemy = 0;
+ 			let friend = 0;
+ 			for (const current of game.filterPlayer(c => c !== player)) {
+@@ -358,13 +348,6 @@ const skills = {
+ 			return enemy > 0 && enemy >= friend;
+ 		},
+ 		async content(event, trigger, player) {
+-			if (trigger.name === "phaseBegin") {
+-				for (const target of player.storage.yomi_tianxing_banned) {
+-					target.removeSkill("yomi_tianxing_ban");
+-				}
+-				player.storage.yomi_tianxing_banned = [];
+-				return;
+-			}
+ 			// 令所有其他角色到你下个回合开始前不能使用【杀】
+ 			const others = game.filterPlayer(current => current !== player);
+ 			for (const target of others) {
+@@ -372,7 +355,48 @@ const skills = {
+ 			}
+ 			player.storage.yomi_tianxing_banned = others;
+ 		},
++		// ★ 清理必须由**强制载体**承担：混在可选主技里时，人类玩家点「取消」就会让禁用永久残留 ✗
++		//   （ECNU 审查发现；`check` 只影响 AI，管不住人类玩家）
++		group: ["yomi_tianxing_clear"],
++	},
++	/**
++	 * 内部载体：天星的**必发清理**
++	 *  · `phaseBegin`（自己回合开始）→ 解除上轮禁用（对应卡面「到你的下个回合开始前」✓）
++	 *  · `dieAfter`（自己阵亡）→ 也必须解除：否则「下个回合」永不到来 → 禁用永久残留 ✗
++	 *    ⚠️ 触发自身阵亡必须 `forceDie: true`（本项目踩过的坑）
++	 */
++	yomi_tianxing_clear: {
++		sub: true,
++		charlotte: true,
++		silent: true,
++		forced: true,
++		popup: false,
++		nopop: true,
++		forceDie: true,
++		trigger: {
++			player: "phaseBegin",
++			global: "dieAfter",
++		},
++		filter(event, player) {
++			const banned = player.storage.yomi_tianxing_banned;
++			if (!Array.isArray(banned) || !banned.length) {
++				return false;
++			}
++			// 阵亡分支：只有「持有者本人阵亡」才需要清理
++			if (event.name === "dieAfter") {
++				return event.player === player;
++			}
++			return true;
++		},
++		async content(event, trigger, player) {
++			const banned = player.storage.yomi_tianxing_banned || [];
++			for (const target of banned) {
++				target.removeSkill("yomi_tianxing_ban");
++			}
++			player.storage.yomi_tianxing_banned = [];
++		},
+ 	},
++,
+ 	yomi_tianxing_ban: {
+ 		sub: true,
+ 		mark: true,
+diff --git a/apps/core/character/yomi_char_genshin/translate.js b/apps/core/character/yomi_char_genshin/translate.js
+index e6c49884d..832230ba5 100644
+--- a/apps/core/character/yomi_char_genshin/translate.js
++++ b/apps/core/character/yomi_char_genshin/translate.js
+@@ -47,6 +47,8 @@ const translates = {
+ 	yomi_jintang: "金汤",
+ 	yomi_jintang_info: "出牌阶段限一次，你可以弃置3张牌，选择至多3名角色，使他们各自获得一点“护甲”。",
+ 	yomi_tianxing: "天星",
++	"yomi_tianxing_clear": "天星",
++	"yomi_tianxing_clear_info": "（内部载体）必发：你的回合开始时、或你阵亡时，解除【天星】留下的禁用。",
+ 	yomi_tianxing_info:
+ 		"其他角色的回合，当你失去最后一点“护甲”时，可以令所有其他角色到你的下个回合开始前不能使用【杀】。",
+ 	yomi_wushen: "武神",

@@ -1,0 +1,31 @@
+From 759d22f9ed11bdb83a14f13ffcbe834f2dc0f80b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 11:30:15 +0800
+Subject: [PATCH 089/150] fix(BA): jietou v16 fix meta init order
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d990c609f..e5ac8516f 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3684,6 +3684,8 @@ function yomiJietouArm(operator, owner, copied) {
+ 	lib.translate[sid] = lib.translate[copied] || copied;
+ 	if (lib.translate[`${copied}_info`]) lib.translate[`${sid}_info`] = lib.translate[`${copied}_info`];
+ 	shim._yomiUseId = sid;
++	// yomiJietouV16：meta 必须在 enable 分支**之前**建好（v14 顺序写反会导致 meta.entryId 抛错）
++	operator.storage.yomi_ba_jietou_meta = { copied: copied, owner: owner, useId: sid };
+ 	// enable 类：再生成一个「按钮壳」给莉音点（不带任何牌/目标要求）
+ 	if (info.enable) {
+ 		const bid = `${copied}_yomiJietou_entry`;
+@@ -3706,8 +3708,6 @@ function yomiJietouArm(operator, owner, copied) {
+ 		operator.storage.yomi_ba_jietou_meta.entryId = bid;
+ 	}
+ 	operator.storage.yomi_ba_jietou_shim = sid;
+-	// yomiJietouV14（B）：把元数据存进**玩家 storage**，这样 lib.skill 被热重载清空也不怕
+-	operator.storage.yomi_ba_jietou_meta = { copied: copied, owner: owner, useId: sid };
+ 
+ 	operator.storage.yomi_ba_jietou_copied = copied;
+ 	operator.storage.yomi_ba_jietou_owner = owner;

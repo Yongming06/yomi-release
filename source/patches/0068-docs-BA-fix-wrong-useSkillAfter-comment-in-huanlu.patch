@@ -1,0 +1,24 @@
+From 7a0d48f5f7e14147aae6fd57ee69b82d4d030400 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 10 Oct 2026 22:03:08 +0800
+Subject: [PATCH 068/150] docs(BA): fix wrong useSkillAfter comment in huanlu
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 17c0428bd..d39bb5960 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3122,7 +3122,9 @@ for (const key of Object.keys(SKILL_VOICE_BATCH02)) {
+ // 批次 03（2026-10-10）：阿拜多斯 —— 白子（0029）/ 白子（骑行）（0030）
+ //   卡面经用户 2026-10-10 审核确认：0029 体力 4「柔女悍匪」/ 0030 体力 4「骑行少女」
+ //   【2026-10-10 ECNU 复查后修订】
+-//     · 弃用 useSkillAfter：全引擎无此事件名（引擎只对少数事件显式 trigger 其 *After 变体）
++//     · 环陆②「发动后必须移至下家」改在 phaseUseEnd 统一结算（与立即移动等价且更稳）
++//       ⚠️ 注意：`useSkillAfter` **是**真时机（gameEvent.ts:248-292 对每个事件通用 fire `<名>After`），
++//          此处只是选了「不依赖扣置效果结算时序」的更保险方案，不是因为它不存在
+ //     · 救济「每回合一次」改由 reset 载体在 phaseBegin 清标记
+ //       （原用 _status.currentPhase.phaseNumber 当回合 ID 会撞号：同一轮内各角色都是 1）
+ //     · 抢劫补 bool 判据：弃牌点「取消」即中止，不再把「取消」当「弃了 0 张」继续结算

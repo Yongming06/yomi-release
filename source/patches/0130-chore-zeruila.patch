@@ -1,0 +1,45 @@
+From 18214162cb6c5fd617cbee1e13906f8a77f05ba1 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 17 Oct 2026 19:15:01 +0800
+Subject: [PATCH 130/150] =?UTF-8?q?chore:=20=E6=9B=B4=E6=96=B0=20zeruila?=
+ =?UTF-8?q?=20=E7=99=BD=E5=90=8D=E5=8D=95=E4=B8=8E=E6=B5=8B=E8=AF=95?=
+ =?UTF-8?q?=E5=9F=BA=E7=BA=BF?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_analysis_baseline.md | 2 +-
+ apps/core/_yomi_devtools.js          | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/_yomi_analysis_baseline.md b/apps/core/_yomi_analysis_baseline.md
+index a1e448af3..6218a87bf 100644
+--- a/apps/core/_yomi_analysis_baseline.md
++++ b/apps/core/_yomi_analysis_baseline.md
+@@ -52,7 +52,7 @@
+ | 12 | `yomi_kongjuzhanma` | `_yomi_damage_log.txt:8795` `13:06:50 … 的卢【♣︎5】+恐惧战马【♠︎6】+…`，`:8811/8818` 同角色（界曹操）连续保留 | 一致（坐骑在装备区存在；「亡语回合末重新装备」需跨回合取证，本遍未验） |
+ | 14 | `yomi_shijiezhishu_nenzhi` | `_yomi_damage_log.txt:8552/8564/8565/8576/8579/8729/8732/8749/8803`（9 条，防具槽正常生效） | 一致（防具在装备区；「登场弃2 / 亡语摸5 / 每回合失1耐久」需专门取证，本遍未验） |
+ | 15 | `yomi_shouhuzhe_liliang` | 未找到（`'守护者的力量'` = 0） | 暂无证据 |
+-| 20 | `yomi_shengtu_zeruila` | 未找到（`'圣徒泽瑞拉'` = 0，`'净化'` = 0） | 暂无证据（衍生牌 `yomi_jinghua_suipian` 未出现） |
++| ~~20~~ | ~~`yomi_shengtu_zeruila`~~ | **已删除（2026-10-17）** —— 本行仅为历史存档 | 原：未找到（`'圣徒泽瑞拉'` = 0，`'净化'` = 0）。该卡及其衍生牌 `yomi_jinghua_suipian` 已按创作者指令从 `yomi_pack_crossover.js` 整体移除，**不再需要取证** |
+ | 21 | `yomi_xianyi_suoniao` | 未找到（`'限一锁鸟'` = 0） | 暂无证据 |
+ | 30 | `yomi_huiliuli_zhixiao` | 未找到（`'灰流丽'` = 0） | 暂无证据 |
+ | 33 | `yomi_reshen` | 未找到（`'热身'` = 0，`yomi_reshen` 链 = 0） | 暂无证据 |
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 4e82a5f06..bc3d38a65 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -794,10 +794,10 @@ import { lib, game, ui, get, ai, _status } from "noname";
+ 		"yomi_kongjuzhanma",
+ 		"yomi_shijiezhishu_nenzhi",
+ 		"yomi_shouhuzhe_liliang",
+-		"yomi_shengtu_zeruila",
++		// 2026-10-17：`yomi_shengtu_zeruila` / `yomi_jinghua_suipian` 已从 crossover 包删除，
++		//   故不再列入「本批 id」白名单（下方 `OUR_NAMES` 里保留中文名，仅用于过滤历史日志残留）。
+ 		"yomi_xianyi_suoniao",
+ 		"yomi_huiliuli_zhixiao",
+-		"yomi_jinghua_suipian",
+ 		"yomi_luanshi_haileni",
+ 		"yomi_xiaomianhu",
+ 		"yomi_reshen",

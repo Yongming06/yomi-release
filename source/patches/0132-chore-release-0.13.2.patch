@@ -1,0 +1,553 @@
+From 88507b878b8a7fb7968910b8055fe0d7aeef7c9a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 18 Oct 2026 00:17:23 +0800
+Subject: [PATCH 132/150] =?UTF-8?q?chore(release):=200.13.2=20=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20=E6=8E=A5=E7=9D=80=E5=A5=8F=E4=B9=90=E6=8E=A5?=
+ =?UTF-8?q?=E7=9D=80=E8=88=9E=E6=94=B9=E9=80=A0=E4=B8=BA=E5=BC=B9=E7=AA=97?=
+ =?UTF-8?q?=E5=BC=8F=E5=B9=B6=E4=BF=AE=E5=A4=8D=E8=BD=AC=E5=8C=96=E9=93=BE?=
+ =?UTF-8?q?=E8=B7=AF?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_sanguo.js | 473 +++++++++++++++++++++--------
+ 1 file changed, 351 insertions(+), 122 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index b3d7f2f02..37bdd9a62 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -216,85 +216,31 @@ export default {
+ 		//       → 卡级 enable 只在窗口开着且手上有本牌时为真 → content 消费窗口并关窗。
+ 		//     - 因此**出牌阶段不再能对自己直接使用**。
+ 		//     - 判定失败的奖励由技能 `yomi_jiezhe_zouyue_skill` 承担。
++		// 接着奏乐接着舞：CSV id=49。锦囊（trick）。
++		// 卡面（v8 改造后）：任意角色的回合中，当你成为其它角色牌的唯一目标时，你可以使用本牌：
++		//   那张牌不产生任何效果，直接进入你的判定区，并视为一张【乐不思蜀】（可与你判定区内的
++		//   其它【乐不思蜀】叠加）。那张【乐不思蜀】判定失败时，你可以摸五张牌并跳过本个弃牌阶段。
++		// 【v8 改造 · 为什么要重写整块】
++		//   旧实现是「卡牌可点式」：全局观察者挂 storage 窗口，卡级 enable/filterCard 认窗口。
++		//   实机暴露出三个叠加缺陷：
++		//     ① enable 收到的 card 是 VCard 包装（index.js:11322 `get.autoViewAs(card)`，
++		//        get/index.js:1146 `new lib.element.VCard(...)`），与 getCards("h") 的实体 Card
++		//        做 .includes 对象身份比较恒 false ⇒ 卡永远点不出来；
++		//     ② filterCard 依赖 storage._target，而该值唯一写入点在 filter()，但可用性判定链
++		//        （cardEnabled index.js:11314 → enable :11345 → cardUsable）不执行 filter() ⇒ 恒 false；
++		//     ③ 延时锦囊走 addJudge（game/index.js:9001-9012 → content.ts:3674 addJudgeCard），
++		//        **不产生 useCard 事件** ⇒ 钩 useCardToPlayer 永远等不到【乐不思蜀】。
++		//   创作者要求改为「任意角色回合·满足条件即弹窗」，故整条 enable/filterCard 链全部废弃，
++		//   判定与结算一律交给全局观察者 yomi_jiezhe_zouyue_watch 承担。
++		//   本卡在此只保留数据定义：type / 牌堆身份 / 主动使用恒不可用。
+ 		yomi_jiezhe_zouyue: {
+ 			type: "trick",
+-			// 【修复】原来恒为 true → 出牌阶段可直接对自己使用（用户报的问题 1）。
+-			// 现在只认「全局观察者开的窗口」：窗口开着 + 手上确实有这张牌。
+-			// ⚠️ 窗口来源已修正（本轮 v3，详见下方 `yomi_jiezhe_zouyue_watch` 的注释）：
+-			//   观察者的 trigger 角色应为 `target`（你成为目标），不是 `player`（你出牌）。
+-			enable(card, player) {
+-				return !!player.storage.yomi_jiezhe_zouyue_window && player.getCards("h").includes(card);
+-			},
+-			selectTarget: 1,
+-			filterTarget: (card, player, target) => target === player, // 只对自己使用
+-			// 目标完全由窗口决定：用目标指向「那次事件的出牌者」，无目标或改目标都视为放弃本窗口。
+-			filterCard(card, player) {
+-				const w = player.storage.yomi_jiezhe_zouyue_window;
+-				if (!w || !w.player || !player.getCards("h").includes(card)) {
+-					return false;
+-				}
+-				const target = player.storage.yomi_jiezhe_zouyue_target;
+-				return !!target && target === w.player;
+-			},
+-			filter(event, player) {
+-				const result = lib.filter.cardEnabled.apply(this, arguments);
+-				if (!result) {
+-					return result;
+-				}
+-				const w = player.storage.yomi_jiezhe_zouyue_window;
+-				if (w) {
+-					player.storage.yomi_jiezhe_zouyue_target = w.player;
+-				} else {
+-					delete player.storage.yomi_jiezhe_zouyue_target;
+-				}
+-				return result;
+-			},
+-			async content(event, trigger, player) {
+-				// 消费窗口：无论后续成败，本牌一旦使用即关窗（避免"本回合一旦出现过条件就永远可用"）。
+-				const win = player.storage.yomi_jiezhe_zouyue_window;
+-				delete player.storage.yomi_jiezhe_zouyue_window;
+-				delete player.storage.yomi_jiezhe_zouyue_target;
+-				// 【修复】用户最在意的语义：使那张牌无效。
+-				if (win && win.event && win.event.card) {
+-					win.event.untriggered = true;
+-					game.log(win.event.card, "被", player, "无效了");
+-				}
+-				// 视为一张【乐不思蜀】进入你的判定区。
+-				// 依据：延时锦囊进判定区用 player.addJudge(card, cards)（player.js:9637），
+-				//      支持 `{name:"lebu"}` 形式；判定逻辑见 standard.js:3156-3170（不是红桃即判定失败）。
+-				// 【修复】卡面明写「可叠加」，但 lib.filter.judge（player.js:9753 里调 canAddJudge）
+-				//   对同名延时锦囊会因 `!cardInfo.allowDuplicate && this.hasJudge(name)` 直接拒绝
+-				//   （player.js:9741-9743）；standard.js:3156 的 lebu 定义里没有 allowDuplicate。
+-				//   这里按引擎允许的方式绕过：把判定区视为可叠加后调用原生写入口 addJudge（player.js:9637）。
+-				const lebuInfo = lib.card && lib.card.lebu;
+-				const prevAllowDuplicate = lebuInfo ? lebuInfo.allowDuplicate : undefined;
+-				const restoreAllowDuplicate = function () {
+-					if (!lebuInfo) {
+-						return;
+-					}
+-					if (prevAllowDuplicate === undefined) {
+-						delete lebuInfo.allowDuplicate;
+-					} else {
+-						lebuInfo.allowDuplicate = prevAllowDuplicate;
+-					}
+-				};
+-				if (lebuInfo) {
+-					lebuInfo.allowDuplicate = true;
+-				}
+-				let judgeEvent;
+-				try {
+-					// 只创建事件、尚未 await => 下面 finally 的恢复一定早于结算，无泄漏窗口。
+-					judgeEvent = player.addJudge({ name: "lebu" }, [event.card]);
+-				} finally {
+-					restoreAllowDuplicate();
+-				}
+-				await judgeEvent;
+-				// B1 复审修正：本卡 type 是 "trick"，声明式 `skills: [...]` 不适用（只对 equip 生效）。
+-				//   改用 addTempSkill + 本人回合结束的 expire 卸下，避免技能永久残留。
+-				if (!player.hasSkill("yomi_jiezhe_zouyue_skill")) {
+-					player.addTempSkill("yomi_jiezhe_zouyue_skill", { player: "phaseEnd" });
+-				}
+-			},
++			// 弹窗式：不可在出牌阶段主动使用（enable 恒 false）。
++			// 真正的发动入口是观察者的 chooseBool 询问 + 观察者内部的 useCard。
++			enable: false,
++			// content 留空：观察者用 player.useCard(card, player) 打出后，
++			// 牌进处理区并按 trick 规则自动进弃牌堆，无需在此做任何事。
++			content() {},
+ 			ai: {
+ 				order: 3,
+ 				result: { target: () => 1 },
+@@ -958,7 +904,9 @@ export default {
+ 
+ 		/* ==== 封印区结束（事不过三 · 4 个装备技能）==== */
+ 		// 「接着奏乐接着舞」的**窗口观察者**（全局技能，由文件末尾 registerSanguoGlobalSkills 注册）。
+-		// 时点：`useCard` 阶段——此时目标已选定、牌尚未结算，正好可以改写它的 untriggered 使其无效。
++		// 时点：`useCard` 阶段——此时目标已选定、牌尚未结算，正好可以把它从目标列表里排除使其无效。
++		//   （旧注释写的是「改写它的 untriggered」，该字段引擎不认，已于 R5 修复中废弃，
++		//     现走 useCard 主事件的 excluded 数组，见卡 content 里的详细依据。）
+ 		// 语义：你成为**其它角色**的牌的目标、且**该牌的目标只有你一个**时，挂 storage 窗口。
+ 		// 【本轮修复 v3 · 窗口从未成立的根因】触发器**角色选错了**（原来写 `player`）。
+ 		//   引擎证据一（事件字段）：`apps/core/noname/library/element/content.ts:10153` 定义
+@@ -983,76 +931,357 @@ export default {
+ 		//   改 `target` 型后引擎仍会**对每个座位各跑一次**，但准入条件变成
+ 		//   「技能拥有者 === 事件的目标」，回调里的 `player` 正好就是被指定到的目标，
+ 		//   filter 的其余判据（非自己出牌、唯一目标、手上持有本牌、探针）全部保留不变。
++		// 「接着奏乐接着舞」的**发动观察者**（全局技能，由文件末尾 registerSanguoGlobalSkills 注册）。
++		//
++		// 【v8 改造：从「卡牌可点式」改为「弹窗询问式」】
++		//   创作者口径：本卡在**任意角色的回合**都能发动，满足条件即弹窗，不要玩家自己去点卡牌。
++		//   旧实现是卡牌可点式（挂 storage 窗口让卡亮起），实机三处叠加缺陷见卡定义上方注释，
++		//   已全部废弃。现在：卡的 enable 恒 false，一切判定与结算都在这里完成。
++		//
++		// 【两条触发路径】—— 必须分开，因为延时锦囊不产生 useCard 事件
++		//   路径 A（出牌）：useCardToPlayer —— 【杀】【决斗】【顺手牵羊】【过河拆桥】等
++		//   路径 B（贴延时）：addJudgeBefore —— 【乐不思蜀】【兵粮寸断】【闪电】
++		//     依据：延时锦囊若未自定义 content，引擎自动挂 addJudgeCard
++		//       （game/index.js:9001-9012），其 content 就是 target.addJudge(card, cards)
++		//       （content.ts:3674-3679），**全程不产生 useCard 事件**，
++		//       所以旧实现钩 useCardToPlayer 永远等不到【乐不思蜀】。
++		//     addJudgeBefore 钩子存在性依据 gameEvent.ts:247-292：
++		//       loop() 里 `await trigger("Before", 1)` → `this.trigger(this.name + trigger)`
++		//       ⇒ 事件名 "addJudge" + "Before" = "addJudgeBefore"，
++		//       且它在 content 之前 ⇒ 此处 event.cancel() 可阻止牌进判定区。
++		//
++		// 【「唯一目标」判据】
++		//   useCardToPlayer 子事件的 targets 恒为全量（content.ts:10175 `next.targets = targets`，
++		//   targets 取自 :10154 的 event.targets），当前目标在 next.target。
++		//   addJudge 事件没有 targets，目标就是 event.player（被贴的人）。
++		//
++		// 【主体】只看「其它角色对我」——`event.player !== player`（自己贴自己不触发）。
++		//
++		// 【频率】不限次数，每次满足都弹（创作者口径）。
+ 		yomi_jiezhe_zouyue_watch: {
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+-			trigger: { target: "useCardToPlayer" },
+-			filter(event, player) {
+-				if (!event.card || !event.player || event.player === player) {
++			// 【角色型为什么这样写】
++			//   路径 A（useCardToPlayer）用 target 型：引擎准入要求「技能拥有者 === event.target」
++			//     （library/index.js:11075），正是「你成为目标」的语义。
++			//   路径 B（addJudgeBefore）**不能用 target 型**：addJudge 事件只设 next.player
++			//     （player.js:9658 `next.player = this;`，this 即被贴的人），**没有 event.target**
++			//     ⇒ target 型准入 `player !== event.target` 恒成立 ⇒ 钩子永不命中。
++			//     故路径 B 必须走 global 型，在 filter 里用 `event.player === player`（自己是被贴者）
++			//     手动完成同样的准入。
++			trigger: { target: "useCardToPlayer", global: "addJudgeBefore" },
++			filter(event, player, triggerName) {
++				if (!event.card) {
++					return false;
++				}
++				// 【防重入】本技能自己会 addJudge（把被无效的牌转成乐不思蜀），
++				//   而那次 addJudge 又会派发 addJudgeBefore ⇒ 必须用标记挡住，否则无限递归。
++				if (player.storage.yomi_zouyue_in_transfer) {
++					return false;
++				}
++				// 【一次牌只问一次】兵粮寸断/乐不思蜀这类延时锦囊**会走两个钩子**：
++				//   被使用的那一刻有 useCardToPlayer（实测 triggerCardName: 'bingliang'
++				//   时 triggerName 仍是 'useCardToPlayer'），真正进判定区时又有 addJudgeBefore。
++				//   若两次都弹窗，玩家会被问两遍；且第一次已用掉本牌，第二次必然拿不到牌。
++				//   这里用「这张牌已经处理过」的标记去重，标记挂在牌实例上随牌生命周期回收。
++				if (event.card.storage && event.card.storage.yomiZouyueHandled) {
++					return false;
++				}
++				// 【路径判据】filter 第 3 参数就是钩子名（实测 'useCardToPlayer' 可靠）。
++				if (triggerName === "useCardToPlayer") {
++					// 路径 A：出牌人不能是自己，且「唯一目标」= 这次出牌总共只指定了一个目标、就是自己。
++					if (!event.player || event.player === player) {
++						return false;
++					}
++					if (player.countCards("h", "yomi_jiezhe_zouyue") === 0) {
++						return false;
++					}
++					const targets = event.targets && event.targets.length ? event.targets : [player];
++					return targets.length === 1 && targets[0] === player;
++				}
++				// 路径 B（global 型，自己完成准入）：
++				//   addJudge 的 event.player 就是「被贴延时锦囊的人」（player.js:9658）⇒ 必须是自己。
++				if (event.player !== player) {
+ 					return false;
+ 				}
+-				// 「唯一目标」：这次出牌总共只指定了一个目标，且就是自己。
+-				const targets = event.targets && event.targets.length ? event.targets : [player];
+-				if (targets.length !== 1 || targets[0] !== player) {
++				if (player.countCards("h", "yomi_jiezhe_zouyue") === 0) {
+ 					return false;
+ 				}
+-				return player.countCards("h", "yomi_jiezhe_zouyue") > 0;
++				return true;
+ 			},
+ 			async content(event, trigger, player) {
+-				// 该牌可能已被之前的窗口用掉本牌 → 只有当前未结算且窗口未开时才挂。
+-				player.storage.yomi_jiezhe_zouyue_window = {
+-					event: trigger,
+-					player: trigger.player,
+-					card: trigger.card,
++				// 【路径判据 · 实测定案】
++				//   不要用 trigger.triggername：实测它为 **undefined**
++				//   （探针输出 triggername: undefined）。
++				//   content 的第二个参数 `trigger` 是技能事件的 `_trigger`（content.ts:4283
++				//   `next._trigger = trigger`），指向 arrangeTrigger 转交的那个事件对象，
++				//   其 `name` 才是**钩子名本身**（实测 triggerName: 'useCardToPlayer'）。
++				//   故判据用 `trigger.name`。
++				const isUseCard = trigger.name === "useCardToPlayer";
++				// 【实测结论 · 兵粮寸断也走 useCardToPlayer】
++				//   探针显示 triggerCardName: 'bingliang' 时 triggerName 同样是 'useCardToPlayer'，
++				//   说明延时锦囊在「被使用的那一刻」确实会派发 useCardToPlayer，
++				//   路径 B（addJudgeBefore）只在牌真正进判定区的时点触发，是第二次机会。
++				//   所以此处的「无效」手段要看事件性质，而不是看牌的类型。
++				let prompt;
++				if (isUseCard) {
++					prompt = `${get.translation(trigger.player)} 对你使用了【${get.translation(trigger.card)}】，是否使用【接着奏乐接着舞】使其无效？`;
++				} else {
++					prompt = `有其它角色对你使用了【${get.translation(trigger.card)}】，是否使用【接着奏乐接着舞】使其无效？`;
++				}
++				const choice = await player
++					.chooseBool("接着奏乐接着舞", prompt)
++					.set("ai", () => true)
++					.forResult();
++				if (!choice.bool) {
++					return;
++				}
++				const ownCard = player.getCards("h", "yomi_jiezhe_zouyue")[0];
++				if (!ownCard) {
++					return;
++				}
++				// 【去重标记】同一张被指定的牌只处理一次（见 filter 里的说明）。
++				//   标记必须打在**牌实例**上，因为第二次触发（addJudgeBefore）拿到的是另一个
++				//   事件对象，但 event.card 指向的那张牌可能是同一个 VCard / 同一批实体牌。
++				if (trigger.card) {
++					if (!trigger.card.storage) {
++						trigger.card.storage = {};
++					}
++					trigger.card.storage.yomiZouyueHandled = true;
++				}
++				game.log(player, "发动了【接着奏乐接着舞】");
++				// 【无效实现】把「你」从那次出牌的目标列表里排除。
++				//   引擎消费点：content.ts:10332 `if (targets[num] && event.excluded.includes(targets[num]))`
++				//   ⇒ 走 useCardToExcluded + emptyEvent，该目标不结算。
++				//   官方先例：character/onlyOL/skill.js:10986 `trigger.getParent().excluded.add(player);`
++				//   excluded 数组由 content.ts:9957 在 useCard 事件上初始化。
++				if (isUseCard) {
++					// trigger 是 useCardToPlayer 子事件，getParent() 回到 useCard 主事件。
++					let useCardEvent = trigger.getParent();
++					// 兜底：若 getParent() 拿到的不是 useCard（例如层级差异），沿父链再找一层。
++					if (!useCardEvent || useCardEvent.name !== "useCard") {
++						useCardEvent = trigger.getParent("useCard");
++					}
++					if (useCardEvent && Array.isArray(useCardEvent.excluded)) {
++						useCardEvent.excluded.add(player);
++					}
++				} else {
++					trigger.cancel();
++				}
++				// 真·使用本牌（创作者口径：战报显示「使用了」，牌按 trick 规则进弃牌堆）。
++				await player.useCard(ownCard, player);
++				// 把被无效的那张实体牌抓进判定区，充当转化后的【乐不思蜀】。
++				// 依据：player.addJudge(card, cards)（player.js:9637），
++				//   content.ts:12853 `get.autoViewAs({name:cardName}, event.cards)` ⇒ 牌名显示为 lebu，
++				//   content.ts:12960 addVirtualJudge(event.card, event.cards) ⇒ 保留原牌花色点数。
++				// 卡面「可叠加」：lib.filter.judge（player.js:9753 → canAddJudge :9741-9743）
++				//   会因 `!cardInfo.allowDuplicate && this.hasJudge(name)` 拒绝同名延时锦囊，
++				//   这里临时置 allowDuplicate，try/finally 保证恢复，无泄漏窗口。
++				const victimCard = trigger.card;
++				if (!victimCard) {
++					return;
++				}
++				// 【必须解包成实体牌 · 第四次修正，方案换成「自造 lebu」】
++				//   探针实录（一次报全）：
++				//     triggerCardOwnKeys: ['name','cards','suit','color','number','nature','storage']
++				//     triggerCardSuit: "none"     triggerCardCards: []
++				//     parentCardsLen: 0           discardPileLen: 0
++				//     parentParentName: "yomi_ceshi_zhihui"
++				//   ⇒ 触发本卡的那张【杀】/【兵粮寸断】是**技能视为使用**的虚拟牌
++				//     （父父事件是测试·指挥技能），它没有任何实体牌支撑。
++				//     所以无论沿父链、查弃牌堆、还是读 card.cards 都拿不到牌 ——
++				//     这不是取法写错，而是**这张牌本来就不存在实体**。
++				//
++				//   正确做法（也更贴合卡面）：
++				//     卡面写的是「视为一张【乐不思蜀】进入你的判定区」，那就**自己造一张**
++				//     lebu 虚拟牌放进去，不去抢原牌。判定失败奖励靠打在这张虚拟牌
++				//     storage 上的专属标签识别，与实体牌无关。
++				//   若原牌确实有实体牌（普通出牌路径），仍优先复用原实体牌，
++				//   这样卡面显示的花色点数与原牌一致，更符合直觉。
++				let victimCards = [];
++				// —— 优先：能拿到原实体牌就复用（保留原花色点数）
++				let parentEvt = trigger;
++				let guard = 0;
++				while (parentEvt && guard++ < 8) {
++					if (parentEvt.name === "useCard" && Array.isArray(parentEvt.cards) && parentEvt.cards.length) {
++						victimCards = parentEvt.cards.slice(0);
++						break;
++					}
++					parentEvt = parentEvt._trigger;
++				}
++				if (!victimCards.length && Array.isArray(trigger.cards) && trigger.cards.length) {
++					victimCards = trigger.cards.slice(0);
++				}
++				if (!victimCards.length && get.itemtype(victimCard) === "card") {
++					victimCards = [victimCard];
++				}
++				// 拿不到实体牌不算失败：下面造虚拟 lebu 即可。
++				// （旧实现在这里 return，导致虚拟牌场景永远转化不生效。）
++				const lebuInfo = lib.card && lib.card.lebu;
++				const prevAllowDuplicate = lebuInfo ? lebuInfo.allowDuplicate : undefined;
++				const restoreAllowDuplicate = function () {
++					if (!lebuInfo) {
++						return;
++					}
++					if (prevAllowDuplicate === undefined) {
++						delete lebuInfo.allowDuplicate;
++					} else {
++						lebuInfo.allowDuplicate = prevAllowDuplicate;
++					}
+ 				};
+-				game.log(player, "可以对应", trigger.card, "使用【接着奏乐接着舞】");
+-			},
+-			group: ["yomi_jiezhe_zouyue_watch_close"],
+-			subSkill: {
+-				close: {
+-					forced: true,
+-					charlotte: true,
+-					popup: false,
+-					// 回合结束统一关窗：避免窗口跨回合残留导致下回合还能用。
+-					trigger: { player: "phaseAfter" },
+-					filter(event, player) {
+-						return !!player.storage.yomi_jiezhe_zouyue_window;
+-					},
+-					async content(event, trigger, player) {
+-						delete player.storage.yomi_jiezhe_zouyue_window;
+-						delete player.storage.yomi_jiezhe_zouyue_target;
+-					},
+-				},
++				if (lebuInfo) {
++					lebuInfo.allowDuplicate = true;
++				}
++				// 【允许叠加 · 时机必须覆盖到结算结束】
++				//   addJudge(card, cards)（player.js:9637）只返回一个**未结算的事件对象**，
++				//   canAddJudge 是在该事件的 **content 执行时**才被调用的
++				//   （content.ts:3676 `if (!card... && target.canAddJudge(card))`），
++				//   其中 player.js:9741-9743 判断
++				//     `if (!cardInfo.allowDuplicate && this.hasJudge(name)) return false;`
++				//   ⇒ 若在 await judgeEvent 之前就恢复 allowDuplicate，那一刻它已是 undefined，
++				//     canAddJudge 返回 false，整个 addJudge 被**静默跳过**（不报错、不挂牌）。
++				//   这正是「点了确定、无报错、乐不思蜀却没挂上」的根因。
++				//   故 allowDuplicate 必须一直保持到 await judgeEvent 之后才恢复。
++				let judgeEvent;
++				// 【防重入】本技能自己也要 addJudge，而 addJudgeBefore 又会命中本技能，
++				//   不设标记会自己触发自己 ⇒ 无限递归。标记覆盖整个 addJudge 生命周期。
++				player.storage.yomi_zouyue_in_transfer = true;
++				try {
++					// 第二参传实体牌数组（可能为空 ⇒ 造纯虚拟 lebu，引擎安全支持：
++					//   player.js:9648 `next.cards = cards` → get.autoViewAs({name:"lebu"}, undefined)
++					//   → vcard.js:128-134 补齐 storage/cards 空值；
++					//   addJudge content 的 content.ts:12880 `loseCards` 为空则整块跳过，
++					//   直接走 :12947 `player.addVirtualJudge(event.card, event.cards)`，不崩。）
++					judgeEvent = player.addJudge({ name: "lebu" }, victimCards.length ? victimCards : undefined);
++					await judgeEvent;
++				} finally {
++					delete player.storage.yomi_zouyue_in_transfer;
++					restoreAllowDuplicate();
++				}
++				// 【标签位置 · 直接打在 addJudge 事件产出的那张牌上】
++				//   不能写 trigger.card.storage：VCard 构造里
++				//   `this.storage = get.copy(suitOrCard.storage)`（vcard.js:46）是**拷贝**，
++				//   加 addJudge 内部又 get.autoViewAs 包了一层（player.js:9652）
++				//   ⇒ 判定时 event.card 是**另一个对象**，写在别处的标签会丢。
++				//   judgeEvent.card 正是最终进判定区的那个 VCard（content.ts:12858 的
++				//   `event.card = card` 与 :12947 `player.addVirtualJudge(event.card, ...)` 同一个），
++				//   所以标签直接打在它身上。
++				//   ⚠️ 实测结论（探针）：判定时 event.card 的 storage 只剩 { vanish: true }，
++				//   这个标签在引擎内部复制链条中**仍然会丢**，因此它只作为辅助记录，
++				//   真正的识别依靠下面 player.storage 上的 pending 计数。
++				const converted = judgeEvent && judgeEvent.card;
++				if (converted) {
++					if (!converted.storage) {
++						converted.storage = {};
++					}
++					converted.storage.yomiFromZouyue = true;
++					game.log(player, "的判定区多了一张由本牌转化的", converted);
++				} else {
++					game.log(player, "【接着奏乐接着舞】转化失败：未取得判定牌对象");
++				}
++				// 【识别主依据 · pending 计数】
++				//   牌实例上的标签在引擎内部复制链条中会丢（见上），
++				//   故在 player.storage 上记「已转化、尚未被判定消费的数量」。
++				//   判定技 filter 只认这个计数 > 0 + 当前判定牌是 lebu。
++				//   每张转化牌判定一次递减 1，不会无限累积。
++				player.storage.yomi_zouyue_pending = (player.storage.yomi_zouyue_pending || 0) + 1;
++				// 【挂载判定失败奖励技能】yomi_jiezhe_zouyue_skill 是 player 型触发技
++				//   （trigger: { player: "judgeAfter" }），必须挂在玩家身上才会被引擎收集。
++				//   它在 addJudge 之后才可能用到，挂在此处时机正确；
++				//   用 addSkill 常驻（不是 addTempSkill），由技能自己在结算后 removeSkill，
++				//   避免「到期点与触发点相同 ⇒ 先卸技能后收集钩子」那个坑（交接文档 P5 记述）。
++				if (!player.hasSkill("yomi_jiezhe_zouyue_skill")) {
++					player.addSkill("yomi_jiezhe_zouyue_skill");
++				}
+ 			},
+ 		},
+ 
+ 		// 「接着奏乐接着舞」的判定失败奖励。
+-		// ⚠️ 未实现（判定为实现成本问题，不是引擎限制）：可行路径是拦截「成为目标的时点」＋询问使用，
+-		//     参考 `apps/core/card/yomi_pack_reactive.js:137-372` 的应对子系统。本技能只实现判定失败奖励。
++		// 【v8 改造】识别方式从 `get.name(event.card) === "lebu"` 改为**本卡专属标签**：
++		//   与卡面区分开 —— 普通【乐不思蜀】不算本卡效果，只有由本卡转化而来的那张才算。
++		//   标签写在牌实例 `card.storage.yomiFromZouyue`，由 yomi_jiezhe_zouyue_watch 写入。
++		// 【常驻说明】由观察者在转化发生后 addSkill 挂上，**不主动卸除**：
++		//   filter 只在「本卡转化的那张乐不思蜀」判定时命中，平时零开销空转；
++		//   用 addTempSkill 反而会踩「到期点与触发点相同 ⇒ 先卸技能后收集钩子」的坑
++		//   （交接文档 P5 记述）。
+ 		yomi_jiezhe_zouyue_skill: {
+ 			forced: true,
+ 			charlotte: true,
+ 			trigger: { player: "judgeAfter" },
+ 			filter(event, player) {
+-				return !!event.card && get.name(event.card) === "lebu";
++				// 【识别方式 · 定案】
++				//   探针实录：判定时 event.card 是**实体 Card**（cardType: 'card'），
++				//   但其 storage 只有 { vanish: true } —— 我在转化时打的
++				//   yomiFromZouyue 标签**彻底丢失**（addVirtualJudge 内部重建了牌对象，
++				//   VCard 构造里的 get.copy(storage) 又是值拷贝）。
++				//   故主判据（读标签）永远不成立，只能靠计数识别。
++				//
++				//   「判定区内二次校验」必须去掉：探针显示第二张判定时
++				//   judgeZone 已经是 Array(0)（前一张判定完就移走了），
++				//   若还要求"判定区里存在标记牌"，第二张起就永远不命中
++				//   ⇒ 这正是「同回合多张只有第一张生效」的根因。
++				//   现在只认「本回合已转化的、尚未被判定消费的待兑现数量」。
++				if (!event.card || get.name(event.card) !== "lebu") {
++					return false;
++				}
++				return (player.storage.yomi_zouyue_pending || 0) > 0;
+ 			},
+ 			async content(event, trigger, player) {
+-				// 非红桃即判定失败。依据：standard.js:3163-3170 lebu 的 judge 里 get.suit(card) === "heart" 判成功。
++				// 【判定口径】
++				//   引擎 standard.js:3160-3164 的 lebu.judge：
++				//     get.suit(card) === "heart" → 返回 1（判定成功 ⇒ 乐不思蜀不生效 ⇒ 你正常出牌）
++				//     否则返回 -2（判定失败 ⇒ 乐不思蜀生效 ⇒ 你跳过出牌阶段）
++				//   创作者口径：「判定生效（即不为红桃）」才摸五张
++				//   ⇒ 与下面「非红桃」分支完全一致。
+ 				const result = trigger.judgeResult || trigger.result;
+ 				const suit = result && result.suit ? result.suit : get.suit(trigger.card);
+-				if (suit === "heart") {
+-					return;
++				// 这张转化牌已判定完毕，待兑现计数递减
++				if (player.storage.yomi_zouyue_pending > 0) {
++					player.storage.yomi_zouyue_pending--;
++					if (player.storage.yomi_zouyue_pending <= 0) {
++						delete player.storage.yomi_zouyue_pending;
++					}
+ 				}
+-				const choice = await player
+-					.chooseBool("接着奏乐接着舞", "【乐不思蜀】判定失败：是否摸五张牌并跳过本个弃牌阶段？")
+-					.forResult();
+-				if (!choice.bool) {
++				if (suit === "heart") {
++					// 红桃 ⇒ 判定成功 ⇒ 乐不思蜀未生效 ⇒ 不给奖励
+ 					return;
+ 				}
++				// 【必发 · 不询问】（创作者口径：判出非红桃就必须摸五张并跳过弃牌阶段）
++				//   原实现用 chooseBool 让玩家二选一，已删除。
+ 				await player.draw(5);
+-				player.skip("phaseDiscard");
+-				game.log(player, "跳过了弃牌阶段");
++				game.log(player, "【接着奏乐接着舞】判定生效，摸了五张牌");
++				// 【跳过弃牌阶段只算一次】
++				//   同一回合内多张转化乐不思蜀依次判定时，每张都会走到这里。
++				//   player.skip 内部是 `this.skipList.add(name)`（player.js:9935），
++				//   目标为数组，重复添加是否去重取决于 Array.prototype.add 的实现，
++				//   而该实现在源码里查不到定义（全仓搜 Array.prototype.add 无果）——
++				//   按铁律不能假设，故在这里用 storage 标记自己做一次性保护：
++				//   本回合已经跳过一次弃牌阶段就不再重复 skip。
++				//   skipList 每回合开始时清空（player.js:4120），所以标记也要按回合作废。
++				if (!player.storage.yomi_zouyue_skip_discard) {
++					player.storage.yomi_zouyue_skip_discard = true;
++					player.skip("phaseDiscard");
++					game.log(player, "跳过了弃牌阶段");
++				}
++			},
++			// 回合结束时清掉「本回合已跳过弃牌阶段」标记：
++			//   skipList 会在下个回合开始时清空（player.js:4120），标记必须同步失效，
++			//   否则下一回合再判定时就永远不会再跳过弃牌阶段了。
++			group: ["yomi_jiezhe_zouyue_skipreset"],
++			subSkill: {
++				skipreset: {
++					forced: true,
++					charlotte: true,
++					popup: false,
++					trigger: { player: "phaseAfter" },
++					filter(event, player) {
++						return !!player.storage.yomi_zouyue_skip_discard;
++					},
++					async content(event, trigger, player) {
++						delete player.storage.yomi_zouyue_skip_discard;
++					},
++				},
+ 			},
+ 		},
+ 
+@@ -1386,10 +1615,10 @@ export default {
+ 		yomi_jiezhe_zouyue: "接着奏乐接着舞",
+ 		yomi_jiezhe_zouyue_bg: "乐",
+ 		yomi_jiezhe_zouyue_info:
+-			"当你成为其它角色牌的唯一目标时可使用本牌。那张牌无效且视为一张【乐不思蜀】进入你的判定区（可叠加）。那张【乐不思蜀】判定失败时（即不是红桃），你可以摸五张牌并跳过本个弃牌阶段。",
++			"任意角色的回合中，当你成为其它角色牌的唯一目标时，你可以使用本牌：那张牌不产生任何效果，直接进入你的判定区，并视为一张【乐不思蜀】（可与你判定区内的其它【乐不思蜀】叠加）。由本牌转化而来的【乐不思蜀】判定生效时（即不为红桃），你可以摸五张牌并跳过本个弃牌阶段。",
+ 		yomi_jiezhe_zouyue_skill: "接着奏乐接着舞",
+ 		yomi_jiezhe_zouyue_skill_info:
+-			"锁定技，你的【乐不思蜀】判定失败时，你可以摸五张牌并跳过本个弃牌阶段。",
++			"锁定技，由【接着奏乐接着舞】转化而来的【乐不思蜀】判定生效时（即不为红桃），你可以摸五张牌并跳过本个弃牌阶段。",
+ 
+ 		yomi_sanjun_tingling: "三军听令，自刎归天!",
+ 		yomi_sanjun_tingling_bg: "刎",

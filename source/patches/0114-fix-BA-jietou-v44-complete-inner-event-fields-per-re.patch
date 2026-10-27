@@ -1,0 +1,36 @@
+From fc1049b708db2bdfbb1545dc8b9f1b87006a178b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 11 Oct 2026 15:37:57 +0800
+Subject: [PATCH 114/150] fix(BA): jietou v44 - complete inner event fields per
+ review
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 194a6aeb3..a1e3d3e2b 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3605,12 +3605,20 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 		next.player = who; // v6b：真 Player
+ 		next._trigger = trigger;
+ 		next.triggername = event.triggername;
++		// yomiJietouV44（按复查最小改动）：补齐引擎两条链都会设置的字段，避免技能 content 读到 undefined。
++		//   关键差异：**主动技链**在 content.ts:10309-10332 会设 player/targets/cards/skill/num/multitarget/target，
++		//   而**触发技链**（content.ts:4262-4305）**不设 target** —— 手写事件时必须自己补。
++		next.skill = copied;
++		next.num = (typeof event.num === "number" ? event.num : 0);
++		next.multitarget = !!info.multitarget;
++		if (info.forceDie) next.forceDie = true;
++		if (info.forceOut) next.includeOut = true;
+ 		next.setContent(info.content);
+ 		if (get.itemtype(event.targets) == "players") {
+ 			next.targets = event.targets.slice(0);
+ 			// yomiJietouV43：引擎原生流程会顺带设 `event.target`（单目标技能尤其依赖它），
+ 			//   我方手动建事件时漏了 → 实机崩溃：sb/skill.js:6456 Cannot read 'canUse' of undefined（离间）。
+-			next.target = event.target || next.targets[0];
++			next.target = event.target || next.targets[next.num || 0];
+ 		}
+ 		if (get.itemtype(event.cards) === "cards") next.cards = event.cards.slice(0);
+ 		if ("cost_data" in event) next.cost_data = event.cost_data;
