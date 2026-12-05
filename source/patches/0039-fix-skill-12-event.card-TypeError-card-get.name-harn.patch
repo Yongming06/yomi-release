@@ -1,7 +1,7 @@
 From f915ce359bd993f9753f67c5df926b430f8eb406 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Fri, 9 Oct 2026 00:11:09 +0800
-Subject: [PATCH 039/150] =?UTF-8?q?fix(skill):=20=E5=85=A8=E5=8C=85=2012?=
+Subject: [PATCH 039/350] =?UTF-8?q?fix(skill):=20=E5=85=A8=E5=8C=85=2012?=
  =?UTF-8?q?=20=E5=A4=84=20event.card=20=E5=8F=96=E5=80=BC=E8=A1=A5?=
  =?UTF-8?q?=E5=88=A4=E7=A9=BA=EF=BC=88=E4=BF=AE=E5=AE=9E=E6=9C=BA=20TypeEr?=
  =?UTF-8?q?ror=EF=BC=9A=E6=8A=80=E8=83=BD=E4=BC=A4=E5=AE=B3=E6=97=A0=20car?=

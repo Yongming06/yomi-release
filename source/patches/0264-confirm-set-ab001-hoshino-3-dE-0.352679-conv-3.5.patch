@@ -1,0 +1,28 @@
+From e39d24a651f3aa7fdac8a974ba3ba0159ded707d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 16:55:04 +0800
+Subject: [PATCH 264/350] =?UTF-8?q?confirm-set(ab001-hoshino):=20=E8=BD=AC?=
+ =?UTF-8?q?=E6=AD=A3=20=E2=80=94=E2=80=94=20=E9=97=A8=E6=A7=9B=203=20?=
+ =?UTF-8?q?=E7=A1=AE=E8=AE=A4=E9=9B=86=E9=80=9A=E8=BF=87=E5=8F=8C=E5=BA=95?=
+ =?UTF-8?q?=E7=BA=BF=EF=BC=88dE=3D+0.352679,=20conv=3D+3.5=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9c8f20721..9044022cf 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1328,7 +1328,7 @@ function makeYanti(id) {
+ 				// 换来的护甲是**临时**的：满血（≥5）时不想用，除非手上有两张低价值牌顺便换
+ 				order(card, player) {
+ 					if (!player) return 1;
+-					if (player.hp >= 3) { // [AB-001 确认集 B 臂候选] 复原候选 3（复测用；基线=5），2026-11-13
++					if (player.hp >= 3) { // [AB-001 确认集转正 2026-11-13] 门槛 3 —— 确认集 A/B 双底线通过：ΔE=+0.352679、折算胜场差=+3.5（参考格剔除），low_power 解除
+ 						const low = player.getCards("h").filter(c => (get.value(c, player) || 1) <= 4).length;
+ 						return low >= 2 ? 2 : 0;
+ 					}

@@ -1,0 +1,29 @@
+From 16b38c5bec6fb03d01af85da850a3a65b32c8f12 Mon Sep 17 00:00:00 2001
+From: lead <lead@local>
+Date: Fri, 13 Nov 2026 10:19:48 +0800
+Subject: [PATCH 251/350] =?UTF-8?q?revert(ab001):=20AB-001=20=E7=AC=AC=201?=
+ =?UTF-8?q?=20=E6=96=B9=E5=90=91=E8=AF=81=E5=90=A6=E5=9B=9E=E6=BB=9A=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20=E5=A7=90=E5=A4=B4=20ai.order=20100?=
+ =?UTF-8?q?=E2=86=9299=EF=BC=88=CE=94E=5FAB=3D=E2=88=920.046875=20?=
+ =?UTF-8?q?=E2=89=A4=20=E2=88=920.03=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index a9573d218..922c301b1 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5864,7 +5864,7 @@ const skillsBatch03 = {
+ 		// yomiJietouAi：主动技的 AI 由 ai.order（越大越优先）+ ai.result（收益估值）决定；
+ 		// 不配的话 AI 基本不会主动发动，自动对局里就永远看不到复制技能的行为。
+ 		ai: {
+-			order: 100, // [AB-001 B 臂] 99 → 100：本臂唯一代码变更（首方向 order+1，diff 仅此一行）
++			order: 99, // [AB-001 第 1 方向已证否回滚] 100 → 99（2026-11-13，ΔE_AB=−0.046875）
+ 			result: { player: 1 },
+ 		},
+ 		// yomiJietouV56（P2 修复 · 取消可回滚）：代价改由**引擎**在出牌链收（本行起覆盖上面的 filterCard:false/selectCard:0，

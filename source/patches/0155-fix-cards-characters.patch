@@ -1,0 +1,206 @@
+From 59e1bad77a5aaa6ee1841616f6b6a1ded42dbd55 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 14:05:39 +0800
+Subject: [PATCH 155/350] =?UTF-8?q?fix(cards+characters):=20=E5=93=8D?=
+ =?UTF-8?q?=E5=BA=94=E7=89=8C=E5=88=A4=E5=AE=9A=E6=94=B9=E4=B8=BA=E3=80=8C?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=E7=9B=AE=E7=9A=84=E3=80=8D=EF=BC=9B=E5=B7=B4?=
+ =?UTF-8?q?=E5=B7=B4=E6=89=98=E6=96=AF=E4=BF=AE=E6=95=B4=E6=9C=9F=E9=97=B4?=
+ =?UTF-8?q?=E9=94=81=E5=AE=9A=E6=8A=80=E5=A4=B1=E6=95=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+【事不过三 · 响应牌判定（创作者 2026-10-30 定义）】
+判据 = 使用/打出那一刻的目的就是响应：
+1) 窗口判据 yomiSgbIsRespondWindow 补上 `type === "dying"`（求桃窗口）
+   ⇒ 别人濒死出【桃】【酒】计入；自己回合内自摸自用【桃】不计入；自己濒死自救计入
+   （【酒】确有 savable：card/extra.js:74，自己濒死可用）
+2) useCard1 判据从「牌名白名单」改为 `event._yomi_sgb_respond === true`：
+   灰流丽之笑 / 接着奏乐接着舞 / 限一锁鸟 / 死亡是凉爽的夏夜 / 给主公道喜
+   在各自技能的 `player.useCard(...)` 上打标记 ⇒ 只有「为响应而用」才算
+   （锁鸟、给主公道喜的 enable 也为真，按名字计会把平时主动使用误算成响应）
+3) 不计入：奥秘（后发制人）、应对（使用时机＝暗置那一刻）、三军听令自身
+   （它不是为响应而用；但它逼出的【杀】→【闪】等响应照常计入）
+
+【巴巴托斯 · 高天（锁定技光环）】
+引擎 rest 会把修整角色重新 add 回 game.players 并只写 _status._rest_return，
+所以 hasPlayer(..., includeOut=true) 仍为真 ⇒ 光环照常限制全场（创作者实机：
+被「死亡是凉爽的夏夜」送进修整后，雷杀依旧指不到目标）。
+改为：找到光环主人后先查 _status._rest_return[owner.playerid]，修整期间直接失效。
+
+校验：selfcheck 六件套全过（自测 196/0）；probe_skills 真实引擎全绿。
+---
+ apps/core/card/yomi_pack_crossover.js         |  4 +-
+ apps/core/card/yomi_pack_meme.js              |  2 +-
+ apps/core/card/yomi_pack_sanguo.js            | 57 ++++++++++++++++++-
+ .../core/character/yomi_char_genshin/skill.js | 12 +++-
+ 4 files changed, 68 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 34033b876..de1d23cce 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -1441,7 +1441,7 @@ export default {
+ 					// 结算前清空名单：card content 会逐目标累加进去，
+ 					//   被【无懈可击】的目标不执行 content ⇒ 不进名单。
+ 					_status.yomi_xianyi_targets = [];
+-					await current.useCard(ownCard, allTargets);
++					await current.useCard(ownCard, allTargets).set("_yomi_sgb_respond", true);
+ 				}
+ 			},
+ 		},
+@@ -1727,7 +1727,7 @@ export default {
+ 					return;
+ 				}
+ 				// 真实使用这张牌：卡 content 内部完成 `cancel()` 与弃牌
+-				await holder.useCard(ownCard, holder);
++				await holder.useCard(ownCard, holder).set("_yomi_sgb_respond", true);
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index e25c36958..ed0e65253 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -303,7 +303,7 @@ export default {
+ 				// 观察者只置窗；效果在卡的 content（无懈可击挡得住）
+ 				player.storage.yomi_siwang_window = { target, dying: trigger };
+ 				try {
+-					await player.useCard(ownCard, target);
++					await player.useCard(ownCard, target).set("_yomi_sgb_respond", true);
+ 				} finally {
+ 					delete player.storage.yomi_siwang_window;
+ 				}
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 5b92b5a2c..f017cc549 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -62,6 +62,21 @@ export const type = "card";
+  *      也不要用假牌对象去探 `filterCard`（内部走 autoViewAs/cardRespondable，必抛）。
+  */
+ const YOMI_SGB_SKILL = "yomi_caoshibingfa_shibuguosan_skill";
++/**
++ * 「响应型」牌白名单（2026-10-30 创作者要求纳入事不过三计数）
++ *   这两张不是标准 `chooseToRespond` / `respondShan` 窗口的牌：
++ *     · 灰流丽之笑：`notarget` 反制牌，在「效果发动时」由自己的技能从手牌打出；
++ *     · 接着奏乐接着舞：`enable: false`，由观察者技能 `player.useCard()` 主动打出。
++ *   两者都会产生 **useCard 事件**，所以在 `useCard1` 上统一计数/封锁。
++ */
++const YOMI_SGB_RESPOND_CARDS = [
++	// 已打 `_yomi_sgb_respond` 标记的「响应型」牌（仅作文档索引，判据看标记不看名字）
++	"yomi_huiliuli_zhixiao", // 灰流丽之笑：别人摸牌时反制（gainBefore）
++	"yomi_jiezhe_zouyue", // 接着奏乐接着舞：判定/被指定时响应
++	"yomi_xianyi_suoniao", // 限一锁鸟：响应别人摸牌（drawAfter）
++	"yomi_siwang_shiliangshuang", // 死亡是凉爽的夏夜：响应别人濒死（dying）
++	"yomi_gezhugong_daoxi", // 给主公道喜：响应受伤（damageEnd）
++];
+ 
+ /** 场上所有装备着本卡的角色（卡离场 → 技能移除 → 状态自动清空） */
+ function yomiSgbHolders() {
+@@ -84,7 +99,9 @@ function yomiSgbIsRespondWindow(ev) {
+ 		return true;
+ 	}
+ 	const t = ev.type;
+-	if (typeof t === "string" && (t.startsWith("respond") || t === "wuxie")) {
++	// `dying` = 求桃窗口（content.ts:12409 起，filterCard = lib.filter.cardSavable）
++	//   ⇒ 别人濒死你出【桃】/【酒】算响应；自己回合内对自己出【桃】不在窗口里 ⇒ 不算 ✓
++	if (typeof t === "string" && (t.startsWith("respond") || t === "wuxie" || t === "dying")) {
+ 		return true;
+ 	}
+ 	return !!ev.respondTo;
+@@ -726,7 +743,7 @@ export default {
+ 				//   无懈只能取消那张空 content ⇒ 效果照旧（用户实报）。
+ 				player.storage.yomi_zouyue_window = { mode: isUseCard ? "useCard" : "addJudge", trigger: trigger };
+ 				try {
+-					await player.useCard(ownCard, player);
++					await player.useCard(ownCard, player).set("_yomi_sgb_respond", true);
+ 				} finally {
+ 					delete player.storage.yomi_zouyue_window;
+ 				}
+@@ -960,7 +977,7 @@ export default {
+ 				// ⚠️ 也不能用 `addTempSkill(…, { player: ["phaseBegin","phaseEnd"] })` 关窗：
+ 				//   到期点与技能自己的触发点相同 ⇒ 引擎先跑到期循环卸技能、之后才收集钩子
+ 				//   （gameEvent.ts:585-626）⇒ 关窗技能的 content 永远轮不到执行。
+-				await player.useCard(ownCard, player);
++				await player.useCard(ownCard, player).set("_yomi_sgb_respond", true);
+ 			},
+ 		},
+ 
+@@ -1185,6 +1202,8 @@ export default {
+ 					//   计数统一用「窗口结束 + event.responded」，不再用 respond 事件（会漏且会双计）。
+ 					"phaseBegin",
+ 					// Begin 只用于「封锁期否决窗口」；After 用于计数/询问
++					// 响应型牌的「使用」（见 YOMI_SGB_RESPOND_CARDS）
++					"useCard1",
+ 					"chooseToRespondBegin",
+ 					"chooseToRespondAfter",
+ 					"chooseToUseBegin",
+@@ -1206,6 +1225,13 @@ export default {
+ 					case "useCard1":
+ 						// 「使用响应牌」只认【无懈可击】；【杀】【闪】等的「打出」走 respond
+ 						return !!(event.card && event.card.name === "wuxie");
++					case "useCard1":
++						// ★ 判据 = **「那一刻的目的是响应」**（创作者 2026-10-30 定义）：
++						//   不走标准响应窗口、但由响应型技能在反应时机打出的牌，
++						//   在它们的 `useCard` 事件上打 `_yomi_sgb_respond` 标记。
++						//   为什么不用牌名白名单：限一锁鸟 / 给主公道喜 的 `enable` 也为 true，
++						//   按名字计会把「平时主动使用」也误算成响应。
++						return event._yomi_sgb_respond === true;
+ 					case "chooseToRespondBegin":
+ 					case "chooseToUseBegin": {
+ 						const st0 = player.storage["yomi_caoshibingfa_shibuguosan_skill"] || {};
+@@ -1301,6 +1327,31 @@ export default {
+ 					return;
+ 				}
+ 
++				// —— 响应型牌（灰流丽之笑 / 接着奏乐接着舞）：在使用时计数，第 4 次可取消 ——
++				if (tname === "useCard1") {
++					if (st.lock.respond) {
++						// 封锁期：本回合已封锁 → 直接作废这次使用（牌已离手，进弃牌堆）
++						trigger.cancel();
++						game.log(player, "【事不过三】本回合响应已被封锁，该响应牌白出");
++						return;
++					}
++					st.count.respond++;
++					if (st.count.respond >= 4) {
++						const yes = await player
++							.chooseBool(`【事不过三】本回合第 ${st.count.respond} 次「使用或打出响应牌」，是否取消之？`)
++							.set("ai", () => {
++								const src = trigger.player;
++								return !!src && src !== player && get.attitude(player, src) < 0;
++							})
++							.forResult();
++						if (yes.bool) {
++							st.lock.respond = true;
++							trigger.cancel();
++							game.log(player, "【事不过三】取消了本回合第 4 次「使用或打出响应牌」，本回合此类效果不再生效");
++						}
++					}
++					return;
++				}
+ 				if (tname === "chooseToRespond" || tname === "chooseToUse") {
+ 					// ⓿ 封锁期：窗口**还没结束**（Begin 阶段）→ 直接把 filterCard 封死
+ 					//   ⇒ 没有任何合法牌 ⇒ 引擎自动跳过，**弹窗根本不出现**（创作者 2026-10-30 要求）
+diff --git a/apps/core/character/yomi_char_genshin/skill.js b/apps/core/character/yomi_char_genshin/skill.js
+index 4061752ba..a89187397 100644
+--- a/apps/core/character/yomi_char_genshin/skill.js
++++ b/apps/core/character/yomi_char_genshin/skill.js
+@@ -661,7 +661,17 @@ const skills = {
+ 				//   而 die 第 1 步（content.ts:12499-12510）已把主人标记 dead 并移出 game.players
+ 				//   → 主人那条「自己阵亡时收回」的路径其实是**死代码**。
+ 				//   includeOut=true：只排除真正被移出 game.players 的死者（被移出游戏但没死的仍算在场）。
+-				if (!game.hasPlayer(current => current.hasSkill("yomi_barbatos_gaotian"), true)) {
++				// ★★ 2026-10-30 修复：**主人处于「修整/休整」状态时光环必须失效**。
++				//   引擎 `rest` 的 content（content.ts:12705-12730）会把修整角色重新 add 回
++				//   `game.players` 并只写 `_status._rest_return[playerid]` —— 所以
++				//   `hasPlayer(..., includeOut=true)` 仍然为真 ⇒ 旧判据认为"主人在场"，
++				//   锁定技照常限制全场（创作者实机：用「死亡是凉爽的夏夜」让他修整后，
++				//   我的雷杀依旧指不到目标）。修整期间锁定技应整体不生效。
++				const owner = game.filterPlayer2(true).find(current => current.hasSkill("yomi_barbatos_gaotian"));
++				if (!owner) {
++					return;
++				}
++				if (_status._rest_return && _status._rest_return[owner.playerid]) {
+ 					return;
+ 				}
+ 				// target = 被指定的角色，同时也是本载体技能的持有者

@@ -1,0 +1,132 @@
+From 09f13e254c7c81d70ca198b2673e7262ce7559ce Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 00:20:31 +0800
+Subject: [PATCH 195/350] =?UTF-8?q?fix(devtools):=20=E5=83=B5=E6=8C=81?=
+ =?UTF-8?q?=E5=B1=80=E5=90=8E=E6=89=B9=E6=AC=A1=E9=9D=99=E9=BB=98=E5=81=9C?=
+ =?UTF-8?q?=E4=BD=8F=EF=BC=88stagnant=20=E6=BC=8F=E8=BF=9B=20forceRestart?=
+ =?UTF-8?q?=EF=BC=89+=20=E8=87=AA=E6=84=88=E5=B0=B1=E7=BB=AA=E5=88=A4?=
+ =?UTF-8?q?=E6=8D=AE=E6=81=92=E5=81=87?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) _yomi_devtools.js
+   · ensureIngame() 的「已在局内」短路会把**仍存活的僵持对局**当成还在跑 → 直接 return
+     ⇒ batchMain 收尾 running=false，无定时器接续（实测：第 1/20 局后报告 6 分钟零增长、零报错）
+   · st.forceRestart 补 stagnant，僵持局结束即强制重开下一局
+   · 僵持签名扩为 存活/血量/手牌/game.round/当前回合角色/当前事件，窗口 120s→150s
+     （旧签名在 8 人身份场 3/3 局误判僵持，而 _yomi_damage_log.txt 逐条有伤害 = 假僵持）
+
+2) _yomi_selfheal.js
+   · 判据里的 game.chooseToUse 不是引擎成员（全库只有 _status.event.name === "chooseToUse" 的字符串比较）
+     ⇒ 与 checkFile/getFileList 同类坑，恒假；健康对局里 8 次连判「未就绪」并打噪音
+   · 改为与 _yomi_devtools.js 的 ready() 同一判据：lib.config+lib.skill+lib.card+game+_status+ui
+
+验证：node --check 通过；selfcheck 八件套 全过；实机 HMR 重载后批次按 loadState 续跑并自动推进到第 2 局
+---
+ apps/core/_yomi_devtools.js | 31 ++++++++++++++++++++++++++-----
+ apps/core/_yomi_selfheal.js | 20 ++++++++++++--------
+ 2 files changed, 38 insertions(+), 13 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 4a73d0ed3..bd8ac54a7 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -551,18 +551,37 @@ try {
+ 		const perMatchMax = 4 * 60 * 1000; // ① 单局上限 4 分钟（原来 9 分钟，遇僵持纯浪费 ✗）
+ 		let errCount = st.errBase;
+ 		let lastErrCheck = 0;
+-		// ② 僵持检测：存活人数与「全体血量之和」连续 120 秒不变 → 判定僵持，提前重开 ✓
++		// ② 僵持检测（**2026-11-03 lead 改采样口径**）：旧签名只有「存活数 + 全体血量之和」，
++		//   实测 8 人身份场里 AI 常常一两分钟没人掉血 ⇒ **每局都被判「僵持」、120s 就砍**（3/3 局 stagnant、
++		//   8 人全存活）；而 `_yomi_damage_log.txt` 证明这些局一直在合法出牌/造成伤害 ⇒ 是**假僵持**，
++		//   样本退化成「每局只看 2 分钟」，满死/死亡/胜负分支根本没机会被覆盖。
++		//   新签名纳入「手牌总数 / 轮数(game.round) / 当前回合角色 / 当前事件」：真推进（抽牌、出牌、换人、
++		//   换事件）任一变化都会刷新计时；只有**真的原地不动**（AI 重试死循环 / 界面卡住）才判僵持。
++		const stagnantSig = () => {
++			try {
++				const ps = game.players || [];
++				const alive = ps.filter(p => p && !(typeof p.isDead === "function" && p.isDead()));
++				const hp = ps.reduce((a, p) => a + (p.hp || 0), 0);
++				const hand = alive.reduce((a, p) => a + p.countCards("h"), 0);
++				const round = typeof game.round === "number" ? game.round : 0;
++				const cur = (_status && _status.currentPhase && _status.currentPhase.name) || "-";
++				const ev = (_status && _status.event && _status.event.name) || "-";
++				return alive.length + "/" + hp + "/" + hand + "/" + round + "/" + cur + "/" + ev;
++			} catch (e) {
++				return aliveCount() + "/" + (game.players || []).reduce((a, p) => a + (p.hp || 0), 0);
++			}
++		};
+ 		let stagnantSince = Date.now();
+ 		let lastSig = "";
+ 		while (Date.now() - mt < perMatchMax) {
+ 			enableAuto();
+ 			try {
+-				const sig = aliveCount() + "/" + game.players.reduce((a, p) => a + (p.hp || 0), 0);
++				const sig = stagnantSig();
+ 				if (sig !== lastSig) {
+ 					lastSig = sig;
+ 					stagnantSince = Date.now();
+-				} else if (Date.now() - stagnantSince > 120000) {
+-					await appendText(REPORT, "    ⏸ 僵持 120 秒（存活与血量均无变化）→ 提前结束本局 ✓\n");
++				} else if (Date.now() - stagnantSince > 150000) {
++					await appendText(REPORT, "    ⏸ 僵持 150 秒（存活/血量/手牌/轮数/回合角色/事件全无变化）→ 提前结束本局 ✓\n");
+ 					why = "stagnant";
+ 					break;
+ 				}
+@@ -938,7 +957,9 @@ try {
+ 			return;
+ 		}
+ 		// 本局是「报错跳过」→ 下一局强制重开（不沿用当前对局状态）
+-		if (why === "error-skip" || why === "timeout") st.forceRestart = true;
++		// 2026-11-02（lead 补）：僵持局（stagnant）也必须强制重开 —— 否则 ensureIngame 会把"仍然存活的僵持对局"
++		//   当成还在跑、直接 return true ⇒ 批次静默停住（实测：本页 1/20 局之后 6 分钟零增长）。
++		if (why === "error-skip" || why === "timeout" || why === "stagnant") st.forceRestart = true;
+ 		// ⚠️ 不用 game.reloadCurrent()：它会把 continue_name 覆盖成「本局武将」，轮换就失效了
+ 		await ensureIngame(st, "下一局");
+ 		running = false;
+diff --git a/apps/core/_yomi_selfheal.js b/apps/core/_yomi_selfheal.js
+index 9e34f9fc2..a301e4f93 100644
+--- a/apps/core/_yomi_selfheal.js
++++ b/apps/core/_yomi_selfheal.js
+@@ -12,9 +12,10 @@
+  *
+  * 行为（严格受限，宁可不动也不误伤）：
+  *   · 只在 `sessionStorage["_yomi_auto_batch"]` 存在**且未完成**（done < total）时工作；
+- *   · 只有「引擎模块没起来」才算异常：判据 = lib.skill + lib.card + game.chooseToUse + game.getFileList
+- *     + game.checkFile 全在（2026-11-02 改：旧判据 `game.players.length > 0` 只在**对局中**成立，
+- *     批次进行中页面停在主菜单时会被误判成「引擎坏了」→ 每次重载后一进菜单又被刷，连烧 6 次，见 §事故）；
++ *   · 只有「引擎模块没起来」才算异常：判据 = lib.config + lib.skill + lib.card + game + _status + ui 全在
++ *     （2026-11-03 修：`game.checkFile` / `game.getFileList` / `game.chooseToUse` 在引擎里**都不是成员**
++ *     ⇒ 历次判据恒为 false，健康对局也一直记账刷屏。现与 `_yomi_devtools.js` 的 ready() 同一判据，
++ *     主菜单与对局中均为 true，只有模块没加载完才 false）；
+  *   · 页面加载后 45s 内一律不判（冷启动 Vite 现场转换实测 60s+）；
+  *   · 连续异常 2 次才重载，退避 **2s / 6s / 15s**，**最多 3 次**；之后只告警不再重载（避免死循环刷屏）；
+  *   · 引擎恢复就绪后立刻把计数清零；
+@@ -29,7 +30,7 @@
+  * ==========================================================================*/
+ // ⚠️ 必须 import：`window.lib` 只在 dev 态才挂（library/index.js:14968-14972），
+ //    与 _yomi_probe.js 同一个坑（见 _Docs/自动化测试基建交接.md §5.8）。
+-import { lib, game } from "noname";
++import { lib, game, _status, ui } from "noname";
+ 
+ (function () {
+ 	"use strict";
+@@ -54,10 +55,13 @@ import { lib, game } from "noname";
+ 
+ 	function engineReady() {
+ 		try {
+-			// 【2026-11-02 二次修正】`game.getFileList` / `game.checkFile` 在引擎里只是**未实现的类字段**
+-			//   （noname/game/index.js:3196/3236 `checkFile;` `getFileList;`，真实 API 是 game.promises.checkFile）
+-			//   ⇒ 旧判据恒为 false，健康对局里也会一直记账刷屏。只认"引擎模块齐"这一条。
+-			return !!(lib && lib.skill && lib.card && game && typeof game.chooseToUse === "function");
++			// 【2026-11-03 lead 修·真因】旧判据 `typeof game.chooseToUse === "function"` 也是**恒假**的：
++			//   引擎里没有 game.chooseToUse 这个成员（全库只有 `_status.event.name === "chooseToUse"` 的字符串
++			//   比较，没有任何 `game.chooseToUse = fn`）⇒ 健康对局里每 15s 记一次「未就绪」，8 次后刷一条
++			//   「连续 N 次仍未就绪，已停止自动重载」（实测 2026-11-02 23:57 一整轮、每局都中）。
++			//   现改为与 `_yomi_devtools.js` 的 ready() **完全同一判据**（引擎模块 + 引擎状态 + UI 都在）：
++			//   主菜单/对局中都为 true，只有「模块没加载完」才 false。
++			return !!(lib && lib.config && lib.skill && lib.card && game && _status && ui);
+ 		} catch (e) {
+ 			return false;
+ 		}

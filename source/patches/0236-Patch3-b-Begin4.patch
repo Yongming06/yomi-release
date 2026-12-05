@@ -1,0 +1,61 @@
+From 5398e738a40fc8584214f2855500989bd2dc6e6c Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 23:34:15 +0800
+Subject: [PATCH 236/350] =?UTF-8?q?Patch3-b:=20=E6=B4=AA=E5=88=BB/?=
+ =?UTF-8?q?=E7=87=95=E4=BD=93=E5=87=8F=E5=8D=8A/=E6=97=A0=E8=99=9A=20?=
+ =?UTF-8?q?=E4=B8=89=E5=A4=84=E4=B9=98=E9=99=A4=E5=BD=92=E4=BD=8D=E5=88=B0?=
+ =?UTF-8?q?=20Begin4=20=E4=B9=98=E9=99=A4=E5=8C=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- yomi_ba_hongke_buff（skill.js:189）：damageBegin3 → damageBegin4，priority -1（火伤×2）
+- makeYanti 的 "<id>_half"（skill.js:1338）：damageBegin3 → damageBegin4，priority -1（有临时护甲的属性伤害÷2，向下取整）
+- yomi_ba_wuxu（skill.js:5626）：本来就在 damageBegin4，补 priority -1（独立乘区 = round((1+(X+1)/3)×Y)）
+- 依据：priority 降序排序（gameEvent.ts:424/426/573）⇒ 值大先跑，故乘除用负 priority 才能排在 priority 0 的加减之后
+- 约束：这三处 content 都是同步的（无 await）。带判定（await judge）的乘除不得搬进 damageBegin4 ——
+  content.ts:12059 的 event.trigger("damageBegin4") 没有 await（Begin1/2/3 都有），官方 Begin4 技能
+  （如 dcsantou collab/skill.js:9125）也都是先同步改 trigger 再 await ⇒ 该阶段的设计前提是同步生效
+---
+ apps/core/character/yomi_char_ba/skill.js | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 7eff54dfa..bd7b4f7dd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -187,7 +187,10 @@ const skills = {
+ 		silent: true,
+ 		forced: true,
+ 		popup: false,
+-		trigger: { source: "damageBegin3" },
++			// 【Patch3-b · 乘除区】damageBegin3 → damageBegin4，并用负 priority 排在同阶段的「加减」（priority 0）之后。
++			//   排序证据：gameEvent.ts:424/426/573 降序 ⇒ priority 越大越先跑。
++			priority: -1,
++			trigger: { source: "damageBegin4" },
+ 		filter(event, player) {
+ 			// 来源全部阵亡后失效（死亡不会触发 onremove，这里按存活来源判断，子代理复核 medium 项）
+ 			if (!(player.storage.yomi_ba_hongke_sources || []).some(s => s.isAlive())) return false;
+@@ -1335,7 +1338,9 @@ function makeYanti(id) {
+ 			silent: true,
+ 			forced: true,
+ 			popup: false,
+-			trigger: { player: "damageBegin3" },
++			// 【Patch3-b · 乘除区】同上：÷2 搬到 damageBegin4，priority -1（speed 在加减之后）
++			priority: -1,
++			trigger: { player: "damageBegin4" },
+ 			filter(event, player) {
+ 				return player.hujia > 0 && !!event.nature;
+ 			},
+@@ -5627,7 +5632,10 @@ const skillsBatch03 = {
+ 		forced: true,
+ 		locked: true,
+ 		// 加算类技能都在 damageBegin3 改 num；这里用更晚的 damageBegin4 做「独立乘区」
+-		trigger: { source: "damageBegin4" },
++			// 【Patch3-b · 乘除区】已在 damageBegin4，补 priority -1：
++			//   damageBegin4 里的顺序是「乘除(-1) → 绝对覆写(-2) → 归一化(-100)」，本技能属乘除。
++			priority: -1,
++			trigger: { source: "damageBegin4" },
+ 		filter(event, player) {
+ 			return event.num > 0;
+ 		},

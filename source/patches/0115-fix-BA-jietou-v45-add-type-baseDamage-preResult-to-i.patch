@@ -1,7 +1,7 @@
 From d57735fdc19ed523b71b7332095d8006c49b614d Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:40:01 +0800
-Subject: [PATCH 115/150] fix(BA): jietou v45 - add type/baseDamage/preResult
+Subject: [PATCH 115/350] fix(BA): jietou v45 - add type/baseDamage/preResult
  to inner event
 
 ---

@@ -1,0 +1,83 @@
+From 994c18e09f61ee9368958c5536205d1b53c338ae Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 16:03:40 +0800
+Subject: [PATCH 160/350] =?UTF-8?q?chore(debug):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=E5=8A=A0=E6=8E=A7=E5=88=B6=E5=8F=B0=E8=AF=8A?=
+ =?UTF-8?q?=E6=96=AD=E6=97=A5=E5=BF=97=EF=BC=88SGB-filter=20/=20SGB-conten?=
+ =?UTF-8?q?t=EF=BC=89+=20devtools=20=E6=9A=B4=E9=9C=B2=E8=A1=A5=E4=B8=81?=
+ =?UTF-8?q?=E5=9B=9E=E6=BB=9A=E4=B8=BA=E8=B5=8B=E5=80=BC=E5=BD=A2=E5=BC=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 诊断日志只在 F12 控制台可见，不进游戏日志
+- devtools 的 getter 形式会让引擎往 window.get 赋值时抛错导致启动失败，已回滚为赋值
+---
+ apps/core/_yomi_devtools.js        | 16 +++++++++-------
+ apps/core/card/yomi_pack_sanguo.js | 10 +++++++---
+ 2 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 1a0938cc9..dcda00e76 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -34,13 +34,15 @@ import { lib, game, ui, get, ai, _status } from "noname";
+  * 引擎对象只在模块作用域里，`window.lib` 恒为 undefined ⇒ 永远「引擎未就绪」，批次卡在启动。
+  * 这里把引擎对象挂到 window（仅本地开发、仅 127.0.0.1），让 ready() 能正常判定。 */
+ try {
+-	if (typeof window !== "undefined" && !window.lib) {
+-		window.lib = lib;
+-		window.game = game;
+-		window.ui = ui;
+-		window.get = get;
+-		window.ai = ai;
+-		window._status = _status;
++	// ⚠️ 只做**赋值**、绝不能用 getter：引擎自己会往 window.get / window.lib 之类赋值，
++	//   访问器没有 setter ⇒ 严格模式下赋值抛 TypeError ⇒ 整个启动挂掉（2026-10-30 踩过）。
++	if (typeof window !== "undefined") {
++		if (!window.lib) window.lib = lib;
++		if (!window.game) window.game = game;
++		if (!window.ui) window.ui = ui;
++		if (!window.get) window.get = get;
++		if (!window.ai) window.ai = ai;
++		if (!window._status) window._status = _status;
+ 	}
+ } catch (e) {}
+ 
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 21f630adb..6591f7b3f 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1253,11 +1253,13 @@ export default {
+ 						//   ⚠️ 2026-10-30 踩坑：只改 content 不改 filter ⇒ ②永远进不来，
+ 						//      于是仍然落到窗口 After 才询问（实机：酒回完血才弹事不过三）。
+ 						const st0 = player.storage["yomi_caoshibingfa_shibuguosan_skill"] || {};
+-						return (
++						const r =
+ 							event._yomi_sgb_respond === true ||
+ 							!!yomiSgbWindowOfUse(event) ||
+-							!!(st0.window && !st0.window.finished)
+-						);
++							!!(st0.window && !st0.window.finished);
++						// 【临时诊断】控制台可见（F12），排查 useCard1 是否进来
++						console.log("[SGB-filter] useCard1", event.card && event.card.name, "mark=", !!event._yomi_sgb_respond, "tree=", !!yomiSgbWindowOfUse(event), "st.window=", !!(st0.window && !st0.window.finished), "=>", r);
++						return r;
+ 					}
+ 					case "chooseToRespondBegin":
+ 					case "chooseToUseBegin":
+@@ -1359,6 +1361,7 @@ export default {
+ 					// 本牌是否「为响应而使用」：①响应型技能打的标记 ②所属窗口是响应窗口（含求桃）
+ 					// ① 事件树往上找（首选）② 窗口 Begin 时记下的 `st.window`（兜底）
+ 					const win = yomiSgbWindowOfUse(trigger) || (st.window && !st.window.finished ? st.window : null);
++					console.log("[SGB-content] useCard1 进入", trigger.card && trigger.card.name, "win=", win && win.name, "count=", st.count.respond, "lock=", st.lock.respond);
+ 					if (!trigger._yomi_sgb_respond && !win) {
+ 						return;
+ 					}
+@@ -1405,6 +1408,7 @@ export default {
+ 						// ① 记录窗口：`useCard1` 里靠它判断「这张牌是为响应而用」
+ 						//   （不依赖事件树的 parent 链，2026-10-30 实测 parent 判定不可靠）
+ 						st.window = trigger;
++						console.log("[SGB-content] 记录响应窗口", trigger.name, trigger.type || "(no type)", "respondTo=", !!trigger.respondTo);
+ 						// ② 封锁期：把窗口的 filterCard 封死 ⇒ 没有任何合法牌 ⇒ 弹窗根本不出现
+ 						if (st.lock.respond) {
+ 							trigger.filterCard = () => false;

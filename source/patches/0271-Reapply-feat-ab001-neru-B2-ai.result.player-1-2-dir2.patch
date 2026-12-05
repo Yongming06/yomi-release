@@ -1,0 +1,29 @@
+From c7e6416b8681eb92259ba5cc0dfd627ef9706d92 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 20:23:09 +0800
+Subject: [PATCH 271/350] =?UTF-8?q?Reapply=20"feat(ab001-neru-B2):=20?=
+ =?UTF-8?q?=E3=80=90=E7=BB=99=E6=9C=A8=E3=80=91ai.result.player=201=20->?=
+ =?UTF-8?q?=202=EF=BC=88dir2=20=E5=8D=95=E8=A1=8C=EF=BC=8CB=20=E8=87=82?=
+ =?UTF-8?q?=E5=AE=9E=E6=B5=8B=EF=BC=89"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 0123b6e0a852a713c93bf3165011b2e97671a342.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7dadd383..aab192d51 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5607,7 +5607,7 @@ const skillsBatch03 = {
+ 				game.log(player, "的【给木】拼点获胜，摸两张牌");
+ 			}
+ 		},
+-		ai: { order: 5, result: { player: 1 } },
++		ai: { order: 5, result: { player: 2 } },
+ 	},
+ 	// 突袭：锁定技，若你于本回合中未造成伤害也未受到过伤害，你使用的伤害牌具有伤害+1。
+ 	yomi_ba_tuxi: {

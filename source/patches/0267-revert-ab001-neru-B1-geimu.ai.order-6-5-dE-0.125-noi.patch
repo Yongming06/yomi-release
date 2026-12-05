@@ -1,0 +1,28 @@
+From 96118e9bf9987ce70b4efc8dadd150024e326c00 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 17:36:16 +0800
+Subject: [PATCH 267/350] =?UTF-8?q?revert(ab001-neru-B1):=20=E8=AF=81?=
+ =?UTF-8?q?=E5=90=A6=E5=9B=9E=E6=BB=9A=20=E2=80=94=E2=80=94=20geimu.ai.ord?=
+ =?UTF-8?q?er=206->5=EF=BC=88dE=3D+0.125=20=E4=BD=86=20noise=20guard=20?=
+ =?UTF-8?q?=E5=8D=95=E6=A0=BC=E5=86=85=E5=A5=B8=201=20=E5=B1=80=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 77359fb06..4a2434b7c 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5607,7 +5607,7 @@ const skillsBatch03 = {
+ 				game.log(player, "的【给木】拼点获胜，摸两张牌");
+ 			}
+ 		},
+-		ai: { order: 6, result: { player: 1 } }, // [AB-001 neru-B1] order 5 → 6：给木是「先亮牌、对手看完再选」的信息劣势拼点，排在打牌之后会把手牌打薄再拼点 ⇒ 抬优先级让阶段初先拼点摸牌，2026-11-13
++		ai: { order: 5, result: { player: 1 } },
+ 	},
+ 	// 突袭：锁定技，若你于本回合中未造成伤害也未受到过伤害，你使用的伤害牌具有伤害+1。
+ 	yomi_ba_tuxi: {

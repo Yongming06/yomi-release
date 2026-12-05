@@ -1,0 +1,56 @@
+From 620003bfb81edcad256ad7fa025cdc02fc67b355 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 5 Nov 2026 10:53:58 +0800
+Subject: [PATCH 214/350] =?UTF-8?q?fix(dev):=20=E8=87=AA=E5=8A=A8=E5=8C=96?=
+ =?UTF-8?q?=20URL=20=E4=B8=8B=E6=8E=A5=E7=AE=A1=20confirm=EF=BC=88?=
+ =?UTF-8?q?=E6=96=B0=20profile=20=E9=A6=96=E5=90=AF=E6=A8=A1=E6=80=81?=
+ =?UTF-8?q?=E6=A1=86=E4=BC=9A=E9=98=BB=E5=A1=9E=E6=B8=B2=E6=9F=93=E8=BF=9B?=
+ =?UTF-8?q?=E7=A8=8B=EF=BC=9B=E6=AD=A3=E5=B8=B8=E6=B8=B8=E6=88=8F=E4=B8=8D?=
+ =?UTF-8?q?=E5=8F=97=E5=BD=B1=E5=93=8D=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .gitignore                  |  3 +++
+ apps/core/_yomi_devtools.js | 16 ++++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/.gitignore b/.gitignore
+index f1acf0df1..3584196db 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -57,3 +57,6 @@ apps/core/_yomi_errors.log
+ 
+ # 跑批固定武将（循环每阶段用 Set-Content 写，运行时状态，不入库；devtools 的 readText 有 try/catch 兜底）
+ apps/core/_yomi_hero.txt
++
++# 2026-11-05：自动化专用浏览器 profile（反节流用，勿入库）
++.yomi_browser_profile/
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index a07edf4d3..22be7ac6f 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -77,6 +77,22 @@ try {
+ 			console.error("[yomi] (alert) " + msg);
+ 		};
+ 	}
++	// 【2026-11-05 补】自动化页签里 `confirm` 也会**阻塞渲染进程**（模态框期间连 CDP 求值都会挂住）。
++	//   专用 profile（反节流浏览器）是全新存储，首次会弹「许可/更新」类确认 ⇒ 整页卡死。
++	//   只在**自动化 URL**（带 yomiAuto/yomiBatch）下接管为「确定」，正常游戏不受影响。
++	if (typeof window.confirm === "function" && !window.__yomiConfirmPatched && /[?&]yomi(?:Auto|Batch)=/.test(location.search)) {
++		window.__yomiConfirmPatched = true;
++		window.confirm = function (msg) {
++			try {
++				showAlertBox("【auto-confirm】" + msg);
++			} catch (e) {}
++			try {
++				appendText(REPORT, "  【页面 confirm（自动化已接管为「确定」）】" + String(msg).split("\n").slice(0, 4).join(" | ") + "\n");
++			} catch (e) {}
++			console.error("[yomi] (confirm-accepted) " + msg);
++			return true;
++		};
++	}
+ 
+ 	const REPORT = "_yomi_auto_report.txt";
+ 	const ERRLOG = "_yomi_errors.log";

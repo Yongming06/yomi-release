@@ -1,0 +1,230 @@
+From 08168e8c8f7712f0987c985eefbb6d2d3cb4450b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 4 Nov 2026 14:25:17 +0800
+Subject: [PATCH 210/350] =?UTF-8?q?feat(observability):=20=E6=8A=A5?=
+ =?UTF-8?q?=E5=91=8A=E6=89=B9=E6=AC=A1=20GUID=20=E8=A1=8C=E5=89=8D?=
+ =?UTF-8?q?=E7=BC=80=20+=20=E5=B4=A9=E6=BA=83=E8=90=BD=E7=9B=98=20+=20?=
+ =?UTF-8?q?=E5=91=BD=E4=BB=A4=E9=80=9A=E9=81=93=20guid=3D=EF=BC=88v0.19.3?=
+ =?UTF-8?q?=20G23=20Tier1=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .gitignore                  |   2 +
+ apps/core/_yomi_devtools.js | 141 +++++++++++++++++++++++++++++++++---
+ 2 files changed, 132 insertions(+), 11 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index c8778ef6f..f1acf0df1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -30,6 +30,8 @@ Thumbs.db
+ 
+ # 开发期运行产物（自动对局回归的输出，保留在磁盘但不入库）
+ apps/core/_yomi_errors.log
++# v0.19.3：挂具未捕获异常/崩溃落盘（G23 观测器，运行时文件，不入库）
++apps/core/_yomi_crash.txt
+ apps/core/_yomi_auto_report.txt
+ 
+ # 自动对局的远程命令文件
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 18b0ccb7b..926a2860c 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -86,6 +86,105 @@ try {
+ 	const sleep = ms => new Promise(r => setTimeout(r, ms));
+ 	const now = () => new Date().toISOString();
+ 
++	/* --------------- 批次 GUID（v0.19.3 观测基座 · G23 Tier 1）---------------
++	 * 背景：`_yomi_auto_report.txt` 是所有标签页、所有批次共写的单文件，行内没有归属 ⇒
++	 *   循环只能把「任何未 FINISHED 批次」当成自己的收编对象 ⇒ carryover 抢报告（G20 复验批次被吞）。
++	 * 契约（**与 `_Scripts/card_hero_loop.ps1` 同步，改一边必须改另一边**）：
++	 *   ① 每批一个 12 位十六进制 GUID；报告**每一行**前缀 `[G:<guid 前 8 位>] `；
++	 *   ② START / FINISHED / [批次] 行额外带 `guid=<完整 12 位>`；
++	 *   ③ 来源优先级：命令通道 `run N guid=…` > URL `?yomiBatch=…` > sessionStorage > 页面自生成（手动入口）；
++	 *   ④ 循环只认自己 GUID 的行（认领 / 校验 total / 判 FINISHED 全按前缀过滤）。
++	 * ⚠️ 前缀由 appendText() 唯一出口注入，40+ 处调用点不用改。
++	 * ⚠️ 不在 `_yomi_errors.log` 里写批次分界行：那个文件的写入方是引擎 console.error 通道，
++	 *   塞非报错行会污染 tools/yomi_loop_triage.py 的「===== 时间戳 =====」块切分，甚至伪造出 CODE 块（判读误报）。
++	 *   ⇒ 批次归属 = 报告前缀 + 归档目录名 + 归档里的 batch.txt。
++	 */
++	const GUID_KEY = "_yomi_batch_guid";
++	const GUID_RE = /^[0-9a-f]{8,12}$/i;
++	let BATCH_GUID = "";
++	function randomGuid() {
++		let s = "";
++		const hex = "0123456789abcdef";
++		for (let i = 0; i < 12; i++) s += hex[Math.floor(Math.random() * 16)];
++		return s;
++	}
++	function normalizeGuid(g) {
++		const s = String(g || "").trim().toLowerCase();
++		return GUID_RE.test(s) ? s : "";
++	}
++	function setBatchGuid(g) {
++		const n = normalizeGuid(g);
++		if (!n) return false;
++		BATCH_GUID = n;
++		try {
++			sessionStorage.setItem(GUID_KEY, n);
++		} catch (e) {}
++		return true;
++	}
++	function ensureBatchGuid() {
++		if (BATCH_GUID) return BATCH_GUID;
++		let g = "";
++		try {
++			g = (/[?&]yomiBatch=([0-9a-zA-Z]+)/.exec(location.search) || [])[1] || "";
++		} catch (e) {}
++		if (g && setBatchGuid(g)) return BATCH_GUID;
++		try {
++			g = sessionStorage.getItem(GUID_KEY) || "";
++		} catch (e) {}
++		if (g && setBatchGuid(g)) return BATCH_GUID;
++		setBatchGuid(randomGuid()); // 手动入口（auto_match_*.cmd / __yomiAutoMatch）自生成
++		return BATCH_GUID;
++	}
++	function guidTag() {
++		return "[G:" + ensureBatchGuid().slice(0, 8) + "] ";
++	}
++	/** 报告每一行都打 GUID 前缀（空行保持空行；已有前缀不重复打） */
++	function tagReport(text) {
++		const p = guidTag();
++		return String(text)
++			.split("\n")
++			.map(l => (l === "" || l.startsWith(p) ? l : p + l))
++			.join("\n");
++	}
++	ensureBatchGuid(); // 模块加载即定身份：连「落选 / 就绪」这类批次之前的行也有归属
++
++	/* --------------- 崩溃 / 未捕获异常落盘（v0.19.3 · G23 观测器）---------------
++	 * 事故形态：挂具某处抛错或异步链断掉 ⇒ **报告从此一行不长**，外部只能判 stuck、不知断在哪
++	 *   （2026-11-04 实机验证亲身踩到：续跑分支漏了一行 runAsLeader(true)，报告停在 [续跑]，外部零线索）。
++	 * 现在：window.onerror / unhandledrejection 各写一行到 `_yomi_crash.txt`。
++	 *   · 用**裸 fetch** + **独立文件**：不经过报告队列，避免和 appendText 的「读-改-写」互相覆盖；
++	 *   · 不进 `_yomi_auto_report.txt`：那会被 tools/scan_auto_report.py 当成报错行统计（假红）；
++	 *   · 不进 `_yomi_errors.log`：那会污染 tools/yomi_loop_triage.py 的块切分。
++	 */
++	function reportCrash(tag, msg) {
++		try {
++			const one = String(msg == null ? "" : msg).split("\n").slice(0, 4).join(" | ").slice(0, 600);
++			const line = new Date().toISOString() + " [" + tag + "] " + one + "\n";
++			const name = "_yomi_crash.txt";
++			fetch("/readFileAsText?fileName=" + name)
++				.then(r => r.json())
++				.then(j => {
++					const old = j && j.success && typeof j.data === "string" ? j.data : "";
++					return fetch("/writeFile", {
++						method: "POST",
++						headers: { "Content-Type": "application/json" },
++						body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(old + line)) }),
++					});
++				})
++				.catch(() => {});
++		} catch (e) {}
++	}
++	try {
++		window.addEventListener("error", ev => {
++			const where = (ev && ev.filename ? ev.filename : "") + ":" + (ev && ev.lineno ? ev.lineno : "?");
++			reportCrash("error", (ev && ev.message ? ev.message : "unknown") + " @ " + where);
++		});
++		window.addEventListener("unhandledrejection", ev => {
++			const r = ev && ev.reason;
++			reportCrash("unhandledrejection", r && r.message ? r.message : String(r));
++		});
++	} catch (e) {}
++
+ 	/* ---------- 文件 ---------- */
+ 	/* 【2026-11-03 lead 补·真因之二】挂具自己的文件 I/O 必须带超时：
+ 	 *   实测 vite 代理到 fs:8089 的 `/writeFile` 会 `connect ETIMEDOUT`（`.audit_tmp/vite8081.log` 07:06:04），
+@@ -222,7 +321,9 @@ try {
+ 		if (!name || typeof text !== "string" || !text) {
+ 			return;
+ 		}
+-		pendAppend.push({ name, text });
++		// 【v0.19.3】报告的每一行都带批次 GUID 前缀（唯一注入点，别在调用点手写前缀）
++		const body = name === REPORT ? tagReport(text) : text;
++		pendAppend.push({ name, text: body });
+ 		if (pendAppend.length > 2000) {
+ 			pendAppend.splice(0, pendAppend.length - 2000);
+ 		}
+@@ -1072,7 +1173,7 @@ try {
+ 		}
+ 		// ③ 代际检查：任何 await 回来后若已有更新的批次启动，立刻退出（避免旧循环覆盖新 state ✗）
+ 		const stale = () => myGen !== batchGen;
+-		await appendText(REPORT, "  [批次] total=" + st.total + " done=" + st.done + " 本页 " + now() + "\n");
++		await appendText(REPORT, "  [批次] total=" + st.total + " done=" + st.done + " guid=" + (st.guid || ensureBatchGuid()) + " 本页 " + now() + "\n");
+ 		if (!ready()) {
+ 			const ok = await bootEngine(st, "启动");
+ 			if (!ok) {
+@@ -1111,7 +1212,7 @@ try {
+ 			const spd = restoreSpeed(st); // ★ 全部跑完 → 恢复用户的游戏速度
+ 			await appendText(
+ 				REPORT,
+-				"===== AUTO MATCH FINISHED " + now() + " done " + st.done + "/" + st.total + " =====（" + spd + "）\n",
++				"===== AUTO MATCH FINISHED " + now() + " done " + st.done + "/" + st.total + " guid=" + (st.guid || ensureBatchGuid()) + " =====（" + spd + "）\n",
+ 			);
+ 			clearState();
+ 			running = false;
+@@ -1511,13 +1612,23 @@ try {
+ 				await appendText(REPORT, "  [命令] 收到 stop → 已停止批次\n");
+ 				return;
+ 			}
+-			const m = /^run\s*(\d+)?(?:\s+(\d+))?$/i.exec(line);
++			// 【v0.19.3】命令语法：`run <n> [guid=<8~12hex>] [offset=<k>]`；兼容旧写法 `run <n> <offset>`
++			const m = /^run\s*(\d+)?(.*)$/i.exec(line);
+ 			if (m) {
+ 				const want = parseInt(m[1] || "20");
+-				const offset = parseInt(m[2] || "0");
++				const tail = String(m[2] || "").trim();
++				let offset = 0;
++				let batchGuid = "";
++				const gm = /(?:^|\s)guid=([0-9a-zA-Z]+)/i.exec(tail);
++				if (gm) batchGuid = gm[1];
++				const om = /(?:^|\s)offset=(\d+)/i.exec(tail);
++				if (om) offset = parseInt(om[1]);
++				if (!gm && !om && /^\d+$/.test(tail)) offset = parseInt(tail);
+ 				clearState();
+-				await appendText(REPORT, "  [命令] 收到 run " + want + " → 启动新批次\n");
+-				window.__yomiAutoMatch(want);
++				if (batchGuid) setBatchGuid(batchGuid);
++				else ensureBatchGuid();
++				await appendText(REPORT, "  [命令] 收到 run " + want + (batchGuid ? " guid=" + batchGuid : "") + " → 启动新批次\n");
++				window.__yomiAutoMatch(want, batchGuid ? { guid: batchGuid } : undefined);
+ 				try {
+ 					const st2 = loadState();
+ 					if (st2) {
+@@ -1592,12 +1703,20 @@ try {
+ 		count = Math.max(1, parseInt(count) || 5);
+ 		const existing = loadState();
+ 		if (existing && existing.total) {
+-			console.log("[自动对局] 已有批次，继续");
++			// 续跑：GUID 以批次状态为准（状态里没记的老批次补记一次）
++			if (existing.guid) setBatchGuid(existing.guid);
++			else {
++				existing.guid = ensureBatchGuid();
++				saveState(existing);
++			}
++			console.log("[自动对局] 已有批次，继续 guid=" + existing.guid);
+ 			return runAsLeader(opts.verbose !== false);
+ 		}
+-		const st = { total: count, done: 0, t0: Date.now() };
++		if (opts.guid) setBatchGuid(opts.guid);
++		const guid = ensureBatchGuid();
++		const st = { total: count, done: 0, t0: Date.now(), guid: guid };
+ 		saveState(st);
+-		await appendText(REPORT, "\n===== AUTO MATCH START " + now() + " target " + count + " matches =====\n");
++		await appendText(REPORT, "\n===== AUTO MATCH START " + now() + " target " + count + " matches guid=" + guid + " =====\n");
+ 		let packKeys = "?";
+ 		try {
+ 			packKeys = Object.keys(lib.characterPack || {}).join(",");
+@@ -1628,7 +1747,7 @@ try {
+ 	} else if (existing && existing.total) {
+ 		console.log("[自动对局 v6] 续跑批次 done=" + existing.done + "/" + existing.total);
+ 		// 2026-11-02：续跑步也要在报告里留痕（一眼看出「这批是谁在接着跑」）
+-		void appendText(REPORT, "  [续跑] 页面重载后接着跑 done=" + (existing.done || 0) + "/" + existing.total + "\n");
++		void appendText(REPORT, "  [续跑] 页面重载后接着跑 done=" + (existing.done || 0) + "/" + existing.total + " guid=" + (existing.guid || ensureBatchGuid()) + "\n");
+ 		runAsLeader(true);
+ 	} else {
+ 		console.log("[自动对局 v6] 就绪：__yomiAutoMatch(20)；诊断 __yomiSnapshot()；中止 __yomiAutoStop()");

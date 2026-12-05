@@ -1,7 +1,7 @@
 From fdda180e123edf6e91066b78d25c3911201129f6 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:52:35 +0800
-Subject: [PATCH 118/150] fix(BA): jietou v48 - drop next.type=card (caused
+Subject: [PATCH 118/350] fix(BA): jietou v48 - drop next.type=card (caused
  wuxie trigger crash)
 
 ---

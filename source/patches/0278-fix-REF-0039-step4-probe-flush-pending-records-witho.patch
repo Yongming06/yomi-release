@@ -1,0 +1,31 @@
+From fa53b6d0cebff9e7d2c9ba147422571e8fd381c5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 03:35:30 +0800
+Subject: [PATCH 278/350] fix(REF-0039 step4/probe): flush pending records
+ without enabled() gate
+
+- :312 gate removed: stop_guard turns state reads into null under stopped pages,
+  which made pagehide-parked records never flush
+- guarded by localStorage.getItem(KEY_PENDING) so it is a no-op when nothing pending
+- flushPending only reads + appends endgame.jsonl (no cur/batch creation)
+node --check: PASS   diff: +4/-1
+---
+ apps/core/_yomi_endgame_probe.js | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+index a1f9fefa2..677c9e343 100644
+--- a/apps/core/_yomi_endgame_probe.js
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -309,7 +309,10 @@ import { lib, game, get, ui, _status } from "noname";
+ 		window.addEventListener("pagehide", () => flushAll(true));
+ 		window.addEventListener("beforeunload", () => flushAll(false));
+ 		// 上一局卸载时暂存的记录：本页一挂上就补写（幂等去重）
+-		if (enabled()) void flushPending();
++		// ★ REF-0039 ④(2026-11-14)：脱 enabled() 门控 —— 停止态下 stop_guard 把读拦成 null 会让
++		//   上一局 pagehide 暂存的记录永不补写（挂起即丢失）。flushPending 只 read + append
++		//   endgame.jsonl，不建 cur、不开局，故无条件补写安全（有真实暂存才动作）。
++		if (localStorage.getItem(KEY_PENDING)) void flushPending();
+ 		return true;
+ 	}
+ 

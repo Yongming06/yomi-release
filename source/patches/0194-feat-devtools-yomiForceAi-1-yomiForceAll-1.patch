@@ -1,0 +1,106 @@
+From d4696b2b83b0d02da3b8867b9a84b962f7596277 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 22:20:47 +0800
+Subject: [PATCH 194/350] =?UTF-8?q?feat(devtools):=20=E5=8D=95=E5=8D=A1?=
+ =?UTF-8?q?=E9=AA=8C=E6=94=B6=E6=96=B0=E5=A2=9E=20=3FyomiForceAi=3D1=20/?=
+ =?UTF-8?q?=20=3FyomiForceAll=3D1=EF=BC=88=E8=A7=A3=E5=86=B3"=E6=8C=81?=
+ =?UTF-8?q?=E7=89=8C=E4=BA=BA=E5=85=88=E6=AD=BB=EF=BC=8C=E6=B5=8B=E4=B8=8D?=
+ =?UTF-8?q?=E5=88=B0"=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实测教训：只塞给本地座位或单个 AI 座位，常因**持牌人在轮到自己前就死**而测不到（采样显示 phase=0）。
+- `?yomiForceAi=1`：塞给一个随机 AI 座位
+- `?yomiForceAll=1`：**全员各发一张** ⇒ 第一个进入出牌阶段的人就会打出来，1 局内必然覆盖该卡分支
+- 另加 `[强制打出·采样]`（每页最多 24 条）：把 `_status.event.name / parent / isPhaseUsing / phaseNumber` 记进报告，
+  以后调 `yomiForcePlay` 不用再猜条件
+---
+ apps/core/_yomi_devtools.js | 53 +++++++++++++++++++++++++++++++------
+ 1 file changed, 45 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index af1f39137..4a73d0ed3 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -655,6 +655,16 @@ try {
+ 	 * 只作用于测试页签，不写 lib、不改 lib.config；不传参数时是空操作。
+ 	 * 与 ?yomiTargetCards= 的分工：ForceCard = 造牌给牌（保证命中）；TargetCards = 只给探针统计打标。
+ 	 */
++	// ?yomiForceAi=1：把强制入场的牌塞给**一个 AI 座位**（而不是本地玩家）。
++	//   动机（2026-11-02 实测）：本地座位可能在轮到自己之前就死了（采样里 phase=0），
++	//   "等本地玩家出牌阶段"这条路永远不稳；塞给 AI 座位则 AI 一定会在自己回合把它打出来。
++	const FORCE_AI = /[?&]yomiForceAi=1/.test(location.search);
++	// ?yomiForceAll=1：**全员各发一张**。动机：单座位注入常被"持牌人先死/没轮到"浪费掉
++	//   （实测：本地座位 phase=0 就死了、AI 座位也阵亡）。全员发牌 ⇒ 第一个进入出牌阶段的人就会打出来，
++	//   从而保证 1 局内必然覆盖该卡的 content/技能/对话框分支。
++	const FORCE_ALL = /[?&]yomiForceAll=1/.test(location.search);
++	window.__yomiForceAll = FORCE_ALL;
++	window.__yomiForceAi = FORCE_AI;
+ 	const FORCED_CARDS = (function () {
+ 		try {
+ 			const m = /[?&]yomiForceCard=([^&]+)/.exec(location.search);
+@@ -754,8 +764,24 @@ try {
+ 					outs.push(name + ":createCard 失败");
+ 					continue;
+ 				}
+-				await game.me.gain([card], "gain2");
+-				outs.push(get.translation(name) + "(" + name + ") → " + get.translation(game.me) + " 手牌");
++				let owners = [game.me];
++				if (FORCE_ALL) {
++					try {
++						owners = game.filterPlayer(p => p.isAlive());
++					} catch (e) {}
++				} else if (FORCE_AI) {
++					try {
++						const aiSeats = game.filterPlayer(p => p !== game.me && p.isAlive());
++						if (aiSeats.length) owners = [aiSeats[Math.floor(Math.random() * aiSeats.length)]];
++					} catch (e) {}
++				}
++				for (const owner of owners) {
++					const c2 = owner === game.me ? card : game.createCard(name);
++					await owner.gain([c2], "gain2");
++				}
++				outs.push(
++					get.translation(name) + "(" + name + ") → " + owners.map(o => get.translation(o)).join("/") + " 手牌" + (FORCE_ALL ? "（全员）" : FORCE_AI ? "（AI 座位）" : ""),
++				);
+ 				outs.push("[" + bumpForcedCardAi(name) + "]");
+ 			} catch (e) {
+ 				outs.push(name + ":ERR " + e);
+@@ -773,19 +799,30 @@ try {
+ 	const FORCE_PLAY = /[?&]yomiForcePlay=1/.test(location.search);
+ 	window.__yomiForcePlay = FORCE_PLAY;
+ 	let forcePlayBusy = false;
++	let forcePlaySamples = 0;
++	let forcePlayLastKey = "";
+ 	if (FORCE_PLAY && FORCED_CARDS.length) {
+ 		setInterval(async () => {
+ 			if (forcePlayBusy || !forceArmed) return;
+ 			const me = game && game.me;
+ 			if (!me || (typeof me.isDead === "function" && me.isDead())) return;
+-			const ev = _status && _status.event;
+-			// 只在自己出牌阶段驱动（引擎里 `_status.event.name` 在出牌阶段可能不是 "phaseUse"，
+-			//   实测严格相等时永不触发 ⇒ 放宽为：名字以 phaseUse 开头，或 isPhaseUsing() 为真）
+-			const using = typeof me.isPhaseUsing === "function" ? me.isPhaseUsing() : false;
+-			const inPhase = !!ev && typeof ev.name === "string" && ev.name.indexOf("phaseUse") === 0;
+-			if (!using && !inPhase) return;
+ 			const card = me.getCards("h", c => c && FORCED_CARDS.includes(get.name(c)))[0];
+ 			if (!card) return;
++			const ev = _status && _status.event;
++			const evName = ev && ev.name ? String(ev.name) : "(none)";
++			const parentName = ev && ev.parent && ev.parent.name ? String(ev.parent.name) : "(none)";
++			const using = typeof me.isPhaseUsing === "function" ? me.isPhaseUsing() : false;
++			/* 采样诊断（每页最多 24 条，状态变化才记）：把出牌阶段真实的 _status.event.name 抓出来，
++			 *   不要再凭猜测定条件（前两版条件都是猜的，所以一次都没触发）。 */
++			const key = evName + "|" + parentName + "|" + using;
++			if (forcePlaySamples < 24 && key !== forcePlayLastKey) {
++				forcePlayLastKey = key;
++				forcePlaySamples++;
++				await appendText(REPORT, "  [强制打出·采样] event=" + evName + " parent=" + parentName + " using=" + using + " phase=" + me.phaseNumber + "\n");
++			}
++			// 触发条件：本地玩家出牌阶段（名字含 phaseUse 或 isPhaseUsing）
++			const inPhase = using || evName.indexOf("phaseUse") === 0 || parentName.indexOf("phaseUse") === 0;
++			if (!inPhase) return;
+ 			forcePlayBusy = true;
+ 			try {
+ 				const nm = get.name(card);

@@ -1,0 +1,686 @@
+From 61050c0378d500f047c38806e10e81dac7492923 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 14:39:19 +0800
+Subject: [PATCH 187/350] =?UTF-8?q?fix(card,devtools):=20=E6=B8=85?=
+ =?UTF-8?q?=E6=88=90=E8=80=8C=E5=87=BA=20ai.value=20=E9=80=92=E5=BD=92?=
+ =?UTF-8?q?=E7=88=86=E6=A0=88=20+=20filterTarget=20=E4=B8=89=E5=A4=84?=
+ =?UTF-8?q?=E5=85=9C=E5=BA=95=EF=BC=9B=E6=B5=8B=E8=AF=95=E5=9F=BA=E5=BB=BA?=
+ =?UTF-8?q?=E5=8D=87=E7=BA=A7=EF=BC=88=E5=BC=BA=E5=88=B6=E5=85=A5=E5=9C=BA?=
+ =?UTF-8?q?/=E6=8E=A2=E9=92=88=20v3/=E8=87=AA=E6=84=88=E9=99=8D=E7=BA=A7?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 清成而出（sanguo_new）：ai.value 不再对其它手牌调 get.value（递归爆栈根因），加重入守卫 + lib.card.ai.basic.value 静态近似；
+  40 局 3 次 `Maximum call stack` → 0，10 局二次回归 0
+- 三军听令 / 群盾 / 别动：字符串形式 chooseToUse/chooseToRespond 补 `.set("filterTarget", () => true)`
+  （官方 yijiang filter 会直接调用它 ⇒ `event.filterTarget is not a function`）
+- devtools：新增 `?yomiForceCard=<卡id>` 强制入场（进局塞入本地玩家手牌 + 临时顶 ai.order=99 / result.target=1，
+  批次跑完自动解除武装，避免污染后续基线批次）、`?yomiTargetCards=` 只打标、
+  探针升级 `cardai-v3`（安装行带 version/targets，盯防卡命中另发 `[探针-重点卡-命中]`）、
+  新手向导兜底自动点掉（空白 localStorage 页签会卡死在模态框）、`[续跑]`/`[落选]` 写进报告、`[探针-就绪]` 信标
+- selfheal：自动重载**默认关闭**（人工 `__yomiEnableSelfHealReload()` 才开）、只在批次领队页签工作、
+  45s 加载宽限、退避 2/6/15s、预算 6→3、诊断写独立文件 `_yomi_probe_selfheal.log`
+- gitignore：新增 `_yomi_probe_ready.log` / `_yomi_probe_selfheal.log`
+
+验证：40 局跑批 0 爆栈；单卡强制入场 4 局命中 6 次；三轮 10 局验收（0 error-skip / 0 报错行）；
+`_Scripts\selfcheck.cmd nopause` 八件套通过，无头自测 214 项 0 失败。
+---
+ .gitignore                                |   2 +
+ apps/core/_yomi_devtools.js               | 280 ++++++++++++++++++++--
+ apps/core/_yomi_hero.txt                  |   1 +
+ apps/core/_yomi_selfheal.js               |  94 +++++++-
+ apps/core/card/yomi_pack_sanguo.js        |   5 +
+ apps/core/card/yomi_pack_sanguo_new.js    |  34 ++-
+ apps/core/character/yomi_char_ba/skill.js |   5 +
+ 7 files changed, 388 insertions(+), 33 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index ab1762ea2..813e1dc74 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -47,5 +47,7 @@ apps/core/_yomi_damage_log.txt
+ 
+ # 探针产物（仅本地调试，不入库）
+ apps/core/_yomi_probe_cardai.log
++apps/core/_yomi_probe_ready.log
++apps/core/_yomi_probe_selfheal.log
+ apps/core/_yomi_auto_report.txt
+ apps/core/_yomi_errors.log
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 0a1e33438..bc14a2e86 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -337,6 +337,25 @@ try {
+ 		return null;
+ 	}
+ 
++	/* 【2026-11-02 加固】新手向导兜底自动点掉。
++	 * 为什么：空白 localStorage 的标签页（新 profile / 无痕 / 浏览器另开的窗口）会停在
++	 *   「欢迎来到无名杀，是否进入新手向导？」模态框上，**引擎初始化永远不完成**
++	 *   ⇒ 跑批完全不动、命令不生效、自愈还以为引擎坏了（实测 13:05 那个页签就这么废掉的）。
++	 * 只认「新手向导」这一个弹窗；批次进行中或页面加载后 90s 内才尝试。 */
++	try {
++		const t0 = Date.now();
++		setInterval(() => {
++			let active = false;
++			try {
++				const b = JSON.parse(sessionStorage.getItem("_yomi_auto_batch") || "null");
++				active = !!(b && b.total);
++			} catch (e) {}
++			if (!active && Date.now() - t0 > 90000) return;
++			const r = dismissTutorial();
++			if (r) console.log("[自动对局] 弹窗兜底：" + r + " @" + new Date().toISOString().slice(11, 19));
++		}, 3000);
++	} catch (e) {}
++
+ 	function driveStartMenu(hero) {
+ 		const tut = dismissTutorial();
+ 		if (tut) return tut;
+@@ -607,6 +626,114 @@ try {
+ 		appendText(REPORT, "===== 用户中止 " + now() + " =====（" + msg + "）\n");
+ 	};
+ 
++	/* ---------- 强制入场（2026-11-02）：?yomiForceCard=<卡id>[,<卡id>…] ----------
++	 * 用途：单卡验收。以前只能"抽到才算测到"，同一张牌 10 局常只出现 0~3 次 ⇒ 0 命中时无法下结论。
++	 * 现在每局进局后（[进局] 之后、runCurrentMatch 之前）把指定卡直接塞进**本地玩家**手牌，
++	 *   保证该卡的 content / 技能 / 对话框分支必然被执行到（跑 1 局就能验收）。
++	 * 只作用于测试页签，不写 lib、不改 lib.config；不传参数时是空操作。
++	 * 与 ?yomiTargetCards= 的分工：ForceCard = 造牌给牌（保证命中）；TargetCards = 只给探针统计打标。
++	 */
++	const FORCED_CARDS = (function () {
++		try {
++			const m = /[?&]yomiForceCard=([^&]+)/.exec(location.search);
++			return m
++				? decodeURIComponent(m[1])
++						.split(",")
++						.map(s => s.trim())
++						.filter(Boolean)
++				: [];
++		} catch (e) {
++			return [];
++		}
++	})();
++	// 【2026-11-02】"武装"语义（踩坑修正）：强制入场**只对由 URL 参数拉起的那个批次**生效。
++	//   否则同一个页面后续用文件命令通道跑 `run N` 时，会被一路强制塞牌 —— 把基线跑批污染成单卡测试
++	//   （实测：卡牌 100 局基线的第一局就被塞了【三军听令】）。
++	//   规则：页面加载时 URL 里还有 `yomiAuto=` ⇒ 本次是 URL 拉起 ⇒ 武装；该批跑完（FINISHED）立即解除。
++	let forceArmed = /[?&]yomiAuto=/.test(location.search);
++	window.__yomiForceCards = FORCED_CARDS;
++	window.__yomiForceArmed = () => forceArmed;
++	/* 【2026-11-02】强制入场的第二环：光把牌塞进手牌不够 —— 本地座位是引擎 AI 代打，
++	 *   ai.order 低 / 局面不合适时它会一直攥着不打（实测第 1 局：牌到手了但人先死了，0 命中）。
++	 *   所以给盯防卡**临时**把 ai.order 顶到 99（只改内存里的 lib.card[name].ai.order，
++	 *   不动卡文件、不写配置；原值存在 __yomiOrigOrder，可 window.__yomiRestoreForcedAi() 还原）。 */
++	function bumpForcedCardAi(name) {
++		try {
++			const info = lib.card[name];
++			if (!info) return "lib.card 无此卡";
++			info.ai = info.ai || {};
++			const notes = [];
++			if (info.ai.__yomiOrigOrder === undefined) {
++				info.ai.__yomiOrigOrder = info.ai.order === undefined ? null : info.ai.order;
++				info.ai.order = () => 99;
++				notes.push("order→99");
++			}
++			// 「只对自己使用」的牌常把 result.target 写成 -1（AI 视角"对自己用是坏事"）⇒ 再高的 order 也不会打。
++			//   这里把 result.target 临时掰成 1，否则强制入场一辈子打不出去（实测：三军听令 order=99 仍 0 命中）。
++			if (!info.ai.result) info.ai.result = {};
++			if (info.ai.result.__yomiOrigTarget === undefined) {
++				info.ai.result.__yomiOrigTarget = info.ai.result.target === undefined ? null : info.ai.result.target;
++				info.ai.result.target = () => 1;
++				notes.push("result.target→1");
++			}
++			if (info.enable === false) return "牌级 enable=false（只能被技能/视为途径使用）";
++			return notes.join(" / ") || "已是 99/1";
++		} catch (e) {
++			return "bump 失败 " + e;
++		}
++	}
++	window.__yomiRestoreForcedAi = function () {
++		const out = [];
++		for (const name of FORCED_CARDS) {
++			try {
++				const ai = lib.card[name] && lib.card[name].ai;
++				if (ai && ai.__yomiOrigOrder !== undefined) {
++					ai.order = ai.__yomiOrigOrder === null ? undefined : ai.__yomiOrigOrder;
++					delete ai.__yomiOrigOrder;
++					out.push(name + ":已还原");
++				}
++				if (ai && ai.result && ai.result.__yomiOrigTarget !== undefined) {
++					ai.result.target = ai.result.__yomiOrigTarget === null ? undefined : ai.result.__yomiOrigTarget;
++					delete ai.result.__yomiOrigTarget;
++				}
++			} catch (e) {}
++		}
++		console.log("[强制入场] " + out.join(" ｜ "));
++		return out;
++	};
++	async function injectForcedCards(tag) {
++		if (!FORCED_CARDS.length) return;
++		if (!forceArmed) {
++			// 非 URL 拉起的批次（文件命令通道 run N / 后续批次）⇒ 不塞牌，保证基线干净
++			return;
++		}
++		const outs = [];
++		for (const name of FORCED_CARDS) {
++			try {
++				if (!game.me) {
++					outs.push(name + ":无本地玩家");
++					continue;
++				}
++				if (!lib.card[name]) {
++					outs.push(name + ":lib.card 里没有这张卡");
++					continue;
++				}
++				const card = game.createCard(name);
++				if (!card) {
++					outs.push(name + ":createCard 失败");
++					continue;
++				}
++				await game.me.gain([card], "gain2");
++				outs.push(get.translation(name) + "(" + name + ") → " + get.translation(game.me) + " 手牌");
++				outs.push("[" + bumpForcedCardAi(name) + "]");
++			} catch (e) {
++				outs.push(name + ":ERR " + e);
++			}
++		}
++		await appendText(REPORT, "  [强制入场] " + (tag || "") + " " + outs.join(" ｜ ") + "\n");
++	}
++
++
+ 	async function batchMain(verbose) {
+ 		try {
+ 			return await batchMainInner(verbose);
+@@ -674,6 +801,8 @@ try {
+ 			return;
+ 		}
+ 		await appendText(REPORT, "  [进局] 存活=" + aliveCount() + " auto=" + _status.auto + " 事件=" + evtChain() + "\n");
++		// 【2026-11-02】强制入场：?yomiForceCard=… 时把指定卡塞进本地玩家手牌（单卡验收用）
++		await injectForcedCards("第" + (st.done + 1) + "局");
+ 		// ⚠️ 必须接收返回值：下面要用 why 判断「是否因报错/超时跳过本局」✗（曾漏掉 → why is not defined）
+ 		const why = await runCurrentMatch(st, verbose);
+ 		await sleep(2000);
+@@ -685,6 +814,12 @@ try {
+ 			);
+ 			clearState();
+ 			running = false;
++			// 【2026-11-02】本批是 URL 拉起的（强制入场武装中）⇒ 跑完就解除武装，
++			//   之后同页用文件命令通道跑的批次不会被塞牌（保护基线跑批）。
++			if (forceArmed) {
++				forceArmed = false;
++				await appendText(REPORT, "  [强制入场] 本批结束 → 已解除武装（后续批次不再塞牌）\n");
++			}
+ 			try {
+ 				localStorage.removeItem(lib.configprefix + "directstart");
+ 			} catch (e) {}
+@@ -1076,9 +1211,17 @@ try {
+ 			} catch (e) {}
+ 		};
+ 		beat();
++		// 【2026-11-02】把「本页是不是领队」暴露出去：_yomi_selfheal.js 只在领队页签做自愈，
++		//   否则非领队页签（没有对局、引擎一直"未就绪"）会把自愈日志刷满报告并乱刷页面。
++		try {
++			window.__yomiRunnerId = me;
++		} catch (e) {}
+ 		const timer = setInterval(beat, 5000);
+ 		return { stop: () => {
+ 			clearInterval(timer);
++			try {
++				delete window.__yomiRunnerId;
++			} catch (e) {}
+ 			try {
+ 				localStorage.removeItem(RUNNER_KEY);
+ 			} catch (e) {}
+@@ -1088,6 +1231,8 @@ try {
+ 		const lead = runnerClaim();
+ 		if (!lead) {
+ 			console.log("[自动对局] 另一个标签页正在跑批次，本页不启动（避免并发覆盖报告文件）");
++			// 2026-11-02：落选也要在报告里留痕 —— 否则「两个页签」这种事故只能靠猜（这次就是）
++			void appendText(REPORT, "  [落选] 另一标签页持锁在跑批次，本页只观察、不驱动（若长时无进展：关掉多余页签后重发 run N）\n");
+ 			return null;
+ 		}
+ 		try {
+@@ -1133,6 +1278,8 @@ try {
+ 		window.__yomiAutoMatch(n);
+ 	} else if (existing && existing.total) {
+ 		console.log("[自动对局 v6] 续跑批次 done=" + existing.done + "/" + existing.total);
++		// 2026-11-02：续跑步也要在报告里留痕（一眼看出「这批是谁在接着跑」）
++		void appendText(REPORT, "  [续跑] 页面重载后接着跑 done=" + (existing.done || 0) + "/" + existing.total + "\n");
+ 		runAsLeader(true);
+ 	} else {
+ 		console.log("[自动对局 v6] 就绪：__yomiAutoMatch(20)；诊断 __yomiSnapshot()；中止 __yomiAutoStop()");
+@@ -1218,6 +1365,27 @@ function yomiForceNormalSpeedOnBoot() {
+ 	const FILE = "_yomi_probe_cardai.log";
+ 	const buf = [];
+ 	const stat = new Map();
++	// 【2026-11-02 · 方案 1】探针版本化 + 重点卡打标
++	//   ① 每次页面加载都写一条 `[探针-卡牌AI-安装] {version, targets}` ⇒ 清日志后也能看出"探针版本/盯防对象"；
++	//   ② 命中「盯防卡」（?yomiTargetCards= 或 ?yomiForceCard= 里列出的）时**额外**发一条
++	//      `[探针-重点卡-命中]` ⇒ aggregate.py 的「重点卡命中榜」有数、不用再手算。
++	const VERSION = "cardai-v3"; // 2026-11-02：加版本号 / targets / 重点卡命中 tag
++	const TARGETS = (function () {
++		const out = [];
++		for (const key of ["yomiTargetCards", "yomiForceCard"]) {
++			try {
++				const m = new RegExp("[?&]" + key + "=([^&]+)").exec(location.search);
++				if (!m) continue;
++				out.push(
++					...decodeURIComponent(m[1])
++						.split(",")
++						.map(s => s.trim())
++						.filter(Boolean),
++				);
++			} catch (e) {}
++		}
++		return [...new Set(out)];
++	})();
+ 	let installed = false;
+ 	const push = s => buf.push(s);
+ 	async function readText(name) {
+@@ -1253,40 +1421,47 @@ function yomiForceNormalSpeedOnBoot() {
+ 		proto.useCard = function (card) {
+ 			try {
+ 				const name = card && (get.name(card) || card.name);
+-				// 只记「AI（非本地人类）使用自制牌」
+-				if (this && this !== game.me && this !== window.game?.me && isOurs(name)) {
++				// 只记「AI（非本地人类）使用自制牌」；
++				// 【2026-11-02 方案 1】但**盯防卡**（?yomiTargetCards= / ?yomiForceCard=）本地玩家用也算 ——
++				//   否则强制入场把牌塞进 game.me（本地座位）后，探针会把它当成"人类操作"全部漏掉。
++				const isSelf = !!(this && (this === game.me || this === window.game?.me));
++				const isTarget = TARGETS.includes(name);
++				if (this && isOurs(name) && (!isSelf || isTarget)) {
+ 					const info = (lib.card[name] && lib.card[name].ai) || {};
+ 					stat.set(name, (stat.get(name) || 0) + 1);
+-					push(
+-						"[探针-卡牌AI-使用] " +
+-							JSON.stringify({
+-								who: this.name,
+-								card: name,
+-								zh: get.translation(name),
+-								order: get.order(card, this),
+-								value: get.value(card, this),
+-								useful: get.useful(card, this),
+-								equipValue: get.equipValue(card, this),
+-								hasAi: !!(lib.card[name] && lib.card[name].ai),
+-								// 应对 / 奥秘：虚拟卡上挂了真卡引用 ⇒ 记下"到底暗置了哪张"（探针 v2）
+-								real: card && card._yomiReal ? get.name(card._yomiReal) : undefined,
+-								realZh: card && card._yomiReal ? get.translation(card._yomiReal) : undefined,
+-								tags: ["damage", "respond", "gain"].filter(t => get.tag(card, t)),
+-								z: info && info.order !== undefined ? "order-ok" : "order-missing",
+-							}),
+-					);
++					const payload = {
++						who: this.name,
++						self: isSelf,
++						card: name,
++						zh: get.translation(name),
++						order: get.order(card, this),
++						value: get.value(card, this),
++						useful: get.useful(card, this),
++						equipValue: get.equipValue(card, this),
++						hasAi: !!(lib.card[name] && lib.card[name].ai),
++						// 应对 / 奥秘：虚拟卡上挂了真卡引用 ⇒ 记下"到底暗置了哪张"（探针 v2）
++						real: card && card._yomiReal ? get.name(card._yomiReal) : undefined,
++						realZh: card && card._yomiReal ? get.translation(card._yomiReal) : undefined,
++						tags: ["damage", "respond", "gain"].filter(t => get.tag(card, t)),
++						z: info && info.order !== undefined ? "order-ok" : "order-missing",
++					};
++					push("[探针-卡牌AI-使用] " + JSON.stringify(payload));
++					// 盯防卡的专属 tag：aggregate.py 的「重点卡命中榜」直接读这一行
++					if (isTarget) {
++						push("[探针-重点卡-命中] " + JSON.stringify({ version: VERSION, ...payload }));
++					}
+ 				}
+ 			} catch (e) {}
+ 			return raw.apply(this, arguments);
+ 		};
+-		push("[探针-卡牌AI-安装] " + JSON.stringify({ ok: true, ts: new Date().toISOString() }));
++		push("[探针-卡牌AI-安装] " + JSON.stringify({ ok: true, version: VERSION, targets: TARGETS, ts: new Date().toISOString() }));
+ 		// 批次跑完（报告出现 FINISHED）落一份汇总
+ 		const timer = setInterval(async () => {
+ 			const rep = await readText("_yomi_auto_report.txt");
+ 			if (rep.includes("AUTO MATCH FINISHED")) {
+ 				const cards = {};
+ 				for (const [k, v] of stat) cards[k] = v;
+-				push("[探针-卡牌AI-汇总] " + JSON.stringify({ cards, ts: new Date().toISOString() }));
++				push("[探针-卡牌AI-汇总] " + JSON.stringify({ version: VERSION, targets: TARGETS, cards, ts: new Date().toISOString() }));
+ 				await flush();
+ 				clearInterval(timer);
+ 			}
+@@ -1388,3 +1563,64 @@ function yomiForceNormalSpeedOnBoot() {
+ 	//   虽已加 inProbe 守卫仍未根除 ⇒ 先停用该探针（仅诊断用途，与游戏无关），改由报告里的 game.log 文本直接统计。
+ 	const boot = setInterval(() => { /* 停用机制探针 */ clearInterval(boot); }, 500);
+ })();
++
++/* ============================================================================
++ * 【探针 · 2026-11-02】引擎就绪信标（只读，零副作用，不改任何游戏状态）
++ * 为什么需要：跑批若在引擎初始化完成**之前**下发（报告里 `[环境] 武将库=0`），
++ *   第一局会空转到 90s+（选将框里没有武将可选），看着像"卡死"，实际只是起跑太早。
++ *   有了信标就能在跑批前确认「武将库 N 张已加载完」，不再靠猜。
++ * 输出：apps/core/_yomi_probe_ready.log，每行 `[探针-就绪] {json}`；**状态变化才写**，
++ *   引擎真正就绪（lib.skill 在 且 character 非空）后自动停表。
++ * ==========================================================================*/
++(function yomiReadyBeacon() {
++	const FILE = "_yomi_probe_ready.log";
++	let lastKey = "";
++	let stopped = false;
++	async function appendLine(line) {
++		try {
++			let old = "";
++			try {
++				const res = await fetch("/readFileAsText?fileName=" + FILE);
++				const j = await res.json();
++				if (j && j.success && typeof j.data === "string") {
++					old = j.data;
++				}
++			} catch (e) {}
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: FILE, data: Array.from(new TextEncoder().encode(old + line + "\n")) }),
++			});
++		} catch (e) {}
++	}
++	const timer = setInterval(async () => {
++		if (stopped) {
++			return;
++		}
++		let info;
++		try {
++			const chars = lib && lib.character ? Object.keys(lib.character).length : 0;
++			const players = game && game.players ? game.players.length : 0;
++			const engine = !!(lib && lib.skill && lib.card && game);
++			info = { engine, chars, players, ts: new Date().toISOString() };
++			const key = engine + "|" + chars + "|" + players;
++			if (key === lastKey) {
++				return;
++			}
++			lastKey = key;
++		} catch (e) {
++			return;
++		}
++		await appendLine("[探针-就绪] " + JSON.stringify(info));
++		if (info.engine && info.chars > 0) {
++			// 引擎已真正就绪 ⇒ 停表（不再产生任何日志）
++			stopped = true;
++			clearInterval(timer);
++		}
++	}, 2000);
++	// 60s 兜底：无论如何不长期占用定时器
++	setTimeout(() => {
++		stopped = true;
++		clearInterval(timer);
++	}, 180000);
++})();
+diff --git a/apps/core/_yomi_hero.txt b/apps/core/_yomi_hero.txt
+index e69de29bb..d3f5a12fa 100644
+--- a/apps/core/_yomi_hero.txt
++++ b/apps/core/_yomi_hero.txt
+@@ -0,0 +1 @@
++
+diff --git a/apps/core/_yomi_selfheal.js b/apps/core/_yomi_selfheal.js
+index 799238654..1d35a9b02 100644
+--- a/apps/core/_yomi_selfheal.js
++++ b/apps/core/_yomi_selfheal.js
+@@ -6,14 +6,23 @@
+  *     ① TypeError: Failed to fetch dynamically imported module: /noname/init/polyfill.ts
+  *     ② TypeError: game.checkFile is not a function   （引擎 init 早期就抛）
+  *   两者都会让页面停在「引擎没起来」的状态，挂具的定时器还在跑但永远进不了局 → 批次卡死。
+- *   以前只能人工发现后 `Start-Process` 重开标签页；本模块把这一步自动化。
++ *   以前只能人工发现后 `Start-Process` 重开标签页。**2026-11-02 起改为「默认只诊断、不重载」**：
++ *   实战复盘证明自动重载是二次伤害源（把正在跑的对局一局局掐断、配额烧光后页面永久停摆），
++ *   现在只在**批次领队页签**里记账 + 告警；真要自动重载得人工执行 `__yomiEnableSelfHealReload()`。
+  *
+  * 行为（严格受限，宁可不动也不误伤）：
+  *   · 只在 `sessionStorage["_yomi_auto_batch"]` 存在**且未完成**（done < total）时工作；
+- *   · 只有「引擎明显没就绪」（lib.skill / game.players 缺失或为空）才算异常 —— 正常对局中不会触发；
+- *   · 连续异常 2 次才重载，退避 1s / 2s / 3s…，**最多 6 次**；之后只告警不再重载（避免死循环刷屏）；
++ *   · 只有「引擎模块没起来」才算异常：判据 = lib.skill + lib.card + game.chooseToUse + game.getFileList
++ *     + game.checkFile 全在（2026-11-02 改：旧判据 `game.players.length > 0` 只在**对局中**成立，
++ *     批次进行中页面停在主菜单时会被误判成「引擎坏了」→ 每次重载后一进菜单又被刷，连烧 6 次，见 §事故）；
++ *   · 页面加载后 45s 内一律不判（冷启动 Vite 现场转换实测 60s+）；
++ *   · 连续异常 2 次才重载，退避 **2s / 6s / 15s**，**最多 3 次**；之后只告警不再重载（避免死循环刷屏）；
+  *   · 引擎恢复就绪后立刻把计数清零；
+- *   · 每次动作都往 console.error 打一行结构化日志（挂具会落盘到 _yomi_errors.log，判卷能看到）。
++ *   · 每次动作都往 console.error 打一行结构化日志（落盘 _yomi_errors.log），
++ *     **同时追加一行到跳批报告 _yomi_auto_report.txt**（2026-11-02 加：否则事后只能靠探针安装记录反推）；
++ *
++ * §事故（2026-11-02）：Vite dev 侧 `noname/init/compatible.js` 动态导入失败 → 引擎半初始化 →
++ *   旧判据把「主菜单」当成「引擎坏了」→ 30~40s 连刷 6 次 → 配额烧光后停止 → 页面停在人类回合等操作（看着=卡死）。
+  *
+  * ⚠️ 不改封版挂具 `_yomi_devtools.js`、不改游戏状态（不碰 _status / player.storage / lib.*）。
+  * 由 index.html 在 `_yomi_probe.js` 之后引入。
+@@ -27,7 +36,10 @@ import { lib, game } from "noname";
+ 
+ 	const KEY_BATCH = "_yomi_auto_batch"; // 挂具写的批次状态 {total,done,t0}
+ 	const KEY_HEAL = "_yomi_selfheal"; // 本模块自己的计数 {n, t}
+-	const MAX_RELOAD = 6;
++	// 【2026-11-02 加固】6 → 3：实测旧值会"连烧 6 次"，把页面刷成半初始化状态还停不下来，
++	//   期间每刷一次就掐掉一局正在跑的对局。配合 GRACE 宽限 + 2s/6s/15s 退避，宁可少救不乱救。
++	const MAX_RELOAD = 3;
++	const GRACE = 45000; // 页面加载后 45s 内一律不判「引擎坏了」（冷启动 Vite 现场转换实测要 60s+）
+ 	const CHECK_EVERY = 5000; // 5s 看一次
+ 	const MIN_GAP = 15000; // 同一轮最多 15s 计一次，避免把「加载慢」当成故障
+ 
+@@ -42,7 +54,7 @@ import { lib, game } from "noname";
+ 
+ 	function engineReady() {
+ 		try {
+-			return !!(lib && lib.skill && game && game.players && game.players.length > 0);
++			return !!(lib && lib.skill && lib.card && game && typeof game.chooseToUse === "function" && typeof game.getFileList === "function" && typeof game.checkFile === "function");
+ 		} catch (e) {
+ 			return false;
+ 		}
+@@ -76,9 +88,43 @@ import { lib, game } from "noname";
+ 		} catch (e) {}
+ 	}
+ 
++	/* 2026-11-02 加固：自愈的动作要写进跑批报告，否则事后只能靠 console 猜（这次就是靠探针日志里
++	 * 6 条「安装」才反推出连刷 6 次）。只追加一行文本，不参与批次文件的 read-modify-write 竞争判断。 */
++	const DIAG_FILE = "_yomi_probe_selfheal.log";
++	const pageLoadAt = Date.now();
++	async function healDiag(line) {
++		// 2026-11-02：诊断行不再写进跑批报告 —— 报告里的「新增报错行」会把它们当游戏报错统计，
++		//   实测出现「4 条报错但全是自愈诊断」的假红。改写到独立文件 _yomi_probe_selfheal.log。
++		try {
++			let old = "";
++			try {
++				const j = await (await fetch("/readFileAsText?fileName=" + DIAG_FILE)).json();
++				if (j && j.success && typeof j.data === "string") old = j.data;
++			} catch (e) {}
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: DIAG_FILE, data: Array.from(new TextEncoder().encode(old + line)) }),
++			});
++		} catch (e) {}
++	}
+ 	let reloading = false;
++	/* 【2026-11-02 加固】只有「批次领队页签」才做自愈。
++	 * 事故：非领队页签（没有对局在跑、引擎永远"未就绪"）会把「已停止自动重载」刷满跑到报告（实测刷到 16 条），
++	 *   更早那次两页签互相重载，也有它一份。领队身份由 _yomi_devtools.js 挂在 window.__yomiRunnerId 上。 */
++	let warned = false;
++	function isLeader() {
++		try {
++			if (!window.__yomiRunnerId) return false;
++			const j = JSON.parse(localStorage.getItem("yomi_auto_runner") || "null");
++			return !!(j && j.id === window.__yomiRunnerId && typeof j.ts === "number" && Date.now() - j.ts < 20000);
++		} catch (e) {
++			return false;
++		}
++	}
+ 	function tick() {
+ 		if (reloading) return;
++		if (!isLeader()) return; // 非领队页签：不做自愈、不写报告（2026-11-02 加固）
+ 		if (!batchActive()) {
+ 			const s = loadState();
+ 			if (s.n) saveState({ n: 0, t: 0 }); // 批次结束/未开始：不留垃圾计数
+@@ -94,6 +140,7 @@ import { lib, game } from "noname";
+ 		}
+ 		const now = Date.now();
+ 		const s = loadState();
++		if (now - pageLoadAt < GRACE) return; // 2026-11-02：刚加载 45s 内不判（冷启动很慢，别自伤）
+ 		if (now - (s.t || 0) < MIN_GAP) return; // 加载中的正常窗口，先不判
+ 		const n = (s.n || 0) + 1;
+ 		saveState({ n, t: now });
+@@ -102,12 +149,33 @@ import { lib, game } from "noname";
+ 			return;
+ 		}
+ 		if (n > MAX_RELOAD) {
++			if (warned) return; // 只报一次：旧版每 15s 复读一条，实测把报告刷了 16 行（2026-11-02）
++			warned = true;
+ 			noteErr("连续 " + n + " 次仍未就绪，已停止自动重载 —— 请手动看一眼标签页（可 Ctrl+F5 后 __yomiAutoMatch(剩余局数)）");
++			void healDiag("  ❌ [自愈] 连续 " + n + " 次仍未就绪，已停止自动重载（页签多半卡在半初始化状态）→ 请 Ctrl+F5 后 __yomiAutoMatch(剩余局数)\n");
++			return;
++		}
++		// 【2026-11-02 关键加固】自动重载**默认关闭**。
++		//   复盘：这个模块本意是救「引擎起不来」，但实测它每次动手都是**二次伤害**——
++		//   ① 12:37 那次把 6 次配额烧光，页面停在人类回合无人接管；
++		//   ② 健康页面停在主菜单时被判「未就绪」，每 30s 刷一次，把正在跑的对局一局一局掐断。
++		//   ⇒ 现在只做**诊断与记账**（写独立诊断文件 + console.log，**不进** _yomi_errors.log ⇒ 不会被算成游戏报错），
++		//     重载必须由人显式打开：控制台执行 __yomiEnableSelfHealReload() 后本次页面才允许自动重载。
++		if (window.__yomiSelfHealReload !== true) {
++			if (warned) return;
++			warned = true;
++			note(
++				"引擎未就绪 ×" + n + "，但**自动重载已默认关闭**（重载会掐断正在跑的对局）。" +
++					"需要自愈时：控制台执行 __yomiEnableSelfHealReload()，再 Ctrl+F5 后 __yomiAutoMatch(剩余局数)"
++			);
++			void healDiag("  ⚠️ [自愈] 引擎未就绪 ×" + n + "，自动重载默认关闭（2026-11-02：它多次把正在跑的对局掐断）→ 需要时控制台 __yomiEnableSelfHealReload()\n");
+ 			return;
+ 		}
+-		const wait = Math.min(500 * n, 3000);
++		// 2026-11-02：退避从 0.5s/1s/1.5s 改为 2s/6s/15s —— 旧退避太急，dev server 还在重启就被刷第二次
++		const wait = n <= 1 ? 2000 : n === 2 ? 6000 : 15000;
+ 		reloading = true;
+-		noteErr("引擎未就绪 ×" + n + " → " + wait + "ms 后重载页面（自愈，最多 " + MAX_RELOAD + " 次）");
++		noteErr("引擎未就绪 ×" + n + " → " + wait + "ms 后重载页面（自愈已由人显式启用，最多 " + MAX_RELOAD + " 次）");
++		void healDiag("  ⚠️ [自愈] 引擎未就绪 ×" + n + " → " + wait + "ms 后重载页面（人工启用的自愈，预算 " + MAX_RELOAD + " 次）\n");
+ 		setTimeout(() => {
+ 			try {
+ 				location.reload();
+@@ -118,6 +186,12 @@ import { lib, game } from "noname";
+ 	}
+ 
+ 	setInterval(tick, CHECK_EVERY);
+-	window.__yomiSelfHealState = () => ({ batch: batchActive(), ready: engineReady(), ...loadState(), max: MAX_RELOAD });
+-	console.log("[自愈] 模块已载入（仅在批次进行中、且引擎未就绪时介入）；状态 __yomiSelfHealState()");
++	window.__yomiSelfHealState = () => ({ batch: batchActive(), ready: engineReady(), leader: isLeader(), reloadEnabled: window.__yomiSelfHealReload === true, ...loadState(), max: MAX_RELOAD });
++	// 人工开关：本次页面才允许自动重载（默认关，见 tick 里的复盘注释）
++	window.__yomiEnableSelfHealReload = () => {
++		window.__yomiSelfHealReload = true;
++		warned = false;
++		console.log("[自愈] 自动重载已由人工启用（本次页面有效）");
++	};
++	console.log("[自愈] 模块已载入：只在「批次领队页签」诊断；**自动重载默认关闭**（需要时 __yomiEnableSelfHealReload()）；状态 __yomiSelfHealState()");
+ })();
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 8ebdfc92b..1e409d403 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -915,6 +915,11 @@ export default {
+ 					if (target.countCards("h", card => get.name(card) === "sha") > 0) {
+ 						const res = await target
+ 							.chooseToRespond("三军听令：请打出一张【杀】，否则流失" + lose + "点体力", card => get.name(card) === "sha")
++							// 【2026-11-02 修·避坑】字符串形式创建的事件没有 `filterTarget` 字段，
++							//   而官方技能（一将成名 yijiang/skill.js:14698 的 filter）会直接 `event.filterTarget(...)`
++							//   ⇒ 跑批第 5 局实测 `TypeError: event.filterTarget is not a function`。
++							//   恒真函数兜底，不影响响应语义（chooseToRespond 本来就没有目标）。
++							.set("filterTarget", () => true)
+ 							.forResult();
+ 						responded = !!res.bool;
+ 					}
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index a150ab74d..9d409227e 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -9,6 +9,29 @@
+  */
+ import { lib, game, ui, get, ai, _status } from "noname";
+ export const type = "card";
++/* ============================================================================
++ * 【2026-11-02 修复 · AI 估值递归爆栈】（40 局跑批第 2 / 11 / 23 局 `Maximum call stack size exceeded`）
++ * 栈顶：get.iterableChildNodes ← player.iterableGetCards ← 本文件 清成而出 的 ai.value
++ * 成因：清成而出 的 value 对**手里其它每张非伤害牌**调 `get.value(c, player)`；
++ *       全库仅此一处在 value 里再调 get.value ⇒ 手里一旦出现「会回指本牌」的牌
++ *       （同名重复元素 / 别家 value 又回头估价本卡），即成
++ *       value(A) → get.value(B) → value(B) → get.value(A) → … 的无限互递归。
++ * 修法（只动 AI 估值；卡牌效果、目标、数值、牌堆名单一律未动）：
++ *   ① 重入守卫：同一张牌在估值栈上只算一次，重入直接返回基准 2；
++ *   ② 去掉对其它牌的 get.value 递归调用，改用 `lib.card[<id>].ai.basic.value` 的静态近似
++ *      （O(1)、零引擎递归；缺省 5 ≈ 引擎手牌期望值）。
++ * 依据：探针 715 条 AI 使用记录里本卡仅命中 1 次，非高频主力牌 ⇒ 近似值对 AI 强度影响可忽略。
++ * ==========================================================================*/
++const qingchengerchuValueStack = new Set();
++function qingchengerchuStaticValue(card) {
++	try {
++		const info = lib.card[get.name(card)];
++		const value = info && info.ai && info.ai.basic && info.ai.basic.value;
++		return typeof value === "number" ? value : 5;
++	} catch (e) {
++		return 5;
++	}
++}
+ 
+ export default {
+ 	name: "yomi_pack_sanguo_new",
+@@ -94,6 +117,11 @@ export default {
+ 					if (!player) {
+ 						return 2;
+ 					}
++					if (qingchengerchuValueStack.has(card)) {
++						// 重入守卫：同一张牌在估值栈上只算一次（2026-11-02 递归爆栈修复）
++						return 2;
++					}
++					qingchengerchuValueStack.add(card);
+ 					// 基础 2：普遍情况「用必中换掉回合外留牌」是亏的
+ 					let score = 2;
+ 					const dmg = player.countCards("h", c => c !== card && get.tag(c, "damage"));
+@@ -101,7 +129,9 @@ export default {
+ 					// 本回合用不出去的牌（近似：非伤害牌）各扣其价值的一半
+ 					for (const c of player.getCards("h")) {
+ 						if (c !== card && !get.tag(c, "damage")) {
+-							score -= Math.min(2, get.value(c, player) * 0.5);
++							// ⚠️ 禁止再调 get.value(c, player)：那正是 2026-11-02 递归爆栈根因；
++							//    改用牌面 ai.basic.value 的静态近似（O(1)、零引擎递归；缺省 5 ≈ 手牌期望值）
++							score -= Math.min(2, qingchengerchuStaticValue(c) * 0.5);
+ 						}
+ 					}
+ 					if (player.identity === "fan") {
+@@ -110,9 +140,11 @@ export default {
+ 					// 大概率击杀（手中伤害牌数 ≥ 目标体力）⇒ 直接锁 10，必定先用
+ 					for (const target of game.filterPlayer(t => t !== player && t.isAlive() && get.attitude(player, t) < 0)) {
+ 						if (dmg >= target.hp) {
++							qingchengerchuValueStack.delete(card);
+ 							return 10;
+ 						}
+ 					}
++					qingchengerchuValueStack.delete(card);
+ 					return Math.max(0, Math.min(10, score));
+ 				},
+ 				basic: { useful: 1, equipValue: 8},
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9acb5a431..6bf8c38b3 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2791,6 +2791,9 @@ const skillsBatch02 = {
+ 			for (const target of targets) {
+ 				// 「不受出牌阶段次数限制」：addCount:false（用户 2026-10-06 确认）
+ 				const next = target.chooseToUse("群盾：你可以立即使用一张牌（不计入出牌阶段次数）");
++				// 【2026-11-02 修·避坑】字符串形式创建的事件没有 `filterTarget` 字段，官方 lib.filter 会直接调用它
++				//   （实测崩点：一将成名 yijiang/skill.js:14698 `event.filterTarget(...)`）⇒ 恒真函数兜底，不影响用牌语义。
++				next.set("filterTarget", () => true);
+ 				next.set("addCount", false);
+ 				await next.forResult();
+ 			}
+@@ -6253,6 +6256,8 @@ const skillsBatch03 = {
+ 				for (const target of forced) {
+ 					const { bool } = await target
+ 						.chooseToRespond("别动：请打出一张【闪】，否则流失 1 点体力", { name: "shan" })
++						// 【2026-11-02 修·避坑】同「群盾」：字符串事件缺 `filterTarget`，官方 filter 会直接调用 ⇒ 兜底
++						.set("filterTarget", () => true)
+ 						.forResult();
+ 					if (!bool) {
+ 						await target.loseHp(1);

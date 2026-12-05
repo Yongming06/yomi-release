@@ -1,0 +1,78 @@
+From 8ff67f666565d882af0013d7574e822675f1fb76 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 23:57:01 +0800
+Subject: [PATCH 237/350] =?UTF-8?q?Patch3-c:=20=E6=96=B0=E6=98=9F/?=
+ =?UTF-8?q?=E6=9A=B4=E5=87=BB=C3=972/=E7=82=AE=E7=81=AB=20=E5=9B=9B?=
+ =?UTF-8?q?=E5=A4=84=E4=B9=98=E5=8C=BA=E9=A1=BA=E5=BA=8F=E5=BD=92=E4=BD=8D?=
+ =?UTF-8?q?=EF=BC=88priority=20-1=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+清单内 4 处（行号为 Patch3-b 之后）：
+- yomi_ba_xinxing_mul（skill.js:2305）：priority -1。故意留在 Begin3——它自带「Begin3 记 locked → Begin4 拉回」
+  两段式，本身就是「乘除 → 绝对覆写」的实现，保留比硬搬更稳。
+- yomi_ba_baoji_buff（:2643）／yomi_ba_baoji2_buff（:2692）／yomi_ba_paohuo（:4959）：只加 priority -1，阶段不动。
+
+为什么不搬 Begin4（与交接清单的字面要求有出入，理由如下）：
+content.ts:12057-12060 的 damageBegin4 步进是 `event.trigger("damageBegin4")`，**没有 await**（Begin1/2/3 都有）；
+这三个技能的 content 里都有 `await player.judge(...)`。官方 Begin4 技能（dcsantou，collab/skill.js:9125）
+同样是把同步修改（trigger.cancel()）放在 await 之前 ⇒ 该阶段的设计前提是同步生效。
+带判定的乘区搬进 Begin4 会冒着「判定回来时伤害已结算」的风险，故改用 priority 达成同样的「先加后乘」。
+---
+ apps/core/character/yomi_char_ba/skill.js | 21 +++++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index bd7b4f7dd..7c958f1bd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2309,7 +2309,12 @@ const skillsBatch02 = {
+ 		forced: true,
+ 		popup: false,
+ 		nopop: true,
+-		trigger: { source: ["damageBegin3", "damageBegin4"] },
++			// 【Patch3-c · 乘除区】用 priority -1 让「先加后乘」生效：加减类全在 priority 0，降序排序（gameEvent.ts:424/426/573）
++			//   ⇒ 值大先跑，故乘区用负值排在加减之后。
++			//   ⚠ 故意仍留在 Begin3 而不是搬去 Begin4 —— 它自带的「先记后锁」机制
++			//   （Begin3 记 locked、Begin4 拉回）就是「乘除 → 绝对覆写」两段式，保留更稳。
++			priority: -1,
++			trigger: { source: ["damageBegin3", "damageBegin4"] },
+ 		filter(event, player, triggername) {
+ 			if (triggername === "damageBegin4") return typeof event.yomi_ba_xinxing_locked === "number";
+ 			const ctx = player.storage.yomi_ba_xinxing_ctx;
+@@ -2647,7 +2652,11 @@ const skillsBatch02 = {
+ 		forced: true,
+ 		popup: false,
+ 		nopop: true,
+-		trigger: { source: "damageBegin3" },
++			// 【Patch3-c · 乘除区】只加 priority -1（排在加减之后），阶段仍留 Begin3：
++			//   content 里有 await player.judge(...) —— content.ts:12059 的 damageBegin4 没有 await，
++			//   带判定的乘除搬过去会冒着「判定回来时伤害已结算」的风险，故就地靠 priority 整治顺序。
++			priority: -1,
++			trigger: { source: "damageBegin3" },
+ 		filter(event, player) {
+ 			const caster = player.storage.yomi_ba_baoji_caster;
+ 			return !!caster && caster.isIn() && event.num > 0 && !isChainedDamage(event);
+@@ -2696,7 +2705,9 @@ const skillsBatch02 = {
+ 		forced: true,
+ 		popup: false,
+ 		nopop: true,
+-		trigger: { source: "damageBegin3", global: ["phaseBegin", "dieAfter"] },
++			// 【Patch3-c · 乘除区】同【暴击】：靠 priority -1 排在加减之后；因 content 带 await judge，不搬 Begin4。
++			priority: -1,
++			trigger: { source: "damageBegin3", global: ["phaseBegin", "dieAfter"] },
+ 		filter(event, player, triggername) {
+ 			const caster = player.storage.yomi_ba_baoji2_caster;
+ 			if (!caster) return false;
+@@ -4957,7 +4968,9 @@ const skillsBatch03 = {
+ 	},
+ 	// 炮火（**衍生技**，由【召机】发放）：你将要造成伤害时，可以进行一次判定，若结果为黑色，此伤害翻倍。
+ 	yomi_ba_paohuo: {
+-		trigger: { source: "damageBegin3" },
++			// 【Patch3-c · 乘除区】同【暴击】：priority -1 排在加减之后；content 带 await judge，故不搬 Begin4。
++			priority: -1,
++			trigger: { source: "damageBegin3" },
+ 		filter(event, player) {
+ 			return event.num > 0;
+ 		},

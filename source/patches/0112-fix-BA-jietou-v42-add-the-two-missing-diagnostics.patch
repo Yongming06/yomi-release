@@ -1,7 +1,7 @@
 From f02ce9285d7e01b71a4f9e979e360715623782e2 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:23:47 +0800
-Subject: [PATCH 112/150] fix(BA): jietou v42 - add the two missing diagnostics
+Subject: [PATCH 112/350] fix(BA): jietou v42 - add the two missing diagnostics
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 10 +++++++++-

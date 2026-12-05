@@ -1,0 +1,29 @@
+From 7be45fd5275d33efe9a8c54f9d675fb4f4000831 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 14:05:12 +0800
+Subject: [PATCH 259/350] =?UTF-8?q?revert(ab001-hoshino-B2):=20=E7=AC=AC?=
+ =?UTF-8?q?=202=20=E6=96=B9=E5=90=91=E8=AF=81=E5=90=A6=E5=9B=9E=E6=BB=9A?=
+ =?UTF-8?q?=20=E2=80=94=E2=80=94=20=E6=8E=A9=E4=BD=93=E4=BD=8E=E4=BB=B7?=
+ =?UTF-8?q?=E5=80=BC=E9=97=A8=E6=A7=9B=203->2=EF=BC=88=E5=BC=95=E6=93=8E?=
+ =?UTF-8?q?=E5=8F=A3=E5=BE=84=20=CE=94E=3D-0.093750=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9423e8ad0..9c6b5a11d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1330,7 +1330,7 @@ function makeYanti(id) {
+ 					if (!player) return 1;
+ 					if (player.hp >= 3) { // [AB-001 hoshino-B1] 5 → 3：反贼位不再无条件弃 2 牌换临时护甲（拖慢击杀主公节奏），2026-11-13
+ 						const low = player.getCards("h").filter(c => (get.value(c, player) || 1) <= 4).length;
+-						return low >= 3 ? 2 : 0; // [AB-001 hoshino-B2] 低价值牌门槛 2 → 3：继续收紧防御支出（同轴续调，2026-11-13）
++						return low >= 2 ? 2 : 0;
+ 					}
+ 					return 2;
+ 				},

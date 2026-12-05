@@ -1,0 +1,121 @@
+From b54f46148389821441cd93bf839fefc86d4b0df4 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 20:56:27 +0800
+Subject: [PATCH 191/350] =?UTF-8?q?fix(card):=20G5=20=E4=B8=89=E5=86=9B?=
+ =?UTF-8?q?=E5=90=AC=E4=BB=A4=E8=A7=82=E5=AF=9F=E8=80=85=E6=94=B9=E7=B2=BE?=
+ =?UTF-8?q?=E5=87=86=E7=AA=97=E5=8F=A3=E5=88=A4=E5=AE=9A=EF=BC=88=E7=88=B6?=
+ =?UTF-8?q?=20useCard=20=E6=98=AF=E6=9D=80=E4=B8=94=E7=9B=AE=E6=A0=87?=
+ =?UTF-8?q?=E5=90=AB=E5=93=8D=E5=BA=94=E8=80=85=EF=BC=89+=20=E5=8F=96?=
+ =?UTF-8?q?=E8=AF=81=E6=97=A5=E5=BF=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 上一版只查 storage 标记 ⇒ 任何标记期内的响应窗口都可能被误消费；现要求父 useCard 是【杀】且目标是响应者本人
+- 卡 content 加 【取证·三军听令】 两条日志（开始视为杀 / 视为杀结算完毕），便于实机取证
+- 注释纠正我此前的误判：useCard({name:'sha'}, self) 合法（程序化使用不走 UI 的 filterTarget 门）
+---
+ apps/core/card/yomi_pack_sanguo.js     | 50 +++++++++++++++++++++-----
+ apps/core/card/yomi_pack_sanguo_new.js |  2 ++
+ 2 files changed, 43 insertions(+), 9 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index b5ac1977c..e2f472a76 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -934,9 +934,11 @@ export default {
+ 			},
+ 		},
+ 		/* 【2026-11-02 · G5】三军听令：**AI 不响应这张「视为的杀」**（全局观察者）
+-		 * 病根：卡 content 用 `player.useCard({name:"sha"}, player)` 视为对**自己**使用【杀】，
+-		 *   AI 会理性地给自己出【闪】⇒ 无伤害 ⇒ buff（player:damageEnd + source===player）永不满足
+-		 *   ⇒ 这张卡的核心效果（全场流失/响应）历史上**一次都没触发过**（全库日志 0 命中）。
++		 * 机制事实（2026-11-02 创作者实机确认，推翻我此前"杀不成立"的误判）：
++		 *   程序化 `player.useCard({name:"sha"}, player)` **合法**，不走 UI 的 filterTarget 门，会正常弹响应框；
++		 *   真人不响应 ⇒ 自伤 1 点 ⇒ buff 正常结算（其它角色各打出一张【杀】或流失体力）。
++		 * 病根：**AI 会理性地给自己出【闪】** ⇒ 无伤害 ⇒ buff（player:damageEnd + source===player）不成立
++		 *   ⇒ 这张卡在 AI 手里等于白打（真人玩没问题）。
+ 		 * 做法：卡 content 打瞬态标记 `player.storage._yomiSanjunNoAiRespond`；
+ 		 *   本观察者在 `chooseToRespondBegin` 里把它读走，**只对 AI / 托管**把 `filterCard` 封死
+ 		 *   ⇒ 没有任何合法响应牌 ⇒ 引擎自动跳过弹窗（同「事不过三」的窗口级否决写法，2026-10-30 验证）。
+@@ -952,26 +954,56 @@ export default {
+ 			trigger: { global: "chooseToRespondBegin" },
+ 			filter(event, player) {
+ 				const who = event && event.player;
+-				return !!(who && who.storage && who.storage._yomiSanjunNoAiRespond);
++				if (!who || !who.storage || !who.storage._yomiSanjunNoAiRespond) {
++					return false;
++				}
++				/* 【2026-11-02 二次修正·取证版】只认「三军听令视为的那张杀」的响应窗口：
++				 *   上一版只查 storage 标记 ⇒ 任何在标记期内打开的响应窗口都可能被误当成它（标记被错误消费）。
++				 *   现在要求：本窗口的父 useCard 事件 = 一张【杀】，且**目标是响应者本人**（三军听令 = 对自己使用）。
++				 *   实测依据（创作者 2026-11-02 手动play）：程序化 `useCard({name:"sha"}, self)` 合法、会弹响应框，
++				 *   真人不响应 ⇒ 自伤 1 点 ⇒ buff 正常结算；所以本技能只需拦住 **AI 的响应**。 */
++				let use = null;
++				try {
++					use = (event.getParent && event.getParent("useCard")) || event.parent || null;
++				} catch (e) {}
++				if (!use || !use.card) {
++					return false;
++				}
++				try {
++					if (get.name(use.card) !== "sha") {
++						return false;
++					}
++					const targets = use.targets || [];
++					if (!targets.includes(who)) {
++						return false;
++					}
++				} catch (e) {
++					return false;
++				}
++				return true;
+ 			},
+ 			async content(event, trigger, player) {
+ 				const responder = trigger.player;
+ 				if (!responder) {
+ 					return;
+ 				}
+-				// 真人（本地玩家 + 未托管）放行：不影响玩家操作体验
+-				const auto = typeof responder.isUnderControl === "function" && responder.isUnderControl(true);
++				let auto = false;
++				try {
++					auto = (typeof responder.isUnderControl === "function" && responder.isUnderControl(true)) || !!_status.auto;
++				} catch (e) {}
++				// 真人（本地玩家 + 未托管 + 非自动对局）放行：不影响玩家操作体验
+ 				const isHuman = responder === game.me && !auto;
+-				// 标记是一次性的：无论拦不拦，读完即清（防泄漏到别的杀）
++				// 标记一次性：读完即清（防泄漏到别的杀）
+ 				try {
+ 					delete responder.storage._yomiSanjunNoAiRespond;
+ 				} catch (e) {}
+ 				if (isHuman) {
++					game.log(responder, "【三军听令】真人响应窗口：照常可选（未拦截）");
+ 					return;
+ 				}
+-				// AI：封死本窗口的 filterCard ⇒ 无合法牌 ⇒ 引擎自动跳过（不会弹窗、也不会出闪）
++				// AI / 托管：封死本窗口的 filterCard ⇒ 无合法牌 ⇒ 引擎自动跳过（不弹窗、不出闪）
+ 				trigger.filterCard = () => false;
+-				game.log(responder, "【三军听令】AI 不响应这张视为的【杀】");
++				game.log(responder, "【三军听令】AI 不响应这张视为的【杀】（自动放弃）");
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index d619f256b..0a5658746 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -474,11 +474,13 @@ export default {
+ 				// 【2026-11-02 · G5】先打瞬态窗口标记：AI 不响应这张「视为的杀」（见技能 yomi_sanjun_tingling_noai）
+ 				player.storage._yomiSanjunNoAiRespond = true;
+ 				player.addTempSkill("yomi_sanjun_tingling_buff", { player: "phaseUseEnd" });
++				game.log(player, "【取证·三军听令】开始视为对自己使用【杀】（buff 已挂）");
+ 				const useEvent = player.useCard({ name: "sha" }, player);
+ 				useEvent.addCount = false; // 无视次数限制
+ 				useEvent._yomiSanjunNoAiRespond = true; // 事件对象上再挂一份（观察者兜底判定）
+ 				game.log(useEvent.card, "不计入次数");
+ 				await useEvent;
++				game.log(player, "【取证·三军听令】视为杀结算完毕");
+ 				delete player.storage._yomiSanjunNoAiRespond;
+ 				delete player.storage.yomi_sanjun_tingling_active;
+ 			},

@@ -1,0 +1,36 @@
+From 8b7d2f971037dd0140eaf2021f5d7e8178385234 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 31 Oct 2026 14:56:27 +0800
+Subject: [PATCH 171/350] =?UTF-8?q?fix(ba):=20=E5=A7=90=E5=A4=B4=E8=AF=8A?=
+ =?UTF-8?q?=E6=96=AD=E9=99=8D=E7=BA=A7=E4=B8=BA=20debug=20=E5=AE=88?=
+ =?UTF-8?q?=E5=8D=AB=20=E2=80=94=E2=80=94=20=E6=AD=A3=E5=B8=B8=E5=88=86?=
+ =?UTF-8?q?=E6=94=AF=E4=B8=8D=E5=86=8D=E5=88=B7=20console.error?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+G8：跑批 40 局时「[姐头·诊断] content 前置校验失败：sblianying ownerIn=false」刷了 6 条，
+把 _yomi_errors.log 污染成 38 行，会掩盖真报错。
+
+- ownerIn=false 是**预期情况**（复制的官方技能原主已离场），不是故障
+- 与同文件 3654 行「不切操作权」诊断保持一致：if (lib.config.debug) console.error(...)
+- 诊断信息一条没删，只是不再默认打印
+
+校验：node --check（副本）通过 / check_pack yomi_char_ba ✅8 ⚠️0 ❌0 / selfcheck 八件套全绿
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 7c3f26c3b..34b526034 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3966,7 +3966,7 @@ const YOMI_JIETOU_CONTENT = async function (event, trigger, player) {
+ 	const info = copied ? lib.skill[copied] : null;
+ 	// yomiJietouV42：这里原来是**裸 return**（点了没反应时无从判断）——补日志，区分「没跑」与「跑了但条件不满足」
+ 	if (!info || !owner || !owner.isIn() || typeof info.content !== "function") {
+-		console.error("[姐头·诊断] content 前置校验失败：", copied,
++		if (lib.config.debug) console.error("[姐头·诊断] content 前置校验失败：", copied,
+ 			"hasInfo=", !!info, "ownerIn=", !!(owner && owner.isIn()),
+ 			"hasContent=", !!(info && typeof info.content === "function"));
+ 		return;

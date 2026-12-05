@@ -1,7 +1,7 @@
 From a481b88210808fe94e9bd8eb7aac9f0f3d8235c0 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 14:41:38 +0800
-Subject: [PATCH 106/150] fix(BA): jietou v35
+Subject: [PATCH 106/350] fix(BA): jietou v35
 
 ---
  apps/core/_yomi_damage_log.txt            | 145 ++++++++++++++++++++++

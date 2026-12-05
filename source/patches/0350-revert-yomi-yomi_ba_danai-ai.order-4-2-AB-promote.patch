@@ -1,0 +1,38 @@
+From 4eeb62e47f12f585d52993367ec6babd815f5237 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 19 Nov 2026 23:24:39 +0800
+Subject: [PATCH 350/350] =?UTF-8?q?revert(yomi):=20yomi=5Fba=5Fdanai=20ai.?=
+ =?UTF-8?q?order=204=E2=86=922=EF=BC=88AB=20=E7=BB=88=E8=A3=81=E4=B8=8D=20?=
+ =?UTF-8?q?promote=EF=BC=8C=E6=81=A2=E5=A4=8D=E7=8E=B0=E7=8A=B6=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+lead L2 裁（2026-11-19 夜）：3 pairs 扩量 pool paired 终裁
+- pairs=45, dE=+0.086833, Bootstrap CI=[-0.07177, +0.258373]（跨 0）
+- SPRT verdict=continue（llr=0.225，未触上下界）
+- 总 verdict=reject，promote=false / land=false
+⇒ 本次扩量未证明 danai order4（大奶·发言）有效，不 promote。
+
+B 侧补丁提交 153fb721a 保留为记录（不 promote）。
+ab_verify auto 的单调趋势（+0.125/+0.03125/+0.00446）经确认是固定 A1 基线比较的
+artifact，非 paired 效应，不采信。
+
+技能标识：yomi_ba_danai（大奶）order 4→2，仅 skill.js:3054 一行。
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 881b76e2a..1535f12fd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3051,7 +3051,7 @@ const skillsBatch02 = {
+ 			}
+ 			game.log(player, "对", targets, "发动了【大奶】");
+ 		},
+-		ai: { order: 4, result: { player: 1 } },
++		ai: { order: 2, result: { player: 1 } },
+ 	},
+ 	yomi_ba_danai_buff: {
+ 		sub: true,

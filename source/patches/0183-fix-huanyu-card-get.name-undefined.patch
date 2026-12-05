@@ -1,0 +1,30 @@
+From 9d96094b1bd4c1bb7b1ba831050e96d50ba5a569 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 01:32:32 +0800
+Subject: [PATCH 183/350] =?UTF-8?q?fix(huanyu):=20=E7=BB=93=E7=AE=97?=
+ =?UTF-8?q?=E6=8E=A2=E9=92=88=E5=AF=B9=E6=97=A0=20card=20=E7=9A=84?=
+ =?UTF-8?q?=E6=8A=80=E8=83=BD=E4=BC=A4=E5=AE=B3=E5=88=A4=E7=A9=BA=EF=BC=88?=
+ =?UTF-8?q?=E5=88=9A=E7=83=88=E7=B1=BB=E4=BC=A4=E5=AE=B3=E5=AF=BC=E8=87=B4?=
+ =?UTF-8?q?=20get.name(undefined)=20=E6=8A=9B=E9=94=99=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_reactive.js | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index ef9da221c..72a2e36e2 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -1308,7 +1308,8 @@ export default {
+ 				// ★ damageBegin2：伤害数值**已全部计算完成、还没实际打上** —— 此刻把乘区乘上去
+ 				const zone = player.storage.yomi_huanyu_zone || 1;
+ 				// 【探针 2026-11-01】记录乘区与结算前后数值，用于定位「算了没乘上」
+-				console.log("[探针-欢愉-结算] " + JSON.stringify({ zone, before: trigger.num, card: get.name(trigger.card) }));
++				// 【2026-11-02 修】技能伤害（如刚烈）没有 card ⇒ get.name(undefined) 抛错。这里必须判空。
++				console.log("[探针-欢愉-结算] " + JSON.stringify({ zone, before: trigger.num, card: trigger.card && trigger.card.name ? get.name(trigger.card) : null }));
+ 				if (zone > 1) {
+ 					trigger.num = trigger.num * zone;
+ 				}

@@ -1,0 +1,46 @@
+From 5bb5a394960fdd6e6512b2f98dc8259fecc1bef9 Mon Sep 17 00:00:00 2001
+From: lead <lead@local>
+Date: Fri, 13 Nov 2026 03:30:05 +0800
+Subject: [PATCH 247/350] =?UTF-8?q?feat(ab001-B):=20roster=20pinnedHero=20?=
+ =?UTF-8?q?=E5=9C=A8=20A/B=20=E8=87=82=E4=BC=98=E5=85=88=E8=BF=94=E5=9B=9E?=
+ =?UTF-8?q?=E8=AE=A1=E5=88=92=20target=EF=BC=88=E4=B8=BB=E8=A7=86=E8=A7=92?=
+ =?UTF-8?q?=E5=BF=85=E9=A1=BB=3D=E8=A2=AB=E6=B5=8B=E5=B0=86=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_roster_tuning.js | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index 67d0bb2e6..57e80c820 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -354,6 +354,26 @@ import { lib, game, get, ui } from "noname";
+ 
+ 	/* ---------------------------------------------------------- 主视角来源 */
+ 	async function pinnedHero() {
++		// AB-001 Phase B：A/B 臂存在计划表时，主视角钉死**必须**等于计划 target ——
++		//   identity_pin 按 `game.me` 找目标座位，主视角钉错人 = 钉错将（A/B 直接作废）。
++		try {
++			let abRaw = null;
++			try {
++				abRaw = window.localStorage.getItem("_yomi_ab_plan");
++			} catch (e) {}
++			if (!abRaw) {
++				const f = await readText("_yomi_ab_plan.json");
++				if (f) abRaw = f;
++			}
++			if (abRaw) {
++				const o = JSON.parse(abRaw);
++				if (o && o.kind === "ab_plan" && o.target) {
++					pinTried = true;
++					pinCache = o.target;
++					return pinCache;
++				}
++			}
++		} catch (e) {}
+ 		if (pinTried) return pinCache;
+ 		pinTried = true;
+ 		try {

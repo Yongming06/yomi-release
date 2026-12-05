@@ -1,7 +1,7 @@
 From ececc70990478082a8d353ae5e2dfae0b6811285 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sat, 10 Oct 2026 23:13:04 +0800
-Subject: [PATCH 072/150] fix(BA): biekan is now an optional trigger with
+Subject: [PATCH 072/350] fix(BA): biekan is now an optional trigger with
  top-level check
 
 ---

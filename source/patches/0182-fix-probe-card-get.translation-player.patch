@@ -1,0 +1,131 @@
+From 9faf2c3424e49c87c6aa5c98486073027f7b2b74 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 01:29:46 +0800
+Subject: [PATCH 182/350] =?UTF-8?q?fix(probe+card):=20=E6=9C=BA=E5=88=B6?=
+ =?UTF-8?q?=E6=8E=A2=E9=92=88=E5=8E=BB=20get.translation=20=E5=B9=B6?=
+ =?UTF-8?q?=E5=8A=A0=E9=80=92=E5=BD=92=E5=AE=88=E5=8D=AB=EF=BC=9B=E3=80=90?=
+ =?UTF-8?q?=E4=B8=8D=E6=98=AF=E6=88=91=E5=AE=B3=E4=BA=86=E4=BD=A0=E2=80=A6?=
+ =?UTF-8?q?=E3=80=91=E4=B8=AD=E9=80=94=E6=8D=A2=20player=20=E7=96=91?=
+ =?UTF-8?q?=E8=87=B4=E6=A0=88=E6=BA=A2=E5=87=BA=EF=BC=8C=E5=85=88=E5=9B=9E?=
+ =?UTF-8?q?=E6=BB=9A=E4=B8=BA=E6=A0=87=E8=AE=B0+=E6=97=A5=E5=BF=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_devtools.js      | 86 ++++++++++++++++++++++++++++++++
+ apps/core/card/yomi_pack_meme.js |  7 ++-
+ 2 files changed, 92 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index fea2deab6..bb7e67353 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1300,3 +1300,89 @@ function yomiForceNormalSpeedOnBoot() {
+ 		if (install()) clearInterval(boot);
+ 	}, 500);
+ })();
++
++
++/* ============================================================================
++ * 【探针 · 2026-11-02】卡牌机制命中镜像（只读观测）
++ * 目的：把「我们关心的机制是否真的跑起来」变成可统计的行，覆盖：
++ *   热身窗口/翻倍、欢愉乘区、减半（应对）、无来源伤害、指定者伪装、
++ *   笑面虎额外结算、神行太保判定。
++ * 做法：包一层 game.log，只把命中关键字的日志行镜像成 [探针-卡牌机制-命中] JSON。
++ * 副作用：无（原 game.log 原样调用）。
++ * ==========================================================================*/
++(function yomiMechProbe() {
++	const FILE = "_yomi_probe_mech.log";
++	const KEYS = [
++		["热身窗口", "可以使用【热身】"],
++		["热身翻倍", "的伤害因"],
++		["欢愉乘区", "进入欢愉乘区"],
++		["应对减半", "应对"],
++		["无来源伤害", "视为无来源伤害"],
++		["指定者伪装", "视为由"],
++		["笑面虎额外", "额外结算"],
++		["神行太保判定", "神行太保"],
++		["休整", "休整"],
++	];
++	const buf = [];
++	const hit = Object.create(null);
++	let installed = false;
++	async function readText(name) {
++		try {
++			const j = await (await fetch("/readFileAsText?fileName=" + name)).json();
++			return j && j.success && typeof j.data === "string" ? j.data : "";
++		} catch (e) { return ""; }
++	}
++	async function flush() {
++		if (!buf.length) return;
++		const text = buf.join("\n") + "\n"; buf.length = 0;
++		try {
++			const old = await readText(FILE);
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: FILE, data: Array.from(new TextEncoder().encode(old + text)) }),
++			});
++		} catch (e) {}
++	}
++	setInterval(flush, 8000);
++	function install() {
++		try {
++			if (installed || !game || !game.log) return !!installed;
++			const raw = game.log;
++			let inProbe = false;
++			game.log = function () {
++				// 【2026-11-02 修栈溢出】旧实现调了 get.translation，而它内部又可能写日志 ⇒ game.log 无限递归
++				//   （实机 Maximum call stack size exceeded）。改为：递归守卫 + 只取 name 原始字符串。
++				if (inProbe) return raw.apply(this, arguments);
++				try {
++					inProbe = true;
++					let s = "";
++					for (const a of arguments) {
++						if (typeof a === "string") s += a + " ";
++						else if (a && typeof a === "object" && typeof a.name === "string") s += a.name + " ";
++					}
++					for (const [tag, key] of KEYS) {
++						if (s.indexOf(key) >= 0) {
++							hit[tag] = (hit[tag] || 0) + 1;
++							buf.push("[探针-卡牌机制-命中] " + JSON.stringify({ tag, key, sample: s.slice(0, 120) }));
++							break;
++						}
++					}
++				} catch (e) {}
++				try { return raw.apply(this, arguments); } finally { inProbe = false; }
++			};
++			installed = true;
++			buf.push("[探针-卡牌机制-安装] " + JSON.stringify({ ok: true, ts: new Date().toISOString() }));
++			const done = setInterval(async () => {
++				const rep = await readText("_yomi_auto_report.txt");
++				if (rep.includes("AUTO MATCH FINISHED")) {
++					buf.push("[探针-卡牌机制-汇总] " + JSON.stringify({ hit, ts: new Date().toISOString() }));
++					await flush();
++					clearInterval(done);
++				}
++			}, 10000);
++			return true;
++		} catch (e) { return false; }
++	}
++	const boot = setInterval(() => { if (install()) clearInterval(boot); }, 500);
++})();
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 815d5c8b4..4893d457c 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -280,7 +280,12 @@ export default {
+ 					// 真·换指定者：牌仍出自你的手牌与区域，伤害来源由下面的 damageBegin1 分支置空
+ 					trigger._yomiFakeDesignator = fake;
+ 					trigger._yomiRealPlayer = player;
+-					trigger.player = fake;
++					// 【2026-11-02 回滚·重要】这里原本直接 `trigger.player = fake`（方案 A 的真换人）。
++					//   实机 40 局跑批出现 `Maximum call stack size exceeded`（player.js 内、反复重入），
++					//   高度怀疑是"在 useCard 事件进行中改写 player"导致引擎重入。
++					//   ⇒ 暂时只保留标记与日志（后半句退化为展示层），待做「延迟换人」方案后再开启：
++					//     在 useCard 结算**之前**（useCardToPlayered/Before 阶段）先决定并替换，避免中途改写。
++					// trigger.player = fake;
+ 					game.log(player, "使用的", card, "视为由", fake, "指定", "（结算仍按", player, "正常结算）");
+ 					return;
+ 				}

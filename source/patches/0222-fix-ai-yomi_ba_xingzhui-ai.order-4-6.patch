@@ -1,0 +1,34 @@
+From 81559ed71af8a5fb0f1aa7164122f3cfad459fe5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 15:41:06 +0800
+Subject: [PATCH 222/350] =?UTF-8?q?fix(ai):=20=E6=98=9F=E5=9D=A0=EF=BC=88y?=
+ =?UTF-8?q?omi=5Fba=5Fxingzhui=EF=BC=89ai.order=204=E2=86=926=20=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20=E7=BE=8E=E9=A6=99=E5=94=AF=E4=B8=80=E4=B8=BB?=
+ =?UTF-8?q?=E5=8A=A8=E6=8A=80/=E4=B8=BB=E4=BC=A4=E5=AE=B3=E5=BC=95?=
+ =?UTF-8?q?=E6=93=8E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+依据（批 dd8c3db5，C3 口径 n>=6）：yomi_ba_mika 胜率 0.222（n=9），合格样本最低。
+星坠 filter 已要求手牌>=3（打不出不会被 offer），usable:1 封顶 ⇒ 提高优先级不滥用。
+单行 diff；.bak-ai-20261110073941 已备份（按「保留最近 3 份」规则，最旧的
+skill.js.bak-ai-2026-11-10-090524 被清理——那是幕一狼牙钻的备份，原值 order:1
+可从 git 历史 9c0e60133 取回）。
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 83f95722f..936bd0092 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5159,7 +5159,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
+ 		},
+-		ai: { order: 4, result: { player: 1 } },
++		ai: { order: 6, result: { player: 1 } },
+ 		group: ["yomi_ba_nohujia_watch"],
+ 	},
+ 	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）

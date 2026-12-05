@@ -1,0 +1,102 @@
+From cce277c2db9f32b81cc7d2ea7d5ea79b2afcfe17 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 14:24:52 +0800
+Subject: [PATCH 202/350] =?UTF-8?q?fix(card+devtools):=20G10=20=E6=8D=A2?=
+ =?UTF-8?q?=E9=A9=AC=E9=A3=8E=E6=B3=A2=E7=A9=BA=E6=89=93=2093%=20->=203.7%?=
+ =?UTF-8?q?=EF=BC=88=E5=89=8D=E7=BD=AE=E5=88=A4=E6=8D=AE=E6=94=BE=20enable?=
+ =?UTF-8?q?=20=E5=B1=82=20+=20[=E7=94=A8=E7=89=8C]=20=E8=A7=82=E6=B5=8B?=
+ =?UTF-8?q?=E8=A1=A5=E5=85=A8=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) 换马风波（card/yomi_pack_name_imply.js）
+   · enable: true -> 函数：**全场没有任何坐骑（equip3/equip4）时不可使用**
+     判据放在 enable 而不是只放 ai.order，因为强制入场（?yomiForceCard=）会把 ai.order 临时顶成 99，
+     只有 enable 这道门在"必打验收"里仍然有效 —— 否则空打率根本测不出来。
+   · ai.order: 9 -> 函数：随场上坐骑总数缩放（空场 0），供技能/视为等不走 cardEnabled 的路径使用。
+2) 挂具（apps/core/_yomi_devtools.js）
+   · OUR_IDS 补进 5 张盯防卡（换马风波 / 折射 / 恐惧战马 / 火攻改 / 鸣沙陷阱）
+     原来只有 18 个 id，审计里没有 [用牌] 行 ⇒ 只能用"逐目标"日志估比例；
+     而 selectTarget:-1 的全场牌 content 是**逐目标**跑的（8 个空目标各记一条"未生效"），
+     会把空打率算成假高（我第一版就报出 87% 假空打，已纠正）。
+
+复验（10 局必打，全员发牌，[用牌] 口径 = 每次使用）：
+  使用 27 次 / 零效果 1 次 => **空打率 3.7%**（那 1 次是无懈取消，content 未执行）
+  每次使用平均命中 1.19 匹坐骑；探针 54 条（=27 次使用 × 2 类标签）交叉一致。
+  修前：enable: true ⇒ AI 只要手里有牌、order 9 排前列就打（G1 日志逐目标样本 12 次真重铸 vs 169 条无坐骑）。
+
+自检：八件套全过（214 自测 0 失败）。
+---
+ apps/core/_yomi_devtools.js            |  8 +++++++
+ apps/core/card/yomi_pack_name_imply.js | 31 ++++++++++++++++++++++++--
+ 2 files changed, 37 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index dba668e54..69d1bece0 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1137,6 +1137,14 @@ try {
+ 	 * 全部 try/catch 包裹，失败只影响日志、不影响对局 ✓ */
+ 	const EVTLOG = "_yomi_event_log.txt";
+ 	const OUR_IDS = [
++		// 【2026-11-03 G10】5 张盯防卡补进 [用牌] 观测白名单：
++		//   原来只有 18 个 id，换马风波不在其中 ⇒ 审计里没有 [用牌] 行，只能按"逐目标"日志估比例，
++		//   而全场牌（selectTarget:-1）的 content 是逐目标跑的 ⇒ 8 个空目标会把空打率撑成假高（实测 87%）。
++		"yomi_huanma_fengbo",
++		"yomi_zheshe",
++		"yomi_kongjuzhanma",
++		"yomi_huogong3",
++		"yomi_mingsha_xianjing",
+ 		"yomi_caoshibingfa_zhanwubusheng",
+ 		"yomi_caoshibingfa_shibuguosan",
+ 		"yomi_jiezhe_zouyue",
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index 21928a62b..1559a2ef6 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -71,7 +71,23 @@ export default {
+ 		yomi_huanma_fengbo: {
+ 			fullskin: true, // 显示 image/card/<卡id>.png（2026-10-30 加，之前缺这个开关导致卡图从不显示）
+ 			type: "trick",
+-			enable: true,
++			// 【2026-11-03 G10】场上没有任何坐骑（equip3 = +1 马 / equip4 = -1 马）时**不可使用**。
++			//   原来写 `enable: true` ⇒ AI 手里有牌就打：G1 日志实测 空打 169 次 vs 真正重铸 12 次（**93% 空打**）。
++			//   ⚠️ 判据必须放在 enable 层，而不是只放进 ai.order —— 强制入场（`?yomiForceCard=`）会把
++			//      `ai.order` 临时顶成 99，只有 enable 这道门在"必打验收"里仍然有效（否则空打率测不出来）。
++			enable(card, player) {
++				return game.hasPlayer(current => {
++					if (!current) {
++						return false;
++					}
++					return (
++						current.countCards("e", c => {
++							const st = get.subtypes(c, false) || [];
++							return st.includes("equip3") || st.includes("equip4");
++						}) > 0
++					);
++				});
++			},
+ 			recastable: true,
+ 			selectTarget: -1,
+ 			filterTarget(card, player, target) {
+@@ -105,7 +121,18 @@ export default {
+ 			// 主动技必须有 `ai`，否则 AI 永不使用（扩展开发规范「常见错误 4」）。
+ 			// 收益模型：重铸＝弃一匹马换一张未知手牌 —— 马越没价值越划算，故按马的价值反向打分。
+ 			ai: {
+-				order: 9,
++				// 【2026-11-03 G10】空场别打（enable 已经拦死；这里再给一层价值判据，
++				//   供技能/视为等不走 cardEnabled 的路径使用）。
++				order(card, player) {
++					let mounts = 0;
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++						mounts += current.countCards("e", c => {
++							const st = get.subtypes(c, false) || [];
++							return st.includes("equip3") || st.includes("equip4");
++						});
++					}
++					return mounts > 0 ? 9 : 0;
++				},
+ 				value(card, player) {
+ 					if (!player) {
+ 						return 4;

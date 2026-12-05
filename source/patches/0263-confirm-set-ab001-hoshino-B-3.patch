@@ -1,0 +1,29 @@
+From dd977b007b34776a46576b0d8857b616b1fac890 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 16:32:26 +0800
+Subject: [PATCH 263/350] =?UTF-8?q?confirm-set(ab001-hoshino):=20B=20?=
+ =?UTF-8?q?=E8=87=82=E5=80=99=E9=80=89=20=E2=80=94=E2=80=94=20=E3=80=90?=
+ =?UTF-8?q?=E6=8E=A9=E4=BD=93=E3=80=91=E9=97=A8=E6=A7=9B=203=EF=BC=88?=
+ =?UTF-8?q?=E7=A1=AE=E8=AE=A4=E9=9B=86=E5=A4=8D=E6=B5=8B=E5=80=99=E9=80=89?=
+ =?UTF-8?q?=EF=BC=8C=E5=94=AF=E4=B8=80=E5=8F=98=E6=9B=B4=E8=A1=8C=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 033a41593..9c8f20721 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1328,7 +1328,7 @@ function makeYanti(id) {
+ 				// 换来的护甲是**临时**的：满血（≥5）时不想用，除非手上有两张低价值牌顺便换
+ 				order(card, player) {
+ 					if (!player) return 1;
+-					if (player.hp >= 5) { // [AB-001 确认集 A 臂基线] 暂回 5（确认集复测基线；候选=3），2026-11-13
++					if (player.hp >= 3) { // [AB-001 确认集 B 臂候选] 复原候选 3（复测用；基线=5），2026-11-13
+ 						const low = player.getCards("h").filter(c => (get.value(c, player) || 1) <= 4).length;
+ 						return low >= 2 ? 2 : 0;
+ 					}

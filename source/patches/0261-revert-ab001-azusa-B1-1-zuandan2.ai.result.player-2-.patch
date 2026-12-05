@@ -1,0 +1,29 @@
+From 06d8b48ca1629e66a65e13797a1f5e4d24e70afd Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 16:12:18 +0800
+Subject: [PATCH 261/350] =?UTF-8?q?revert(ab001-azusa-B1):=20=E7=AC=AC=201?=
+ =?UTF-8?q?=20=E6=96=B9=E5=90=91=E8=AF=81=E5=90=A6=E5=9B=9E=E6=BB=9A=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20zuandan2.ai.result.player=202->1=EF=BC=88?=
+ =?UTF-8?q?=CE=94E=3D-0.046875=EF=BC=8C=E5=99=AA=E5=A3=B0=E7=BA=A7?=
+ =?UTF-8?q?=E5=8D=95=E6=A0=BC=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c21c66b89..9c6b5a11d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -496,7 +496,7 @@ const skills = {
+ 				game.log(victim, "获得了「寒」标记");
+ 			}
+ 		},
+-		ai: { order: 5, result: { player: 2 } },
++		ai: { order: 5, result: { player: 1 } },
+ 	},
+ 	yomi_ba_han_buff: {
+ 		sub: true,

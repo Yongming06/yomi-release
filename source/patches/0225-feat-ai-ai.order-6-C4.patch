@@ -1,0 +1,39 @@
+From 4428259a289b80822fd271b48dbb3f5024add812 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 17:52:32 +0800
+Subject: [PATCH 225/350] =?UTF-8?q?feat(ai):=20=E6=81=A2=E5=A4=8D=E6=98=9F?=
+ =?UTF-8?q?=E5=9D=A0=20ai.order=206=20=E2=80=94=E2=80=94=20C4=20=E7=AA=97?=
+ =?UTF-8?q?=E5=8F=A3=E5=8F=A3=E5=BE=84=E8=AF=81=E4=B8=8A=E8=BD=AE=E5=9B=9E?=
+ =?UTF-8?q?=E6=BB=9A=E5=88=A4=E6=8D=AE=E5=A4=B1=E6=95=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+创作者 2026-11-10 拍板：「C4 口径已证 2.83 属正常波动 ⇒ 必须让 AI 尝试」。
+
+上轮回滚（42d11e0a8）的判据是 battle_stats **累积**快照的 min/max [3.50, 4.35]。
+C4 按批窗口（每批≥3 局，n=10）显示真实区间是 **[1.67, 6.11]**、mean 4.015、
+sd 1.331、mean-1sd 2.684 ⇒ 星坠批 2.83 完全在窗口内，不该回滚。
+累计口径把批次间波动稀释成 sd 0.25，是判据错误（已写进 P2 单 §5-6 铁律）。
+
+本次：yomi_ba_xingzhui ai.order 4 → 6，diff 恰 1 行（CRLF 6450 保真）。
+备份：skill.js.bak-ai-2026-11-10-175044（改前 order=4）；备份链裁到 3 份
+（移除最旧的 skill.js.bak-ai-20261110064214，仅限本系统生成的 .bak-ai-*）。
+门禁：node --check + 十一件套 11/11。
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 83f95722f..936bd0092 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5159,7 +5159,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
+ 		},
+-		ai: { order: 4, result: { player: 1 } },
++		ai: { order: 6, result: { player: 1 } },
+ 		group: ["yomi_ba_nohujia_watch"],
+ 	},
+ 	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）

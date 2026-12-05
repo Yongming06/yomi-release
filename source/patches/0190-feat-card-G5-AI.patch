@@ -1,0 +1,175 @@
+From 37b036b9f17b6b6ffeae8d28613f52f584d553ac Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 20:28:49 +0800
+Subject: [PATCH 190/350] =?UTF-8?q?feat(card):=20G5=20=E4=B8=89=E5=86=9B?=
+ =?UTF-8?q?=E5=90=AC=E4=BB=A4=20=E2=80=94=E2=80=94=20AI=20=E4=B8=8D?=
+ =?UTF-8?q?=E5=93=8D=E5=BA=94=E5=85=B6=E3=80=8C=E8=A7=86=E4=B8=BA=E7=9A=84?=
+ =?UTF-8?q?=E6=9D=80=E3=80=8D=EF=BC=88=E7=9C=9F=E4=BA=BA=E4=B8=8D=E5=8F=97?=
+ =?UTF-8?q?=E5=BD=B1=E5=93=8D=EF=BC=89+=20=E5=BC=BA=E5=88=B6=E5=85=A5?=
+ =?UTF-8?q?=E5=9C=BA=E6=AD=A6=E8=A3=85=E8=B7=A8=E9=87=8D=E8=BD=BD=E4=BF=AE?=
+ =?UTF-8?q?=E5=A4=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 新增全局观察者 `yomi_sanjun_tingling_noai`（sanguo.js）：卡 content 在视为【杀】前置瞬态标记
+  `player.storage._yomiSanjunNoAiRespond`，观察者在 `chooseToRespondBegin` 读走标记，
+  **只对 AI / 托管**把 `filterCard` 封死（无合法响应牌 ⇒ 引擎自动跳过，不出闪也不弹窗）；
+  真人（本地玩家且未托管）完全放行，操作体验不变。只认这一张杀的窗口，不波及别的【杀】。
+- `_yomi_devtools.js`：强制入场的"武装"状态改存 sessionStorage —— URL 拉起的批次会先把 `yomiAuto`
+  从地址栏抹掉，此后发生 HMR/整页重载就读不到参数，导致 `?yomiForceCard=` 静默失效（实测踩到）。
+---
+ apps/core/_yomi_devtools.js            | 16 +++++++++
+ apps/core/_yomi_hero.txt               |  2 +-
+ apps/core/card/yomi_pack_sanguo.js     | 47 ++++++++++++++++++++++++++
+ apps/core/card/yomi_pack_sanguo_new.js |  4 +++
+ 4 files changed, 68 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 1064451a6..cdc29c2c7 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -672,7 +672,15 @@ try {
+ 	//   否则同一个页面后续用文件命令通道跑 `run N` 时，会被一路强制塞牌 —— 把基线跑批污染成单卡测试
+ 	//   （实测：卡牌 100 局基线的第一局就被塞了【三军听令】）。
+ 	//   规则：页面加载时 URL 里还有 `yomiAuto=` ⇒ 本次是 URL 拉起 ⇒ 武装；该批跑完（FINISHED）立即解除。
++	//   ⚠️ 2026-11-02 二次踩坑：URL 拉起的批次会先把 `yomiAuto` 从地址栏抹掉（history.replaceState），
++	//      若此后发生 HMR/整页重载（我改代码时必然发生），新页面读不到 yomiAuto ⇒ 误判"未武装" ⇒ 牌塞不进去。
++	//      故再加一层 sessionStorage 武装标记（同标签页内跨重载有效），批次结束一并清除。
+ 	let forceArmed = /[?&]yomiAuto=/.test(location.search);
++	try {
++		if (!forceArmed && FORCED_CARDS.length && sessionStorage.getItem("_yomiForceArmed") === "1") {
++			forceArmed = true;
++		}
++	} catch (e) {}
+ 	window.__yomiForceCards = FORCED_CARDS;
+ 	window.__yomiForceArmed = () => forceArmed;
+ 	/* 【2026-11-02】强制入场的第二环：光把牌塞进手牌不够 —— 本地座位是引擎 AI 代打，
+@@ -727,6 +735,7 @@ try {
+ 		if (!FORCED_CARDS.length) return;
+ 		if (!forceArmed) {
+ 			// 非 URL 拉起的批次（文件命令通道 run N / 后续批次）⇒ 不塞牌，保证基线干净
++			await appendText(REPORT, "  [强制入场] 跳过（未武装）: cards=" + JSON.stringify(FORCED_CARDS) + " search=" + location.search + "\n");
+ 			return;
+ 		}
+ 		const outs = [];
+@@ -843,6 +852,9 @@ try {
+ 			//   之后同页用文件命令通道跑的批次不会被塞牌（保护基线跑批）。
+ 			if (forceArmed) {
+ 				forceArmed = false;
++				try {
++					sessionStorage.removeItem("_yomiForceArmed");
++				} catch (e) {}
+ 				await appendText(REPORT, "  [强制入场] 本批结束 → 已解除武装（后续批次不再塞牌）\n");
+ 			}
+ 			try {
+@@ -1300,6 +1312,10 @@ try {
+ 			history.replaceState(null, "", url.toString());
+ 		} catch (e) {}
+ 		console.log("[自动对局 v6] yomiAuto=" + n + "，参数已移除");
++		// URL 拉起 ⇒ 记住"武装"状态（跨重载有效；批次结束清除），否则重载后强制入场会失效
++		try {
++			if (FORCED_CARDS.length) sessionStorage.setItem("_yomiForceArmed", "1");
++		} catch (e) {}
+ 		window.__yomiAutoMatch(n);
+ 	} else if (existing && existing.total) {
+ 		console.log("[自动对局 v6] 续跑批次 done=" + existing.done + "/" + existing.total);
+diff --git a/apps/core/_yomi_hero.txt b/apps/core/_yomi_hero.txt
+index d3f5a12fa..824cb043c 100644
+--- a/apps/core/_yomi_hero.txt
++++ b/apps/core/_yomi_hero.txt
+@@ -1 +1 @@
+-
++yomi_ba_hoshino
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 1e409d403..b5ac1977c 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -933,6 +933,49 @@ export default {
+ 				}
+ 			},
+ 		},
++		/* 【2026-11-02 · G5】三军听令：**AI 不响应这张「视为的杀」**（全局观察者）
++		 * 病根：卡 content 用 `player.useCard({name:"sha"}, player)` 视为对**自己**使用【杀】，
++		 *   AI 会理性地给自己出【闪】⇒ 无伤害 ⇒ buff（player:damageEnd + source===player）永不满足
++		 *   ⇒ 这张卡的核心效果（全场流失/响应）历史上**一次都没触发过**（全库日志 0 命中）。
++		 * 做法：卡 content 打瞬态标记 `player.storage._yomiSanjunNoAiRespond`；
++		 *   本观察者在 `chooseToRespondBegin` 里把它读走，**只对 AI / 托管**把 `filterCard` 封死
++		 *   ⇒ 没有任何合法响应牌 ⇒ 引擎自动跳过弹窗（同「事不过三」的窗口级否决写法，2026-10-30 验证）。
++		 * ⚠️ 真人（本地玩家且未托管）**完全不受影响**：该出的闪照出，只是 AI 不再"帮自己闪自己"。
++		 * ⚠️ 只认这一张杀的窗口（靠 storage 瞬态标记），不会波及任何别的【杀】。
++		 */
++		yomi_sanjun_tingling_noai: {
++			silent: true,
++			popup: false,
++			nopop: true,
++			forced: true,
++			charlotte: true,
++			trigger: { global: "chooseToRespondBegin" },
++			filter(event, player) {
++				const who = event && event.player;
++				return !!(who && who.storage && who.storage._yomiSanjunNoAiRespond);
++			},
++			async content(event, trigger, player) {
++				const responder = trigger.player;
++				if (!responder) {
++					return;
++				}
++				// 真人（本地玩家 + 未托管）放行：不影响玩家操作体验
++				const auto = typeof responder.isUnderControl === "function" && responder.isUnderControl(true);
++				const isHuman = responder === game.me && !auto;
++				// 标记是一次性的：无论拦不拦，读完即清（防泄漏到别的杀）
++				try {
++					delete responder.storage._yomiSanjunNoAiRespond;
++				} catch (e) {}
++				if (isHuman) {
++					return;
++				}
++				// AI：封死本窗口的 filterCard ⇒ 无合法牌 ⇒ 引擎自动跳过（不会弹窗、也不会出闪）
++				trigger.filterCard = () => false;
++				game.log(responder, "【三军听令】AI 不响应这张视为的【杀】");
++			},
++		},
++
++
+ 
+ 		// 「给主公道喜」的窗口观察者（全局技能，由文件末尾 registerSanguoGlobalSkills 注册）。
+ 		// 【修复 v2】原来这里直接弹询问框，导致①出牌阶段仍能直接使用②每次受伤都问一次。
+@@ -1504,6 +1547,8 @@ export default {
+ 
+ 		yomi_sanjun_tingling_bg: "刎",
+ 		yomi_sanjun_tingling_buff: "三军听令",
++		yomi_sanjun_tingling_noai: "三军听令·禁响",
++		yomi_sanjun_tingling_noai_info: "（内部载体：AI 不响应【三军听令】视为的那张【杀】；真人玩家不受影响）",
+ 		yomi_sanjun_tingling_buff_info:
+ 			"锁定技，你因【三军听令，自刎归天!】的【杀】受到伤害后，所有其它角色须打出一张【杀】，否则流失体力。",
+ 
+@@ -1556,6 +1601,8 @@ function registerSanguoGlobalSkills() {
+ 		"yomi_caoshibingfa_zhanwubusheng_reset",
+ 		// 【2026-10-30】事不过三的封锁载体：mod 只有**全局技能**才能作用到「别人」身上
+ 		"yomi_caoshibingfa_shibuguosan_global",
++		// 【2026-11-02 · G5】三军听令：AI 不响应那张「视为的杀」（只封 AI，真人不受影响）
++		"yomi_sanjun_tingling_noai",
+ 		// ⚠️ 「事不过三」的装备技能**不进本名单**（2026-10-29 v12）：它是装备技能，
+ 		//   由卡定义 `skills` 声明式挂载；addGlobalSkill 会按座位重入 → 计数错乱（v9 根因）。
+ 	];
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index 9d409227e..d619f256b 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -471,11 +471,15 @@ export default {
+ 				// 依据：yomi_dangtou_banghe 的 `player.useCard({name:"sha"}, target)`；
+ 				//      不计入次数 = 在 useCard 事件上设 `addCount = false`（character/key/skill.js:263-266）。
+ 				player.storage.yomi_sanjun_tingling_active = true;
++				// 【2026-11-02 · G5】先打瞬态窗口标记：AI 不响应这张「视为的杀」（见技能 yomi_sanjun_tingling_noai）
++				player.storage._yomiSanjunNoAiRespond = true;
+ 				player.addTempSkill("yomi_sanjun_tingling_buff", { player: "phaseUseEnd" });
+ 				const useEvent = player.useCard({ name: "sha" }, player);
+ 				useEvent.addCount = false; // 无视次数限制
++				useEvent._yomiSanjunNoAiRespond = true; // 事件对象上再挂一份（观察者兜底判定）
+ 				game.log(useEvent.card, "不计入次数");
+ 				await useEvent;
++				delete player.storage._yomiSanjunNoAiRespond;
+ 				delete player.storage.yomi_sanjun_tingling_active;
+ 			},
+ 			ai: {

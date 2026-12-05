@@ -1,0 +1,231 @@
+From ea98b3230aec3d4b79451e8b45a9e4e758ce0f70 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 5 Nov 2026 10:27:30 +0800
+Subject: [PATCH 212/350] =?UTF-8?q?fix(observability):=20=E4=BF=AE?=
+ =?UTF-8?q?=E5=A4=8D=E5=8F=8C=E5=AD=98=E5=82=A8GUID=E6=BC=82=E7=A7=BB?=
+ =?UTF-8?q?=E5=B9=B6=E8=A1=A5=E5=85=A8=E6=8C=82=E5=85=B7=E5=87=BA=E5=8F=A3?=
+ =?UTF-8?q?=E8=BF=BD=E8=B8=AA=E4=B8=8E=E8=87=AA=E9=94=81=E8=AF=8A=E6=96=AD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+## 一、双存储 GUID 漂移（三个入口，单点封口）
+事故（2026-11-05 09:23 实录）：报告里出现 `[G:旧guid] ===== AUTO MATCH FINISHED … guid=新guid`。
+根因：行前缀的来源是 **sessionStorage**（`_yomi_batch_guid`，每标签页独立），
+      批次状态的来源是 **localStorage**（`_yomi_auto_batch`，全浏览器共享）——
+      残留页刷新后拿到别人的批次状态，却用自己 sessionStorage 的旧 guid 打前缀，
+      于是新循环一行都认不到自己的行，只能无限让路。
+
+改法：
+· #1 `guidTag()` 加 `effectiveGuid()`：1 次/秒软核对 `loadState().guid`，漂了就以 state 为准并写 `[自愈]` 行
+      （单点封口：报告前缀只有这一个出口，所有路径全覆盖）
+· #2 命令通道 `run … guid=`：guid 非法时**不再静默沿用旧身份**，写 `[自愈]` 并重新生成
+· #3 新增 `adoptStateGuid(why)`，在「拿到锁 / 落选前 / 自动续跑」三处按共享状态接管身份
+      （自动续跑入口原先**从不**调 setBatchGuid，正是残留页跑别人批次的来路）
+
+## 二、黑匣子出口追踪（_yomi_hangtrace.js）
+· `trig-out` / `use-out`：try/finally 保证异常也记；只对**同步**函数加
+  （GameEvent.prototype.trigger 同步返回 gameEvent.ts:462；Player.prototype.useSkill 同步返回 player.js:7781-7791）
+  ⇒ tail 末尾停在 `trig:`/`use:` 而没有对应 `-out` = 卡在那一层里（已在实机抓到一个悬空的 `trig: useCard`）
+· 落盘文件名带**页面启动时刻**（每页一份），否则上一局卡死的轨迹会被下一局覆盖（09:49 那局就这么丢的）
+· `blocked-gap` 对 50~75s 标 `suspect=throttle`（后台节流），避免当死循环
+
+验证：报告前缀/内容**错配 0 行**；`[落选]` 行带正确前缀（改前必错）；trig 29 / trig-out 28（1 条悬空=卡死点）；
+      语法检查通过；本轮 0 次 kill 浏览器。
+---
+ apps/core/_yomi_devtools.js  | 62 +++++++++++++++++++++++++++++++++---
+ apps/core/_yomi_hangtrace.js | 37 +++++++++++++++++----
+ 2 files changed, 89 insertions(+), 10 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 926a2860c..049f69220 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -135,8 +135,54 @@ try {
+ 		setBatchGuid(randomGuid()); // 手动入口（auto_match_*.cmd / __yomiAutoMatch）自生成
+ 		return BATCH_GUID;
+ 	}
++	let _guidSyncAt = 0;
++	let _guidHealing = false;
++	/**
++	 * 【2026-11-05 修·#1】行前缀的**唯一可信来源**改成「批次状态优先」。
++	 * 事故：`sessionStorage(_yomi_batch_guid)` **每标签页独立**，而批次状态 localStorage 是**全浏览器共享** ⇒
++	 *   残留页刷新后拿到别人的批次状态，却用自己 sessionStorage 的旧 guid 打前缀，
++	 *   报告里于是出现 `[G:旧guid] … guid=新guid`（2026-11-05 09:23 实录），新循环一行都认不到自己的行。
++	 * 这里做一次 1 次/秒的软核对：漂了就按 state 纠正并留痕（`[自愈]` 行会被 triage 归入 PROBE，不干扰判读）。
++	 */
++	function effectiveGuid() {
++		const now = Date.now();
++		if (now - _guidSyncAt > 1000) {
++			_guidSyncAt = now;
++			try {
++				const st = loadState();
++				const sg = st && normalizeGuid(st.guid);
++				if (sg && sg !== BATCH_GUID) {
++					const old = BATCH_GUID;
++					setBatchGuid(sg);
++					if (!_guidHealing) {
++						_guidHealing = true;
++						try {
++							void appendText(REPORT, "  [自愈] 前缀与批次状态不一致：旧 " + (old || "空") + " → 新 " + sg + "（sessionStorage 每页独立 / 状态全浏览器共享）\n");
++						} finally {
++							_guidHealing = false;
++						}
++					}
++				}
++			} catch (e) {}
++		}
++		return ensureBatchGuid();
++	}
++	/** 【2026-11-05 修·#3】按共享批次状态接管身份（拿锁 / 落选 / 自动续跑 三处都调它） */
++	function adoptStateGuid(why) {
++		try {
++			const st = loadState();
++			const sg = st && normalizeGuid(st.guid);
++			if (sg && sg !== BATCH_GUID) {
++				const old = BATCH_GUID;
++				setBatchGuid(sg);
++				void appendText(REPORT, "  [自愈] " + why + "：按批次状态接管身份 " + (old || "空") + " → " + sg + "\n");
++				return true;
++			}
++		} catch (e) {}
++		return false;
++	}
+ 	function guidTag() {
+-		return "[G:" + ensureBatchGuid().slice(0, 8) + "] ";
++		return "[G:" + effectiveGuid().slice(0, 8) + "] ";
+ 	}
+ 	/** 报告每一行都打 GUID 前缀（空行保持空行；已有前缀不重复打） */
+ 	function tagReport(text) {
+@@ -1625,9 +1671,14 @@ try {
+ 				if (om) offset = parseInt(om[1]);
+ 				if (!gm && !om && /^\d+$/.test(tail)) offset = parseInt(tail);
+ 				clearState();
+-				if (batchGuid) setBatchGuid(batchGuid);
+-				else ensureBatchGuid();
+-				await appendText(REPORT, "  [命令] 收到 run " + want + (batchGuid ? " guid=" + batchGuid : "") + " → 启动新批次\n");
++				// 【2026-11-05 修·#2】命令里的 guid 非法时**不能静默沿用旧身份**（否则前缀又漂）
++				if (batchGuid) {
++					if (!setBatchGuid(batchGuid)) {
++						void appendText(REPORT, "  [自愈] 命令里的 guid=" + batchGuid + " 不合法（要求 8~12 位 hex），已忽略并生成新 guid\n");
++						ensureBatchGuid();
++					}
++				} else ensureBatchGuid();
++				await appendText(REPORT, "  [命令] 收到 run " + want + " guid=" + ensureBatchGuid() + " → 启动新批次\n");
+ 				window.__yomiAutoMatch(want, batchGuid ? { guid: batchGuid } : undefined);
+ 				try {
+ 					const st2 = loadState();
+@@ -1687,10 +1738,12 @@ try {
+ 		const lead = runnerClaim();
+ 		if (!lead) {
+ 			console.log("[自动对局] 另一个标签页正在跑批次，本页不启动（避免并发覆盖报告文件）");
++			adoptStateGuid("落选前");
+ 			// 2026-11-02：落选也要在报告里留痕 —— 否则「两个页签」这种事故只能靠猜（这次就是）
+ 			void appendText(REPORT, "  [落选] 另一标签页持锁在跑批次，本页只观察、不驱动（若长时无进展：关掉多余页签后重发 run N）\n");
+ 			return null;
+ 		}
++		adoptStateGuid("拿到锁");
+ 		try {
+ 			return await batchMain(verbose !== false);
+ 		} finally {
+@@ -1746,6 +1799,7 @@ try {
+ 		window.__yomiAutoMatch(n);
+ 	} else if (existing && existing.total) {
+ 		console.log("[自动对局 v6] 续跑批次 done=" + existing.done + "/" + existing.total);
++		adoptStateGuid("自动续跑");   // 【2026-11-05 修·#3】续跑前先对齐身份，否则前缀会用本页 sessionStorage 的旧 guid
+ 		// 2026-11-02：续跑步也要在报告里留痕（一眼看出「这批是谁在接着跑」）
+ 		void appendText(REPORT, "  [续跑] 页面重载后接着跑 done=" + (existing.done || 0) + "/" + existing.total + " guid=" + (existing.guid || ensureBatchGuid()) + "\n");
+ 		runAsLeader(true);
+diff --git a/apps/core/_yomi_hangtrace.js b/apps/core/_yomi_hangtrace.js
+index ee9f6e7ee..c4d7b83f8 100644
+--- a/apps/core/_yomi_hangtrace.js
++++ b/apps/core/_yomi_hangtrace.js
+@@ -14,6 +14,9 @@
+  *   · tail 末尾停在某个 `trig-in` / `sk` ⇒ 那一拍进去就再没出来 = 卡死点
+  *   · `burst-*` = 同一标记 1 秒内 >BURST 次，`x` 里带 `Error().stack` 前三帧（死循环/递归的直接证据）
+  *   · `blocked-gap` = 主线程被同步阻塞的**事后**证据（恢复后才写得出来；彻底卡死时不会有这条）
++ *                 50~75s 的 gap 标 `suspect=throttle`（后台标签节流），别当死循环
++ *   · `trig-out` / `use-out` = 出口标记（2026-11-05 补）：**成对出现=正常返回**；
++ *                 tail 末尾停在 `trig:`/`use:` 而没有对应 `-out` ⇒ 就卡在那一层里
+  *
+  * ⚠️ 用完即拆：删本文件 + index.html 里引入它的那一行（脚手架不留在仓库里）。
+  * ========================================================================== */
+@@ -23,6 +26,13 @@ const KEY = "_yomi_hang_trace";
+ const MAX = 400;
+ const FLUSH_MS = 200;
+ const BURST = 400;
++// 【2026-11-05 补】文件名带「本页启动时刻」：批次每局都会整页重载，若沿用同一个文件名，
++//   上一局卡死时的轨迹会被下一局覆盖掉（实测 09:49 那局 242s 卡死的证据就是这么丢的）。
++const BOOT = (() => {
++	const d = new Date();
++	const p = n => String(n).padStart(2, "0");
++	return p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
++})();
+ // 【2026-11-05 修】单 key 会被后开的页面覆盖（实测：从页把领导页的冻结轨迹踩掉了）。
+ //   改为按标签页分区：每个页只写自己那一格，最多留 6 格，旧格自动淘汰。
+ const TABID = (() => {
+@@ -92,7 +102,7 @@ function flush(force) {
+ 			fetch("/writeFile", {
+ 				method: "POST",
+ 				headers: { "Content-Type": "application/json" },
+-				body: JSON.stringify({ path: "_yomi_test_logs/hang-trace-" + TABID + ".txt", data: Array.from(new TextEncoder().encode(JSON.stringify({ at: now2, seq: seq, tab: TABID, tail: ring.slice(-60) }))) }),
++				body: JSON.stringify({ path: "_yomi_test_logs/hang-trace-" + TABID + "-" + BOOT + ".txt", data: Array.from(new TextEncoder().encode(JSON.stringify({ at: now2, seq: seq, tab: TABID, tail: ring.slice(-60) }))) }),
+ 			}).catch(() => {});
+ 		} catch (e) {}
+ 	}
+@@ -128,11 +138,16 @@ setInterval(() => {
+ 	const now = Date.now();
+ 	const gap = now - lastTick;
+ 	lastTick = now;
+-	if (gap > 4000) mark("blocked-gap", gap + "ms", "上一拍期间主线程被同步阻塞", true);
++	if (gap > 4000) {
++		// 50~75s 的间隔几乎只可能是**后台标签节流**（Chrome 后台 setInterval 降到 1 次/分），
++		//   别把它当死循环（2026-11-05 实测：某页出现过 60 个 ≈60s 的 gap，是真节流不是阻塞）。
++		const throttle = gap >= 50000 && gap <= 75000;
++		mark("blocked-gap", gap + "ms", "上一拍期间主线程被同步阻塞" + (throttle ? " suspect=throttle（疑似后台节流，非死循环）" : ""), true);
++	}
+ 	flush(true);
+ }, 1000);
+ 
+-function wrap(obj, key, id, kind, nameOf) {
++function wrap(obj, key, id, kind, nameOf, outKind) {
+ 	if (!obj || typeof obj[key] !== "function") return false;
+ 	if (installed.has(id)) return true;
+ 	const orig = obj[key];
+@@ -143,7 +158,17 @@ function wrap(obj, key, id, kind, nameOf) {
+ 			mark(kind, nm, "", false);
+ 			burstCheck(kind, nm);
+ 		} catch (e) {}
+-		return orig.apply(this, arguments);
++		if (!outKind) return orig.apply(this, arguments);
++		// 【2026-11-05 补】出口标记：进入后**没有对应出口**就是卡在里面的直接证据。
++		//   只对**同步**函数加（经源码核实：GameEvent.prototype.trigger 同步返回 gameEvent.ts:462；
++		//   Player.prototype.useSkill 同步返回 player.js:7781-7791）；draw/gain 返回 Promise，加了会误报，故不加。
++		try {
++			return orig.apply(this, arguments);
++		} finally {
++			try {
++				mark(outKind, nm, "", false);
++			} catch (e) {}
++		}
+ 	};
+ 	installed.add(id);
+ 	return true;
+@@ -156,7 +181,7 @@ function hookAll() {
+ 		const GE = lib.element.GameEvent && lib.element.GameEvent.prototype;
+ 		wrap(GE, "trigger", "GE.trigger", "trig", function () {
+ 			return (this && this.name) || "?";
+-		});
++		}, "trig-out");
+ 		// ② 真触发（skill × event）——「谁注册了触发器」
+ 		wrap(game, "createTrigger", "game.createTrigger", "sk", function (name, skill, player, evt) {
+ 			return String(skill || "?") + "@" + String((evt && evt.name) || "?");
+@@ -166,7 +191,7 @@ function hookAll() {
+ 		wrap(PP, "useSkill", "PP.useSkill", "use", function (params) {
+ 			const sk = (params && (params.skill || (params[0] && params[0].skill))) || "";
+ 			return String(sk || "?");
+-		});
++		}, "use-out");
+ 		// ④ 摸牌 / 得牌（冻结链的顶端常是 gain<-draw）
+ 		wrap(PP, "draw", "PP.draw", "draw", function () {
+ 			return String(this && this.name);

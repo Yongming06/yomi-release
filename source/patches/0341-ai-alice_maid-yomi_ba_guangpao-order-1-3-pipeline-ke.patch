@@ -1,0 +1,31 @@
+From a8e91937454de4cd12cdd3300b5cb200a8dc3b6e Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 17 Nov 2026 20:34:45 +0800
+Subject: [PATCH 341/350] =?UTF-8?q?ai:=20alice=5Fmaid=20yomi=5Fba=5Fguangp?=
+ =?UTF-8?q?ao=20order=201=E2=86=923=20(pipeline=20keep)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+dE=undefined pairs=undefined verdict=weak_positive
+plan=ab_plan_alice_maid_order1to3.json seed=202611173
+guidsA=
+guidsB=
+keptBy=_coord/tools/pipeline.mjs (auto-commit，创作者 2026-11-17 授权)
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index acd0f7dcd..9b2b10443 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2016,7 +2016,7 @@ const skillsBatch02 = {
+ 				delete player.storage.yomi_ba_guangpao_active;
+ 			}
+ 		},
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 3, result: { player: 1 } },
+ 		group: ["yomi_ba_guangpao_watch"],
+ 	},
+ 	yomi_ba_guangpao_watch: {

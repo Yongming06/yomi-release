@@ -1,0 +1,95 @@
+From ee094e7fdfb81e8696507ce3a453981c147c08ee Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 21:10:19 +0800
+Subject: [PATCH 232/350] =?UTF-8?q?fix(stop-guard):=20=E5=AE=9E=E6=9C=BA?=
+ =?UTF-8?q?=E6=8A=93=E5=88=B0=E7=9A=84=E4=B8=A4=E5=A4=84=E7=BC=BA=E9=99=B7?=
+ =?UTF-8?q?=E2=80=94=E2=80=94apply=20=E5=86=85=20sha()=20=E6=AE=8B?=
+ =?UTF-8?q?=E7=95=99=20+=20pill=20=E6=9C=AA=E5=90=8C=E6=AD=A5=20engage?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+① ReferenceError（报告实锤 20:59:47）：apply() 里还引用已改名的 sha() ⇒ 抛错，
+   其后的 releaseAuto()/patchAutoClick() 被整段跳过（停止态一半生效：拦写生效、托管没解）。
+   修法：apply() 内**先副作用后日志**，且把日志里的 sha() 改为 tabTag()。
+② TLA 实测不阻塞后续模块脚本（19:51 证据：挂具已抹 URL 参数并写 START），
+   故续跑分支会抢在文件读完之前跑 ⇒ pill 改为**同步** engage（读 pill 前先判 urlStart，
+   避免把发车页自己拦死）。
+
+实机验收（67f6f1e9，done=6/20 打断）：进停止态 <0.3s、拦读累计 438 次、auto=false、
+121s 内无 [下一局]、done 冻结。
+---
+ apps/core/_yomi_stop_guard.js | 31 ++++++++++++++++++++++---------
+ 1 file changed, 22 insertions(+), 9 deletions(-)
+
+diff --git a/apps/core/_yomi_stop_guard.js b/apps/core/_yomi_stop_guard.js
+index d96edd906..2979fa357 100644
+--- a/apps/core/_yomi_stop_guard.js
++++ b/apps/core/_yomi_stop_guard.js
+@@ -18,10 +18,12 @@
+  *   ④ 挂具全文件**从不读** `_yomi_stop.flag`（grep 0 命中）⇒ runner 早停了，页面不知道。
+  *
+  * ── 本模块做三件事（全部可逆，不碰引擎本体）──
+- *   A. **启动即读旗**：top-level await 读一次 `_yomi_stop.flag`（1200ms 上限），
+- *      读到了就在挂具 IIFE 执行**之前**进入停止态 ⇒ 挂具 `loadState()` 拿到 null
+- *      ⇒ 续跑分支不成立 ⇒ 不再「一打开就自动托管」。这是本文件放在 index.html
+- *      中 devtools **之前**的唯一理由（模块脚本按文档顺序求值，TLA 会阻塞后续模块）。
++ *   A. **启动就拦，不等文件读完**：
++ *      ★ 2026-11-12 实机纠正：**TLA 并不阻塞后续模块脚本**（19:51 证据：挂具已把
++ *        `?yomiAuto` 从地址栏抹掉并写出 START 行，本模块的 boot 日志才落）⇒ 真正抢在挂具
++ *        续跑分支（devtools:1842）之前的是**同步段**：installStorageGuard() + pill 的同步 apply()。
++ *      TLA 只用于「尽快知道旗存不存在」（≤1200ms），拿到后 engage/留痕。
++ *      ⇒ 不再「一打开就自动托管」；首次部署无 pill 时，退化为 ≤2s 的轮询 engage（仍有界）。
+  *   B. **停止态拦截 sessionStorage 的 `_yomi_auto_batch`**：
+  *      写=saveState 失效（状态复活不了）／读=null ⇒ 挂具 `batchMainInner`
+  *      `:1230` 每轮开头 `const st = loadState(); if (!st || !st.total) return;`
+@@ -205,11 +207,14 @@ import { ui, _status } from "noname";
+ 		stopped = next;
+ 		writePill(stopped);
+ 		if (stopped) {
+-			note("进入停止态：" + (flagStopped ? "_yomi_stop.flag 存在" : "人工/命令中止") + "  " + sha());
++			// ⚠️ 顺序铁律：先做副作用（解托管 + 挂守卫），再写日志。
++			//   2026-11-12 实机踩过：日志里引用了已改名的 sha() ⇒ apply() 抛错，
++			//   后面的 releaseAuto/patchAutoClick 被整段跳过（停止态一半生效）✗
+ 			releaseAuto("进入停止态");
+ 			patchAutoClick();
++			note("进入停止态：" + (flagStopped ? "_yomi_stop.flag 存在" : "人工/命令中止") + "  " + tabTag());
+ 		} else {
+-			note("解除停止态：无旗且无人工中止  " + sha());
++			note("解除停止态：无旗且无人工中止  " + tabTag());
+ 		}
+ 	}
+ 
+@@ -390,12 +395,20 @@ import { ui, _status } from "noname";
+ 	(async function boot() {
+ 		installAccessors();
+ 		installStorageGuard();
++		// 发车页（URL 带 ?yomiAuto=N，runner.ps1:334 固定携带）优先：
++		//   同步判定——挂具 IIFE 会把 yomiAuto 从地址栏抹掉（devtools:1835 history.replaceState），
++		//   等 await 回来再测 location.search 已经晚了。
++		const urlStart = URL_START_RE.test(location.search);
+ 		// pill：同标签页跨刷新存活的同步镜像（sessionStorage 每标签页独立，不会跨页误停）
+ 		let pill = false;
+ 		try {
+ 			pill = sessionStorage.getItem(KEY_PILL) === "1";
+ 		} catch (e) {}
+-		if (pill) manualStopped = true; // 上次停止未解除 ⇒ 重载后继续保持停止（除非本次是发车）
++		if (pill && !urlStart) {
++			// 上次停止未解除 ⇒ **同步**进入停止态（赶在挂具 IIFE 的续跑分支之前）
++			manualStopped = true;
++			apply();
++		}
+ 
+ 		let flag = null;
+ 		try {
+@@ -406,8 +419,8 @@ import { ui, _status } from "noname";
+ 		lastFlag = flag;
+ 		if (flag === true) flagStopped = true;
+ 
+-		if (URL_START_RE.test(location.search)) {
+-			// 发车页（runner -Start 固定带 ?yomiAuto=N）⇒ 一律放行，避免把发车自己拦死
++		if (urlStart) {
++			// 发车页 ⇒ 一律放行，避免把发车自己拦死
+ 			if (stopped || manualStopped) {
+ 				manualStopped = false;
+ 				flagStopped = false;

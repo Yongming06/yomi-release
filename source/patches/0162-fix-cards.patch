@@ -1,0 +1,113 @@
+From 8bace4a299f300de2c269ccbb2a85cd1af52d2f7 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 18:45:12 +0800
+Subject: [PATCH 162/350] =?UTF-8?q?fix(cards):=20=E3=80=8C=E8=BF=99?=
+ =?UTF-8?q?=E5=B0=B1=E4=B8=8D=E5=A5=87=E6=80=AA=E4=BA=86=E3=80=8D=E6=8A=80?=
+ =?UTF-8?q?=E8=83=BD=E6=A0=8F=E4=B8=BB=E5=8A=A8=E6=8A=80=E6=97=A0=E9=99=90?=
+ =?UTF-8?q?=E9=87=8D=E8=AF=95=E5=AF=BC=E8=87=B4=E5=8D=A1=E6=AD=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实机：日志刷屏「孙坚发动了【这就不奇怪了】」×N 直到游戏卡死。
+
+根因：`yomi_buqiguaile_use`（`enable: "phaseUse"`）内部开 `chooseToUse()` 窗口；
+取消或没有可用牌时**游戏状态没有任何变化**（牌仍在手里）⇒ AI 托管会在同一出牌阶段
+反复重试本技能 → 无限循环。
+
+修法（三重）：
+1) `usable: 1` —— 每出牌阶段只能用一次（引擎按 player.getStat().skill 计数，天然截断循环）；
+2) 重入守卫 `storage.yomi_buqiguaile_running` —— 即使被重复进入也不再开第二个窗口；
+3) 取消路径写 `storage.yomi_buqiguaile_cancelled`，由新子技能
+   `yomi_buqiguaile_use_reset`（group 自动挂载，trigger: phaseUseBegin）在新阶段清掉
+   ⇒ 本阶段不再打扰，下阶段恢复正常。
+
+校验：selfcheck 七件套全过；test_yomi_cards 212 通过 / 0 失败（新增 K 段 5 条断言）。
+---
+ apps/core/card/yomi_pack_meme.js | 43 ++++++++++++++++++++++++++++++--
+ 1 file changed, 41 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index ed0e65253..22cd961de 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -943,13 +943,29 @@ export default {
+ 			//   等于向全场公开「该角色手上有这张牌」—— 创作者 2026-10-30 报的信息泄露。
+ 			nopop: true,
+ 			enable: "phaseUse",
+-			// 手上真有本牌时按钮才亮；已经用过了就不再亮
++			// ★★ 2026-10-30 卡死修复：每阶段**只能用一次**。
++			//   根因：本技能内部开 `chooseToUse()` 窗口，取消或没有可用牌时**游戏状态没变**
++			//   （牌仍在手里）⇒ AI 托管会在同一出牌阶段**无限重试**本技能
++			//   （实机：日志刷屏「孙坚发动了【这就不奇怪了】」×N 直到卡死）。
++			//   `usable: 1` 由引擎按 `player.getStat().skill` 计数，天然截断循环。
++			usable: 1,
++			// 手上真有本牌、且本阶段没被取消过时按钮才亮
+ 			filter(event, player) {
++				if (player.storage.yomi_buqiguaile_running) return false;
++				if (player.storage.yomi_buqiguaile_cancelled) return false;
+ 				return player.countCards("h", c => c.name === "yomi_buqiguaile") > 0;
+ 			},
++			// 新阶段清掉「本阶段取消过」的标记
++			group: ["yomi_buqiguaile_use_reset"],
+ 			async content(event, trigger, player) {
++				// 重入守卫（防御性：即使引擎/AI 重复进入，也绝不再开第二个窗口）
++				if (player.storage.yomi_buqiguaile_running) {
++					return;
++				}
++				player.storage.yomi_buqiguaile_running = true;
+ 				const own = () => player.getCards("h", c => c.name === "yomi_buqiguaile");
+ 				if (!own().length) {
++					delete player.storage.yomi_buqiguaile_running;
+ 					return;
+ 				}
+ 				// 窗口期间挂上「无视距离与次数」的 mod 载体，并屏蔽观察者（避免同一张牌再问一次）
+@@ -966,10 +982,14 @@ export default {
+ 				} finally {
+ 					delete player.storage.yomi_buqiguaile_freeuse;
+ 					delete player.storage.yomi_buqiguaile_skipwatch;
++					delete player.storage.yomi_buqiguaile_running;
+ 					player.removeSkill("yomi_buqiguaile_apply");
+ 				}
+ 				if (!used) {
+-					return; // 取消：本牌保留在手里
++					// 取消：本牌保留在手里，但**本阶段不再重复询问**
++					//   （否则 AI 会在同一阶段无限重试 → 卡死；2026-10-30 实机踩过）
++					player.storage.yomi_buqiguaile_cancelled = true;
++					return;
+ 				}
+ 				const mine = own();
+ 				if (mine.length) {
+@@ -983,6 +1003,23 @@ export default {
+ 			},
+ 		},
+ 
++		// `yomi_buqiguaile_use` 的 group 子技能：新出牌阶段清掉「本阶段取消过」的标记。
++		//   为什么需要：取消后本阶段不再询问（防 AI 无限重试卡死），下阶段要能重新用。
++		yomi_buqiguaile_use_reset: {
++			nopop: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			charlotte: true,
++			trigger: { player: "phaseUseBegin" },
++			filter() {
++				return true;
++			},
++			content(event, trigger, player) {
++				delete player.storage.yomi_buqiguaile_cancelled;
++			},
++		},
++
+ 		// 上面那个窗口的 mod 载体：本回合这一次用牌「无视距离与次数」
+ 		//   · 次数：`mod.cardUsable` 返回 Infinity（引擎按"无限"处理）
+ 		//   · 距离：`mod.targetInRange` 直接放行（本体先例：美腿之神 dcshentui，character/collab/skill.js:2416）；
+@@ -1141,6 +1178,8 @@ export default {
+ 		yomi_buqiguaile_use: "这就不奇怪了",
+ 		yomi_buqiguaile_use_info:
+ 			"出牌阶段，若你手牌中有【这就不奇怪了】，你可以选择一张牌使用（本次无视距离与次数限制），然后【这就不奇怪了】与其一起打出（弃置）。",
++		yomi_buqiguaile_use_reset: "这就不奇怪了·阶段重置",
++		yomi_buqiguaile_use_reset_info: "（内部载体：新出牌阶段清掉「本阶段已取消」标记，不单独显示说明）",
+ 		yomi_buqiguaile_apply: "这就不奇怪了·无视限制",
+ 		yomi_buqiguaile_apply_info: "（内部载体：卡牌效果的一部分，不单独显示说明）",
+ 		yomi_buqiguaile_norespond: "这就不奇怪了·不可响应",

@@ -1,0 +1,41 @@
+From 9b270402c7f9da220eddeaf45da62e22b5f7f9d9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 17:54:12 +0800
+Subject: [PATCH 226/350] =?UTF-8?q?style(skill):=20=E5=BD=92=E4=B8=80=206?=
+ =?UTF-8?q?=20=E8=A1=8C=E5=AD=A4=E7=AB=8B=20LF=EF=BC=88P2=20=E5=8D=95=20?=
+ =?UTF-8?q?=C2=A75-4=20Minor=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+skill.js 6456 个 LF 中 6450 为 CRLF、6 行（2741-2746）是孤立 LF，
+来源＝星坠编辑链的替换工具（write 落 LF）。本次触该文件，按 P2 §5-4 约定归一。
+
+纯行尾改动：内容零变化（git diff 6+/6-），node --check 通过。
+---
+ apps/core/character/yomi_char_ba/skill.js | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 936bd0092..dd7a6e3de 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2738,12 +2738,12 @@ const skillsBatch02 = {
+ 		async content(event, trigger, player) {
+ 			await player.changeHujia(2);
+ 		},
+-		ai: {
+-			// 2026-11-10 AI-Tune：护甲只在「快死」时值钱；原固定 order 2 导致濒死也不留牌换甲
+-			order(item, player) {
+-				return player.hp <= 2 ? 6 : 2;
+-			},
+-			result: { player: 1 },
++		ai: {
++			// 2026-11-10 AI-Tune：护甲只在「快死」时值钱；原固定 order 2 导致濒死也不留牌换甲
++			order(item, player) {
++				return player.hp <= 2 ? 6 : 2;
++			},
++			result: { player: 1 },
+ 		},
+ 	},
+ 	// 心算：每回合一次，你打出牌响应时，可以回复一点体力

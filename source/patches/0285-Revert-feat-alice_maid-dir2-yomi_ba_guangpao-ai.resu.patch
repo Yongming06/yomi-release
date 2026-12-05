@@ -1,0 +1,24 @@
+From 7b98426754d77b8db24bad475964865860103bcb Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 07:12:31 +0800
+Subject: [PATCH 285/350] Revert "feat(alice_maid-dir2): yomi_ba_guangpao
+ ai.result.player 1 -> 2 (B arm, single line)"
+
+This reverts commit d7bf47ada3d35090b31de97244299bda08ba84ce.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d829d4f73..b7dadd383 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2016,7 +2016,7 @@ const skillsBatch02 = {
+ 				delete player.storage.yomi_ba_guangpao_active;
+ 			}
+ 		},
+-		ai: { order: 1, result: { player: 2 } },
++		ai: { order: 1, result: { player: 1 } },
+ 		group: ["yomi_ba_guangpao_watch"],
+ 	},
+ 	yomi_ba_guangpao_watch: {

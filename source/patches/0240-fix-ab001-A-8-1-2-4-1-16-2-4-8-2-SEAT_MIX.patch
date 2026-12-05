@@ -1,0 +1,77 @@
+From c2c097722b28180f0eff717802164a5f78979a23 Mon Sep 17 00:00:00 2001
+From: lead <lead@local>
+Date: Fri, 13 Nov 2026 00:24:32 +0800
+Subject: [PATCH 240/350] =?UTF-8?q?fix(ab001-A):=20=E4=BF=AE=E6=AD=A3?=
+ =?UTF-8?q?=E6=AF=8F=E5=B1=80=E8=BA=AB=E4=BB=BD=E5=A4=9A=E5=80=BC=E9=9B=86?=
+ =?UTF-8?q?=E5=8F=A3=E5=BE=84=20=E2=80=94=E2=80=94=208=20=E4=BA=BA?=
+ =?UTF-8?q?=E5=B1=80=E6=98=AF=20=E4=B8=BB1/=E5=BF=A02/=E5=8F=8D4/=E5=86=85?=
+ =?UTF-8?q?1=EF=BC=8C=E4=B8=8D=E6=98=AF=E8=AE=A1=E5=88=92=E8=A1=A8?=
+ =?UTF-8?q?=E7=9A=84=2016=20=E5=B1=80=E5=90=88=E8=AE=A1=202/4/8/2=EF=BC=88?=
+ =?UTF-8?q?=E5=90=A6=E5=88=99=E6=AF=8F=E5=B1=80=E9=83=BD=E8=A2=AB=E5=88=A4?=
+ =?UTF-8?q?=E5=BC=82=E5=B8=B8=EF=BC=89=EF=BC=9B=E6=96=B0=E5=A2=9E=20SEAT?=
+ =?UTF-8?q?=5FMIX?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_identity_pin.js | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/_yomi_identity_pin.js b/apps/core/_yomi_identity_pin.js
+index 6d2ead2c2..7ebc85cf4 100644
+--- a/apps/core/_yomi_identity_pin.js
++++ b/apps/core/_yomi_identity_pin.js
+@@ -8,7 +8,7 @@
+  * ── 它做什么（只有一件事）──
+  *   读计划表 `localStorage["_yomi_ab_plan"]`（JSON：`{seed, target?, games:[{idx, identity},…16 行]}`），
+  *   在身份赋值窗口内把**目标将**（默认主视角 = 被测将）的身份**对调**成计划值：
+- *   座次不动、8 人身份多值集（主2/忠4/反8/内2）恒等，只换「谁拿哪个身份」。
++ *   座次不动、**本局 8 人**身份多值集（主1/忠2/反4/内1）恒等，只换「谁拿哪个身份」。
+  *   两臂（A/B）共用同一份计划表 ⇒ 目标将的 16 局身份序列逐位一致，这是 A/B 的前提。
+  *
+  * ── 为什么钩 `setIdentity` 而不是钩 `chooseCharacter` ──
+@@ -41,7 +41,7 @@
+  *   · **键缺失 ⇒ 零动作直通**（正常夜跑/手动对局完全不受影响）；模块只**读**该键，从不写；
+  *   · 只认 `identity` 值 ∈ {zhu, zhong, fan, nei} 的窗口调用；主公/明忠等自定义身份不参与；
+  *   · 防重入：本模块自己触发的 `setIdentity("cai")` 用 `correcting` 旗标挡住，不计数；
+- *   · 抽签多值集 ≠ 主2/忠4/反8/内2（有人改了 ban_identity 等）⇒ 判无效，不猜着对调；
++ *   · 本局抽签多值集 ≠ 主1/忠2/反4/内1（有人改了 ban_identity / 自定义身份表）⇒ 判无效，不猜着对调；
+  *   · 防御门一律"炸响不降级"：日志 + `game.log` + throw，**绝不静默回落成随机身份**
+  *     （静默降级会让 A/B 对照失效且从数据上看不出来）。
+  *   · 自检：控制台 `__yomiIdentityPin.status()`；`__yomiIdentityPin.window()` 看当前窗口。
+@@ -57,8 +57,15 @@ import { lib, game, get } from "noname";
+ 	const SEATS = 8;
+ 	const GAMES = 16;
+ 	const IDS = ["zhu", "zhong", "fan", "nei"];
+-	/** 主2 / 忠4 / 反8 / 内2（AB-001 原文） */
++	/** **计划表**口径：16 局合计 主2 / 忠4 / 反8 / 内2（AB-001 原文，用于校验计划表） */
+ 	const MIX = { zhu: 2, zhong: 4, fan: 8, nei: 2 };
++	/**
++	 * **单局 8 人**身份多值集：主1 / 忠2 / 反4 / 内1。
++	 * 取证：`_yomi_test_logs/endgame.jsonl` 全库 2010 条 identity 记录中 2008 条恰为
++	 * `zhu=1,zhong=2,fan=4,nei=1`（另外 2 条是残缺/中止局）；
++	 * 与`get.identityList(8)`（`noname/get/index.js:515-552`）返回的表同源。
++	 */
++	const SEAT_MIX = { zhu: 1, zhong: 2, fan: 4, nei: 1 };
+ 	/** 身份赋值窗口的显示态（identity.js:2119 传 "cai"；:1059/:1280 传 "cai2"） */
+ 	const WINDOW_NATURES = ["cai", "cai2"];
+ 
+@@ -306,12 +313,14 @@ import { lib, game, get } from "noname";
+ 		const planId = row && row.identity;
+ 		if (!IDS.includes(planId)) fail("计划表第 " + idx + " 行 identity 非法：" + planId);
+ 
+-		// 防御门 ② 抽签多值集必须等于 主2/忠4/反8/内2，否则"对调"无解
++		// 防御门 ② 本局抽签多值集必须等于 主1/忠2/反4/内1（即 8 人局整套身份），否则「对调」无解。
++		//  ⚠ 不能用 MIX（2/4/8/2 是 16 局合计口径）——二者逐字不同，曾因此把每局都判成异常。
+ 		const cnt = countBy(w.entries.map(e => e.drawn));
+ 		for (const id of IDS) {
+-			if ((cnt[id] || 0) !== MIX[id]) {
++			if ((cnt[id] || 0) !== SEAT_MIX[id]) {
+ 				fail(
+-					"抽签多值集异常：期望 " + IDS.map(x => x + "=" + MIX[x]).join("/") + "，实际 " + IDS.map(x => x + "=" + (cnt[x] || 0)).join("/")
++					"本局抽签多值集异常：期望 " + IDS.map(x => x + "=" + SEAT_MIX[x]).join("/") + "，实际 " + IDS.map(x => x + "=" + (cnt[x] || 0)).join("/")
++					+ "，请先查 ban_identity / 自定义身份表是否改动了本局身份表"
+ 				);
+ 			}
+ 		}

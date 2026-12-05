@@ -1,0 +1,449 @@
+From 9346cb4c44811b476754bed0dd7f1ae1eb58d627 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 19:05:45 +0800
+Subject: [PATCH 207/350] =?UTF-8?q?G1=20=E7=AC=AC=E4=BA=8C=E6=89=B9?=
+ =?UTF-8?q?=EF=BC=9A25=20=E5=BC=A0=E9=9B=B6=E6=97=A5=E5=BF=97=E5=8D=A1?=
+ =?UTF-8?q?=E8=A1=A5=E7=BB=9F=E4=B8=80=E8=AF=8D=E8=A1=A8=EF=BC=88=E5=8F=AA?=
+ =?UTF-8?q?=E5=8A=A0=E6=97=A5=E5=BF=97=EF=BC=8C=E9=9B=B6=E8=A7=A6=E5=8F=91?=
+ =?UTF-8?q?=E9=80=BB=E8=BE=91=E6=94=B9=E5=8A=A8=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+洛克 11：暗突袭（弃1/弃2，共享体加 label 参数）/ 蝙蝠 / 风隐 / 光刃 / 后发制人 / 彗星 / 火云车 / 魔能爆 / 隼鳞 / 贪婪
+新三国 6：倾城而出 / 乱世哈雷尼 / 命苦啊 / 神行太保陶商之马 / 死亡是凉爽的夏夜 / 事不过三
+炉石 3：埃辛诺斯壁垒 / 索瑞森大帝之锤 / 伊格诺斯之翼
+顾名思义 2：还魂仙药 / 游卡之马
+游戏王 1：手牌抹杀 · 临时 1：欢愉＊笑点 · 金色三连 1：桃园结义（改）
+
+每张都至少一行【已生效】/【未生效】；有分支的逐分支打（蝙蝠/火云车/魔能爆的「出闪抵消 vs 造成伤害」、
+彗星的「弃牌抵消 vs 全额伤害」、风隐的「放弃代价 vs 双跳过」等）。
+覆盖自检：25/25 张都能按中文名 grep 到。selfcheck 八件套全过（214 自测 0 失败）。
+---
+ apps/core/card/yomi_pack_core.js              |  4 +++
+ apps/core/card/yomi_pack_crossover.js         |  8 ++++++
+ apps/core/card/yomi_pack_meme.js              |  4 +++
+ apps/core/card/yomi_pack_name_imply.js        |  7 ++++-
+ apps/core/card/yomi_pack_reactive.js          | 13 ++++++++-
+ .../core/card/yomi_pack_rock_kingdom_world.js | 28 ++++++++++++++++---
+ apps/core/card/yomi_pack_sanguo.js            |  3 ++
+ apps/core/card/yomi_pack_sanguo_new.js        |  2 ++
+ apps/core/card/yomi_pack_temporary.js         |  1 +
+ apps/core/card/yomi_pack_three_golden.js      |  4 ++-
+ apps/core/card/yomi_pack_yugioh.js            |  1 +
+ 11 files changed, 68 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index 5228e8a38..e30e38dca 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -396,14 +396,17 @@ export default {
+ 						equip.storage.yomi_sunlin_type = type;
+ 					}
+ 					game.log(player, "记录了伤害类型", get.translation(`yomi_sunlin_type_${type}`));
++					game.log(player, "【已生效】隼鳞 → 记录了你造成的首次伤害类型：", get.translation(`yomi_sunlin_type_${type}`));
+ 					return;
+ 				}
+ 				// 你受到的伤害：同类型翻倍，异类型减半（向下取整）
++				const yomiBefore = trigger.num; // 【G1】纯观测
+ 				if (type === sunlinRecorded(player)) {
+ 					trigger.num = trigger.num * 2;
+ 				} else {
+ 					trigger.num = Math.floor(trigger.num / 2);
+ 				}
++				game.log(player, "【已生效】隼鳞 → 受到的", get.translation(`yomi_sunlin_type_${type}`), "伤害", type === sunlinRecorded(player) ? "翻倍" : "减半", "（", yomiBefore, "→", trigger.num, "）");
+ 			},
+ 		},
+ 
+@@ -429,6 +432,7 @@ export default {
+ 				}
+ 				trigger.num++;
+ 				player.storage.yomi_guangren_used = true;
++				game.log(player, "【已生效】光刃 → 本回合第一张属性伤害牌伤害 +1（", trigger.num - 1, "→", trigger.num, "）");
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 04a21f118..63c779f2b 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -725,6 +725,7 @@ export default {
+ 					const canTarget = target => target !== player && target.isAlive() && !target.isOut();
+ 					if (!game.players.some(canTarget)) {
+ 						trigger.cancel(); // 空发：本应把回复改成伤害，没有对象 ⇒ 回复也没了
++						game.log(player, "【未生效】伊格诺斯之翼 → 场上没有可选的其他存活角色，本次回复被取消");
+ 						return;
+ 					}
+ 					// 锁定技：forced 选人（人类也不能取消）
+@@ -753,6 +754,7 @@ export default {
+ 					trigger.cancel();
+ 					if (target) {
+ 						await target.damage(num, player);
++						game.log(player, "【已生效】伊格诺斯之翼 → 把", num, "点回复改为对", target, "造成等量伤害");
+ 					}
+ 					return;
+ 				}
+@@ -760,6 +762,7 @@ export default {
+ 				const num = trigger.num || 0;
+ 				if (num > 0) {
+ 					await player.recover(num);
++					game.log(player, "【已生效】伊格诺斯之翼 → 吸血回复", num, "点体力");
+ 				}
+ 			},
+ 		},
+@@ -783,6 +786,9 @@ export default {
+ 					.forResult();
+ 				if (result.bool) {
+ 					await target.draw(1);
++					game.log(player, "【已生效】索瑞森大帝之锤 →", target, "额外摸 1 张牌");
++				} else {
++					game.log(player, "【未生效】索瑞森大帝之锤 → 放弃令", target, "额外摸牌");
+ 				}
+ 			},
+ 		},
+@@ -872,6 +878,7 @@ export default {
+ 						trigger.card.storage.yomi_hp_owner = player; // 耐久显示归属
+ 					}
+ 					yomi_resetHp(trigger.card);
++					game.log(player, "【已生效】埃辛诺斯壁垒 → 进入装备区，耐久重置为", yomi_getHp(trigger.card));
+ 					return;
+ 				}
+ 				// （离场清标记不在本技能里做：见卡定义处的 `onLose`）
+@@ -885,6 +892,7 @@ export default {
+ 				// 没有「你可以」），不应询问。已删除该询问，改为无条件结算。
+ 				trigger.num = 0; // 「改为」——本次伤害不再结算
+ 				await yomi_loseHp(card, player);
++				game.log(player, "【已生效】埃辛诺斯壁垒 → 本次伤害被改为 0，武器耐久 -1（剩", yomi_getHp(card), "）");
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index eae8ee3d4..1e386df0c 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -259,6 +259,7 @@ export default {
+ 				trigger.nosource = true; // 消费点：player.js:8909-8912
+ 				trigger.source = null; // 双保险：清掉来源，避免来源类技能继续生效
+ 				game.log(player, "造成的伤害", "#y视为无来源伤害");
++				game.log(player, "【已生效】乱世哈雷尼 → 你造成的这次伤害视为无来源伤害");
+ 			},
+ 		},
+ 
+@@ -441,6 +442,9 @@ export default {
+ 				if (result.color === "black") {
+ 					excluded.add(target);
+ 					game.log("【神行太保陶商之马】令", target, "不再是", trigger.card, "的目标");
++					game.log(player, "【已生效】神行太保陶商之马 → 判定黑桃，", target, "不再是", trigger.card, "的目标（本回合第", player.storage.yomi_shenxing_n, "次）");
++				} else {
++					game.log(player, "【未生效】神行太保陶商之马 → 判定非黑，目标不变（本回合第", player.storage.yomi_shenxing_n, "次）");
+ 				}
+ 			},
+ 			group: ["yomi_shenxingtaibao_zhima_reset"],
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index 1289c995c..4f985f901 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -39,7 +39,11 @@ export default {
+ 				const info = lib.character[name];
+ 				const initHp = info ? info[2] : player.maxHp;
+ 				if (typeof initHp === "number" && player.maxHp < initHp) {
+-					await player.gainMaxHp(initHp - player.maxHp);
++					const yomiGain = initHp - player.maxHp; // 【G1】纯观测
++					await player.gainMaxHp(yomiGain);
++					game.log(player, "【已生效】还魂仙药 → 体力上限 +", yomiGain, "（现", player.maxHp, "/", initHp, "）");
++				} else {
++					game.log(player, "【未生效】还魂仙药 → 体力上限已达武将初始上限，无可恢复");
+ 				}
+ 			},
+ 			ai: {
+@@ -351,6 +355,7 @@ export default {
+ 				yomi_youkaEnsureGhost(target);
+ 				// ④ 顶人观察者
+ 				target.addSkill("yomi_youka_zhima_watch");
++				game.log(player, "【已生效】游卡之马 → 为", target, "装备了幽灵坐骑（占两个坐骑栏）");
+ 			},
+ 			ai: {
+ 				// 装备牌必须给 equipValue（get/index.js:6712 起）
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 72a2e36e2..588e46616 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -451,13 +451,17 @@ export function respondGrantVampire(player) {
+ }
+ 
+ /** 暗突袭共用逻辑：弃 num 张手牌 → 视为对来源使用一张【杀】（enhanced = 伤害+1 / 需两张闪） */
+-export async function antuixiRespond(useEvent, player, num, enhanced) {
++export async function antuixiRespond(useEvent, player, num, enhanced, label) {
++	// 【2026-11-03 G1】label = 卡中文名（两张暗突袭共用本函数，日志必须能按卡聚合）
++	const yomiName = label || "暗突袭";
+ 	const source = useEvent.player;
+ 	if (!source || !source.isAlive()) {
++		game.log(player, "【未生效】" + yomiName + " → 来源已阵亡，不反击");
+ 		return;
+ 	}
+ 	if (player.countCards("h") < num) {
+ 		game.log(player, "手牌不足", num, "张，【暗突袭】无法弃牌");
++		game.log(player, "【未生效】" + yomiName + " → 手牌不足", num, "张，付不起代价");
+ 		return;
+ 	}
+ 	const cost = await player
+@@ -469,6 +473,7 @@ export async function antuixiRespond(useEvent, player, num, enhanced) {
+ 		})
+ 		.forResult();
+ 	if (!cost.bool) {
++		game.log(player, "【未生效】" + yomiName + " → 放弃了弃牌代价");
+ 		return;
+ 	}
+ 	// 卡面「吸血」：给这一张【杀】上吸血
+@@ -478,6 +483,7 @@ export async function antuixiRespond(useEvent, player, num, enhanced) {
+ 	player.storage.yomi_antuixi_target = source;
+ 	player.addTempSkill("yomi_antuixi_sha_buff", { player: "phaseJieshuBegin" });
+ 	await player.useCard({ name: "sha" }, source).set("addCount", false);
++	game.log(player, "【已生效】" + yomiName + " → 视为对", source, "使用【杀】（吸血、无距离次数限制）");
+ 	// ★ 用户设计（2026-10-04 再修正）：非伤害支（卡面**第一个**应对，enhanced）的这张【杀】
+ 	//   **若造成濒死**，则「这张牌应对到的那张牌」（触发用的那张牌）**直接失效**
+ 	// ★ v0.29.1：先取一次标记（下面的日志/判定都用它）
+@@ -488,6 +494,7 @@ export async function antuixiRespond(useEvent, player, num, enhanced) {
+ 	if (enhanced && gotDying) {
+ 		respondNeutralize(useEvent, player);
+ 		game.log(player, "【暗突袭】反击造成濒死，", useEvent.card, "失效");
++		game.log(player, "【已生效】" + yomiName + " → 反击造成濒死，被应对的", useEvent.card, "失效");
+ 	}
+ 	delete player.storage.yomi_antuixi_dying;
+ 	delete player.storage.yomi_antuixi_target;
+@@ -1144,6 +1151,7 @@ export default {
+ 				// 强制发动：先翻开奥秘（进弃牌堆），再结算效果
+ 				if (aomiActivate(player, "yomi_mingku")) {
+ 					await player.recover(2);
++					game.log(player, "【已生效】命苦啊 → 连续两个回合体力减少，翻开奥秘回复 2 点体力");
+ 				}
+ 			},
+ 		},
+@@ -1167,15 +1175,18 @@ export default {
+ 			async content(event, trigger, player) {
+ 				const source = trigger.player;
+ 				if (!source || !source.isAlive()) {
++					game.log(player, "【未生效】后发制人 → 来源已阵亡，不反击");
+ 					return;
+ 				}
+ 				if (!aomiActivate(player, "yomi_houfa_zhiren")) {
++					game.log(player, "【未生效】后发制人 → 没有暗置着的奥秘可翻开");
+ 					return;
+ 				}
+ 				// 视为对来源使用一张伤害+1、无距离与次数限制的普通【杀】
+ 				player.storage.yomi_houfa_bonus = true;
+ 				player.addTempSkill("yomi_houfa_zhiren_buff", { player: "phaseJieshuBegin" });
+ 				await player.useCard({ name: "sha" }, source).set("addCount", false);
++				game.log(player, "【已生效】后发制人 → 视为对", source, "使用【杀】（伤害+1、需连续两张【闪】）");
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index 6aa28d210..e5ee6ce0d 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -32,8 +32,8 @@ export default {
+ 			async content(event, trigger, player) {
+ 				return;
+ 			},
+-			yomiRespondDamage: (useEvent, player) => antuixiRespond(useEvent, player, 1, false),
+-			yomiRespondOther: (useEvent, player) => antuixiRespond(useEvent, player, 1, true),
++			yomiRespondDamage: (useEvent, player) => antuixiRespond(useEvent, player, 1, false, "暗突袭（弃1张）"),
++			yomiRespondOther: (useEvent, player) => antuixiRespond(useEvent, player, 1, true, "暗突袭（弃1张）"),
+ 			ai: {
+ 				basic: { useful: 3, value: 6.5 },
+ 				tag: { respond: 1, damage: 1 },
+@@ -56,8 +56,8 @@ export default {
+ 			async content(event, trigger, player) {
+ 				return;
+ 			},
+-			yomiRespondDamage: (useEvent, player) => antuixiRespond(useEvent, player, 2, false),
+-			yomiRespondOther: (useEvent, player) => antuixiRespond(useEvent, player, 2, true),
++			yomiRespondDamage: (useEvent, player) => antuixiRespond(useEvent, player, 2, false, "暗突袭（弃2张）"),
++			yomiRespondOther: (useEvent, player) => antuixiRespond(useEvent, player, 2, true, "暗突袭（弃2张）"),
+ 			ai: {
+ 				basic: { useful: 2.5, value: 6 },
+ 				tag: { respond: 1, damage: 1 },
+@@ -82,6 +82,7 @@ export default {
+ 					})
+ 					.forResult();
+ 				if (!discardResult.bool) {
++					game.log(player, "【未生效】蝙蝠 → 放弃了弃牌代价");
+ 					return;
+ 				}
+ 				// 目标可打出一张【闪】抵消
+@@ -97,6 +98,9 @@ export default {
+ 					const damageEvent = target.damage(1, player);
+ 					await damageEvent;
+ 					await player.recover(damageEvent.num || 1);
++					game.log(player, "【已生效】蝙蝠 →", target, "未打出【闪】，受到", damageEvent.num || 1, "点伤害，你吸血", damageEvent.num || 1, "点");
++				} else {
++					game.log(player, "【未生效】蝙蝠 →", target, "打出【闪】抵消了伤害");
+ 				}
+ 			},
+ 			ai: {
+@@ -302,11 +306,13 @@ export default {
+ 					})
+ 					.forResult();
+ 				if (!discardResult.bool) {
++					game.log(player, "【未生效】风隐 → 放弃了弃牌代价");
+ 					return;
+ 				}
+ 				// 你与该角色各挂一个「跳过下个回合」标记
+ 				player.addSkill("yomi_fengyin_skip");
+ 				target.addSkill("yomi_fengyin_skip");
++				game.log(player, "【已生效】风隐 → 你与", target, "各跳过下个回合");
+ 			},
+ 			ai: {
+ 				value(card, player) {
+@@ -396,6 +402,7 @@ export default {
+ 					}
+ 				}
+ 				let num = Math.min(5, lose + 1);
++				const yomiNumInit = num; // 【G1】纯观测：抵消前的伤害点数
+ 				// 目标可弃置若干张牌，每两张抵消 1 点
+ 				while (num > 0 && target.countCards("he") >= 2) {
+ 					const result = await target
+@@ -412,6 +419,9 @@ export default {
+ 				}
+ 				if (num > 0) {
+ 					await target.damage(num, player);
++					game.log(player, "【已生效】彗星 → 体力流失", lose, "点，对", target, "造成", num, "点伤害（原", yomiNumInit, "点，被抵消", yomiNumInit - num, "点）");
++				} else {
++					game.log(player, "【未生效】彗星 → 体力流失", lose, "点，但", target, "弃牌把", yomiNumInit, "点伤害全部抵消");
+ 				}
+ 				// 对方的濒死已经结算完毕，这时才轮到自己进入濒死
+ 				if (player.hp <= 0 && player.isAlive() && !player.isOut()) {
+@@ -489,6 +499,7 @@ export default {
+ 					})
+ 					.forResult();
+ 				if (!discardResult.bool) {
++					game.log(player, "【未生效】火云车 → 放弃了弃牌代价");
+ 					return;
+ 				}
+ 				// 目标打出一张【闪】可抵消这次火焰伤害
+@@ -501,6 +512,9 @@ export default {
+ 				const result = await next.forResult();
+ 				if (!result.bool) {
+ 					await target.damage(2, player, "fire");
++					game.log(player, "【已生效】火云车 →", target, "未打出【闪】，受到 2 点火焰伤害");
++				} else {
++					game.log(player, "【未生效】火云车 →", target, "打出【闪】抵消了火焰伤害");
+ 				}
+ 			},
+ 			ai: {
+@@ -593,7 +607,9 @@ export default {
+ 				}
+ 				// 每弃两张 1 点伤害，上限 5
+ 				let num = Math.min(5, Math.floor(hand.length / 2));
++				const yomiNumInit = num; // 【G1】纯观测
+ 				if (num <= 0) {
++					game.log(player, "【未生效】魔能爆 → 手牌", hand.length, "张不足 2 张，弃完也造不成伤害");
+ 					return;
+ 				}
+ 				// 目标可打出任意张牌响应，每张抵消 1 点（写法仿【南蛮入侵】standard.js:1325-1330 与鸣沙陷阱）
+@@ -611,6 +627,9 @@ export default {
+ 				}
+ 				if (num > 0) {
+ 					await target.damage(num, player);
++					game.log(player, "【已生效】魔能爆 → 弃", hand.length, "张手牌，对", target, "造成", num, "点伤害（原", yomiNumInit, "点，被抵消", yomiNumInit - num, "点）");
++				} else {
++					game.log(player, "【未生效】魔能爆 → 弃", hand.length, "张手牌，", target, "把", yomiNumInit, "点伤害全部抵消");
+ 				}
+ 			},
+ 			ai: {
+@@ -876,6 +895,7 @@ export default {
+ 			},
+ 			async content(event, trigger, player) {
+ 				player.addTempSkill("yomi_tanlan_buff", { player: "phaseJieshuBegin" });
++				game.log(player, "【已生效】贪婪 → 本回合你之后使用的牌均具有吸血");
+ 			},
+ 			ai: {
+ 				// 数据：本牌无代价自增益，AI 应当主动使用（旧版缺 ai ⇒ get.order = -1 ⇒ 从不用；2026-10-26 补）
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 53f717d44..2a4b973b4 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1170,6 +1170,7 @@ export default {
+ 						}
+ 						trigger.card.storage.nowuxie = true;
+ 					}
++					game.log(player, "【已生效】曹氏兵法：倾城而出 → 你使用的", trigger.card, "不可被响应、不会被无效");
+ 					return;
+ 				}
+ 				// 【P2 修复 2026-10-16 · 标记会泄漏到未来的每一次使用】
+@@ -1196,6 +1197,7 @@ export default {
+ 					if (hand.length) {
+ 						await player.discard(hand);
+ 					}
++					game.log(player, "【已生效】曹氏兵法：倾城而出 → 弃牌阶段弃光", hand.length, "张手牌");
+ 					return;
+ 				}
+ 				// ——— 结束阶段，若你有手牌，弃置此牌 ———
+@@ -1433,6 +1435,7 @@ export default {
+ 					await cancelNow();
+ 					const nth = st.count[kind] + (isPreWindow ? 1 : 0);
+ 					game.log(player, `【事不过三】取消了本回合第 ${nth} 次「${NAMES[kind]}」，本回合此类效果不再生效`);
++					game.log(player, `【已生效】曹氏兵法：事不过三 → 取消了本回合第 ${nth} 次「${NAMES[kind]}」`);
+ 				};
+ 
+ 				// 窗口级否决：把本窗口的 filterCard 包一层
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index b26356171..ac4f39fb5 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -584,6 +584,7 @@ export default {
+ 				// 只允许从「濒死」窗口使用（enable:false 已挡出牌阶段；此处再兜一层）
+ 				const win = player.storage.yomi_siwang_window;
+ 				if (!win || win.target !== target) {
++					game.log(player, "【未生效】死亡是凉爽的夏夜 → 濒死窗口信息缺失或不匹配，不结算");
+ 					return;
+ 				}
+ 				if (target.isRest() || target.isDead()) {
+@@ -599,6 +600,7 @@ export default {
+ 				// 「休整」用常驻模式（count:-1）：`_rest_return`（library/skill.js:2055-2075）对
+ 				// count<0 直接 return false ⇒ 引擎不会自己唤醒，唤醒时机交给本卡的 …_wake 载体。
+ 				await target.rest({ type: "round", count: -1 });
++				game.log(player, "【已生效】死亡是凉爽的夏夜 →", target, "本回合不死并进入休整（体力快照", snap.hp, "/", snap.maxHp, "）");
+ 			},
+ 			ai: {
+ 				basic: { useful: 5, value: 12 },
+diff --git a/apps/core/card/yomi_pack_temporary.js b/apps/core/card/yomi_pack_temporary.js
+index cd510b7ac..92c2749fc 100644
+--- a/apps/core/card/yomi_pack_temporary.js
++++ b/apps/core/card/yomi_pack_temporary.js
+@@ -38,6 +38,7 @@ export default {
+ 				delete player.storage.yomi_huanyu_zone;
+ 				delete player.storage.yomi_huanyu_card;
+ 				player.addTempSkill("yomi_huanyu_xiaodian_buff", { player: "phaseJieshuBegin" });
++				game.log(player, "【已生效】欢愉＊笑点 → 本回合开启「欢愉乘区」（计数器已归零）");
+ 			},
+ 			ai: {
+ 				// 数据：本牌无代价自增益，AI 应当主动使用（旧版缺 ai ⇒ get.order = -1 ⇒ 从不用；2026-10-26 补）
+diff --git a/apps/core/card/yomi_pack_three_golden.js b/apps/core/card/yomi_pack_three_golden.js
+index f95d44eaa..37f945e69 100644
+--- a/apps/core/card/yomi_pack_three_golden.js
++++ b/apps/core/card/yomi_pack_three_golden.js
+@@ -146,7 +146,9 @@ export default {
+ 				// 名单由 contentBefore 预先算好（存在使用者身上）；兜底空数组（全员回 1 点）
+ 				const chosen = player.storage.yomi_taoyuan_chosen || [];
+ 				// recover 会自行按体力上限截断；满血角色 num <= 0 时安全空转（content.ts:12229-12249）
+-				await target.recover(chosen.includes(target) ? 2 : 1);
++				const yomiHeal = chosen.includes(target) ? 2 : 1; // 【G1】纯观测
++				await target.recover(yomiHeal);
++				game.log(player, "【已生效】桃园结义（改） →", target, "回复", yomiHeal, "点体力（指定名单", chosen.length, "人）");
+ 				// ⚠️ 只能**最后一个目标**结算完才清空：每个目标各跑一次 content，
+ 				//    若每次都清，第二个目标起就读不到名单、全部退化成回 1 点。
+ 				const all = event.targets || [];
+diff --git a/apps/core/card/yomi_pack_yugioh.js b/apps/core/card/yomi_pack_yugioh.js
+index 419a2ef37..0c8a8000e 100644
+--- a/apps/core/card/yomi_pack_yugioh.js
++++ b/apps/core/card/yomi_pack_yugioh.js
+@@ -194,6 +194,7 @@ export default {
+ 				if (targetCards.length) {
+ 					await target.discard(targetCards);
+ 				}
++				game.log(player, "【已生效】手牌抹杀 → 双方弃光手牌（你", myCards.length, "张 / ", target, targetCards.length, "张），随后各摸等量");
+ 				// 第二步：各摸等同于自己弃置数量的牌
+ 				if (myCards.length) {
+ 					await player.draw(myCards.length);

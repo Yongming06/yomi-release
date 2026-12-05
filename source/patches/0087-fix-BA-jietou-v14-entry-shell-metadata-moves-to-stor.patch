@@ -1,7 +1,7 @@
 From b9d1e4b84f4a8f087970fd69e2d4c0833c11b2e9 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 11:27:49 +0800
-Subject: [PATCH 087/150] fix(BA): jietou v14 - entry shell metadata moves to
+Subject: [PATCH 087/350] fix(BA): jietou v14 - entry shell metadata moves to
  storage (survives lib.skill wipe)
 
 ---

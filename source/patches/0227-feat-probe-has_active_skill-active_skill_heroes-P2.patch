@@ -1,0 +1,73 @@
+From c01c3872caf67d3036104174fcfeb1eda1b90e98 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 20:49:25 +0800
+Subject: [PATCH 227/350] =?UTF-8?q?feat(probe):=20=E6=8E=A2=E9=92=88?=
+ =?UTF-8?q?=E6=96=B0=E5=A2=9E=20has=5Factive=5Fskill=20/=20active=5Fskill?=
+ =?UTF-8?q?=5Fheroes=EF=BC=88P2=20=E5=B0=BE=E6=89=B9=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+创作者 2026-11-10 批准：浏览器运行时读 lib.skill[*].enable 判定武将是否有主动技。
+  · player 行新增 has_active_skill: true/false/null（读不到信息记 null，C2）
+  · 记录顶层新增 active_skill_heroes: [具备主动技的武将 id]
+  · board 据此把纯被动武将直接判「非bug（纯被动）」，不再浪费算力
+
+实机验证（批 c84433fa31c9，2 局）：active_skill_heroes 存在、样例 6 将；
+两局 16 人次 has_active_skill=true（该两局无纯被动将）。
+注意：改后需 touch 该文件触发 Vite 重建（本次实测 watch 未自动感知，
+touch 后 curl 才返回含新字段的 JS）。
+---
+ apps/core/_yomi_endgame_probe.js | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+index bf9cf5ef8..a1f9fefa2 100644
+--- a/apps/core/_yomi_endgame_probe.js
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -199,6 +199,23 @@ import { lib, game, get, ui, _status } from "noname";
+ 			return false;
+ 		}
+ 	}
++	/** P2 尾批：该武将是否具备主动技（运行时读 lib.skill[*].enable）
++	 *  返回 true/false；读不到信息返回 null（C2：不猜） */
++	function hasActiveSkillOf(p) {
++		try {
++			const list = (p && Array.isArray(p.skills)) ? p.skills : null;
++			if (!list || !list.length) return null;
++			const lib_skill = lib && lib.skill ? lib.skill : null;
++			if (!lib_skill) return null;
++			for (const sid of list) {
++				const info = lib_skill[sid];
++				if (info && info.enable) return true;
++			}
++			return false;
++		} catch (e) {
++			return null;
++		}
++	}
+ 	function countSkill(pid, sid) {
+ 		if (!cur || !pid || !sid) return;
+ 		let m = cur.skillUse.get(pid);
+@@ -389,6 +406,8 @@ import { lib, game, get, ui, _status } from "noname";
+ 					damage_taken: taken,
+ 					heroes: heroes,
+ 					identity: identity,
++					// P2 尾批：该将是否具备主动技（board 据此把纯被动武将直接判「非bug（纯被动）」）
++					has_active_skill: hasActiveSkillOf(p),
+ 				};
+ 			});
+ 			// 未 over 的局（超时/僵持/关页）不认胜方：全活 ≠ 赢，绝不用 alive 冒充 winnerSide
+@@ -433,6 +452,12 @@ import { lib, game, get, ui, _status } from "noname";
+ 				players: players,
+ 				// C2：拿不到的字段显式 null + 原因清单（nulls 为 MVP 既有字段名；
+ 				//      battle_stats 的 fieldGap 由 ai_opt_stats.mjs:143 从 nulls 派生，此处不设同义双名）
++				// P2 尾批：具备主动技的武将名单（便于 board/stats 直接取用）
++				active_skill_heroes: (() => {
++					const out = [];
++					for (const pl of players) if (pl && pl.id && pl.has_active_skill === true) out.push(pl.id);
++					return out;
++				})(),
+ 				skill_use_counts: skillCounts,
+ 				skill_use_counts_raw: skillCountsRaw,
+ 				nulls: nulls,

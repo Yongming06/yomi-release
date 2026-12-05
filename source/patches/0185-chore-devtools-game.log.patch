@@ -1,0 +1,28 @@
+From 79670e9b5c4f2c537be38aa0b2202bb2cf2e3dcd Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 02:15:11 +0800
+Subject: [PATCH 185/350] =?UTF-8?q?chore(devtools):=20=E5=81=9C=E7=94=A8?=
+ =?UTF-8?q?=20game.log=20=E6=9C=BA=E5=88=B6=E6=8E=A2=E9=92=88=EF=BC=88?=
+ =?UTF-8?q?=E6=A0=88=E6=BA=A2=E5=87=BA=E6=A0=B9=E6=BA=90=EF=BC=8C=E4=BB=85?=
+ =?UTF-8?q?=E8=AF=8A=E6=96=AD=E7=94=A8=E9=80=94=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_devtools.js | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index bb7e67353..0a1e33438 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1384,5 +1384,7 @@ function yomiForceNormalSpeedOnBoot() {
+ 			return true;
+ 		} catch (e) { return false; }
+ 	}
+-	const boot = setInterval(() => { if (install()) clearInterval(boot); }, 500);
++	// 【2026-11-02 停用】机制探针包装 game.log，实机跑批出现 Maximum call stack size exceeded（game/index.js 内），
++	//   虽已加 inProbe 守卫仍未根除 ⇒ 先停用该探针（仅诊断用途，与游戏无关），改由报告里的 game.log 文本直接统计。
++	const boot = setInterval(() => { /* 停用机制探针 */ clearInterval(boot); }, 500);
+ })();

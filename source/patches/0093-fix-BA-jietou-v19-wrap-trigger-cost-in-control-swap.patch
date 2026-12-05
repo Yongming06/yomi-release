@@ -1,7 +1,7 @@
 From 77f1f1a6e1e7d5eb211e026a2c80de25ac4e0d08 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 12:10:18 +0800
-Subject: [PATCH 093/150] fix(BA): jietou v19 - wrap trigger cost in control
+Subject: [PATCH 093/350] fix(BA): jietou v19 - wrap trigger cost in control
  swap
 
 ---

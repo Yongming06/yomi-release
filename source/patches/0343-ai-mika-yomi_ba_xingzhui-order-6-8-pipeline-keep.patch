@@ -1,0 +1,31 @@
+From 9125f7fbf3bdc7022a617aaa2d0aa37fe5a9b863 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 18 Nov 2026 08:20:15 +0800
+Subject: [PATCH 343/350] =?UTF-8?q?ai:=20mika=20yomi=5Fba=5Fxingzhui=20ord?=
+ =?UTF-8?q?er=206=E2=86=928=20(pipeline=20keep)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+dE=0.087053 pairs=112 verdict=reject
+plan=ab_plan_mika_order6to8.json seed=202611181
+guidsA=0b0d1b097f04,54b7fd4eece5,32318fb2c7cd,7e5b3f63e3da,745a635d2d96,2b4d74ceec66,f98214811804
+guidsB=7155d94286e9,b05dd544f0e0,b4eb137ceaa0,3288b63e0051,2be5d2080249,783031317126,c344c18c9e1c
+keptBy=_coord/tools/pipeline.mjs (auto-commit，创作者 2026-11-17 授权)
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index ab00d1fa0..22e4f100b 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5188,7 +5188,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
+ 		},
+-		ai: { order: 6, result: { player: 1 } },
++		ai: { order: 8, result: { player: 1 } },
+ 		group: ["yomi_ba_nohujia_watch"],
+ 	},
+ 	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）

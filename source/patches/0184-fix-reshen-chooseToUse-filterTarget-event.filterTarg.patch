@@ -1,0 +1,30 @@
+From b9f67f75d69e2b13af470126c0d5c668dc99ff72 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 01:37:16 +0800
+Subject: [PATCH 184/350] =?UTF-8?q?fix(reshen):=20chooseToUse=20=E8=A1=A5?=
+ =?UTF-8?q?=20filterTarget=EF=BC=8C=E4=BF=AE=E5=AE=98=E6=96=B9=E6=8A=80?=
+ =?UTF-8?q?=E8=83=BD(event.filterTarget=20is=20not=20a=20function)?=
+ =?UTF-8?q?=E5=B4=A9=E6=BA=83?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 4893d457c..50e381a0e 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -586,6 +586,10 @@ export default {
+ 				//   卡级 `enable: false`（否则会被引擎过滤掉，点了也没反应）。
+ 				const yomiUseReshen = await player
+ 					.chooseToUse("你的牌被响应且未造成伤害，是否使用【热身】？（取消即放弃本次机会）")
++					// 【2026-11-02 修】字符串形式创建的 chooseToUse 事件**没有 filterTarget 字段**，
++					//   官方技能（如一将成名 yijiang/skill.js:14698）会直接 `event.filterTarget(...)` ⇒ 崩。
++					//   这里显式补一个恒真函数，保证任何读取方都能安全调用。
++					.set("filterTarget", () => true)
+ 					.set("filterCard", c => get.name(c) === "yomi_reshen")
+ 					.set("ai", () => (player.countCards("h", c => get.tag(c, "damage")) > 0 ? 1 : 0))
+ 					.forResult();

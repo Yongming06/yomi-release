@@ -43,7 +43,7 @@
 **禁止商用**。我们对本体与自制内容（自制卡牌包 / 三个武将包 / 界面与脚本改动）的**全部改动**
 以补丁形式提供在 [`source/patches/`](source/patches/)：
 
-- 上游基底提交：`c2c9ae0be72e`
+- 上游基底提交：`fb3f2011d063`
 - 用补丁重建本项目的方法：见 [`source/HOW-TO-BUILD.md`](source/HOW-TO-BUILD.md)
 
 ## 📦 版本号规则

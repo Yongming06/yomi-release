@@ -1,0 +1,29 @@
+From c25ca3479afd16c492e148854fa55bf2254c7bea Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 16:57:46 +0800
+Subject: [PATCH 265/350] =?UTF-8?q?confirm-set(ab001-hoshino):=20=E6=92=A4?=
+ =?UTF-8?q?=E5=9B=9E=E8=87=AA=E5=8A=A8=E8=BD=AC=E6=AD=A3=E6=A0=87=E6=B3=A8?=
+ =?UTF-8?q?=20->=20pending=5Fhuman=5Freview=EF=BC=88low=5Fpower=20?=
+ =?UTF-8?q?=E4=BF=9D=E7=95=99=EF=BC=8CPASS=20=E5=BE=85=E4=BA=BA=E5=B7=A5?=
+ =?UTF-8?q?=E7=A1=AE=E8=AE=A4=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9044022cf..2f27fa958 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -1328,7 +1328,7 @@ function makeYanti(id) {
+ 				// 换来的护甲是**临时**的：满血（≥5）时不想用，除非手上有两张低价值牌顺便换
+ 				order(card, player) {
+ 					if (!player) return 1;
+-					if (player.hp >= 3) { // [AB-001 确认集转正 2026-11-13] 门槛 3 —— 确认集 A/B 双底线通过：ΔE=+0.352679、折算胜场差=+3.5（参考格剔除），low_power 解除
++					if (player.hp >= 3) { // [AB-001 确认集 pending_human_review 2026-11-13] 门槛 3 —— 确认集双底线通过（ΔE=+0.352679、折算胜场差=+3.5）但 zhu/nei 各仅 2 局 ⇒ low_power 保留、PASS 待创作者确认，不自动转正
+ 						const low = player.getCards("h").filter(c => (get.value(c, player) || 1) <= 4).length;
+ 						return low >= 2 ? 2 : 0;
+ 					}

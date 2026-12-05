@@ -1,0 +1,28 @@
+From edf3f3e063ad20989b0f35b9b389b018c6b8091a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 15 Nov 2026 03:54:25 +0800
+Subject: [PATCH 307/350] =?UTF-8?q?Revert=20"feat(mika-dir1=20B-arm):=20?=
+ =?UTF-8?q?=E6=9C=AA=E8=8A=B1(yomi=5Fba=5Fmika)=C2=B7=E6=98=9F=E5=9D=A0(yo?=
+ =?UTF-8?q?mi=5Fba=5Fxingzhui)=20ai.order=206=20->=202"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 92098b00721b1366bc00897b9efeb58c58b8eacc.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9ed02462e..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5188,7 +5188,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
+ 		},
+-		ai: { order: 2, result: { player: 1 } },
++		ai: { order: 6, result: { player: 1 } },
+ 		group: ["yomi_ba_nohujia_watch"],
+ 	},
+ 	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）

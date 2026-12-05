@@ -1,0 +1,125 @@
+From be149b5352a3a21c48d00f0637ba3cf930558dbf Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 17:39:15 +0800
+Subject: [PATCH 224/350] =?UTF-8?q?feat(probe):=20=E7=BB=88=E5=B1=80?=
+ =?UTF-8?q?=E6=8E=A2=E9=92=88=E9=87=87=E9=9B=86=E6=8A=80=E8=83=BD=E8=A7=A6?=
+ =?UTF-8?q?=E5=8F=91=E8=AE=A1=E6=95=B0=20skill=5Fuse=5Fcounts=EF=BC=88P2?=
+ =?UTF-8?q?=20=E8=A7=A6=E5=8F=91=E7=8E=87=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+依据创作者 2026-11-10 拍板 + 审核席附「MVP useSkill 范式」：
+  · 包装 Player.prototype.useSkill（只读返回值，不改行为），按 skill id 累计
+  · record 顶层新增 skill_use_counts（pid → {sid:n}，**已滤** nopop/sub/charlotte 载体）
+    与 skill_use_counts_raw（全量原始，不丢数据）
+  · C2 不变式：本批无任何技能使用 → 字段留空对象 + nulls 记 skill_use_counts_null
+  · 载体判据**不碰 silent**（项目护栏会给 yomi_+trigger+forced 自动补 silent，用它会误杀真技能）
+
+实测（批 0dd43a681f76，20 局，pass=True）：
+  endgame 首条样例 "skill_use_counts":{"yomi_ba_shiroko_ride":{"muniu_skill_backup":1},...}
+  20 条记录全部带该字段；board 的「触发率」列已由 null 变为真实值（如 alice_battle 4.63次/局）
+---
+ apps/core/_yomi_endgame_probe.js | 61 ++++++++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+index 169b76d51..bf9cf5ef8 100644
+--- a/apps/core/_yomi_endgame_probe.js
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -188,6 +188,26 @@ import { lib, game, get, ui, _status } from "noname";
+ 		}
+ 	}
+ 
++	/** P2 触发率：载体技判定（只认 nopop/sub/charlotte；**不碰 silent** ——
++	 *  项目护栏会给 yomi_ + trigger + forced 自动补 silent，用 silent 过滤会误杀真技能） */
++	function isCarrierSkill(sid) {
++		try {
++			const info = lib && lib.skill ? lib.skill[sid] : null;
++			if (!info) return false;
++			return !!(info.nopop || info.sub || info.charlotte);
++		} catch (e) {
++			return false;
++		}
++	}
++	function countSkill(pid, sid) {
++		if (!cur || !pid || !sid) return;
++		let m = cur.skillUse.get(pid);
++		if (!m) {
++			m = new Map();
++			cur.skillUse.set(pid, m);
++		}
++		m.set(sid, (m.get(sid) || 0) + 1);
++	}
+ 	function matchKey(c) {
+ 		return String(c.t0) + ":" + String(c.matchIndex);
+ 	}
+@@ -220,6 +240,22 @@ import { lib, game, get, ui, _status } from "noname";
+ 					return ret;
+ 				};
+ 			}
++			// P2 触发率：技能使用计数（照 _yomi_probe.js 的 useSkill 范式；只用返回值，不改行为）
++			try {
++				const PP = lib.element && lib.element.Player && lib.element.Player.prototype;
++				if (PP && typeof PP.useSkill === "function" && !PP.__yomiEndProbeUS) {
++					PP.__yomiEndProbeUS = true;
++					const origUS = PP.useSkill;
++					PP.useSkill = function () {
++						const ret = origUS.apply(this, arguments);
++						try {
++							const sid = ret && ret.skill;
++							if (sid) countSkill(this.name, String(sid));
++						} catch (e) {}
++						return ret;
++					};
++				}
++			} catch (e) {}
+ 		} catch (e) {
+ 			lastWhy = "hook-trigger:" + String((e && e.message) || e);
+ 			booted = false;
+@@ -273,6 +309,7 @@ import { lib, game, get, ui, _status } from "noname";
+ 			deaths: new Map(),
+ 			dealt: new Map(),
+ 			taken: new Map(),
++			skillUse: new Map(), // P2 触发率：pid → Map(skillId → n)（含载体，输出时分流）
+ 			nulls: new Set(),
+ 			startedAt: Date.now(),
+ 			// 开局完整 roster：终局时 game.players 已移除阵亡者，行数据从这份快照合并补齐
+@@ -358,6 +395,28 @@ import { lib, game, get, ui, _status } from "noname";
+ 			const winnerSide = aborted ? [] : players.filter(x => x.alive);
+ 			if (!winnerSide.length) cur.nulls.add("winner_side_empty");
+ 			if (aborted) cur.nulls.add("aborted_not_over");
++			// P2 触发率：按玩家分组；raw 全量，filtered 剔载体（nopop/sub/charlotte）
++			const skillCounts = {};
++			const skillCountsRaw = {};
++			try {
++				for (const e of entries) {
++					const pid = e.p && e.p.name;
++					if (!pid) continue;
++					const m = cur.skillUse.get(pid);
++					if (!m || !m.size) continue;
++					const raw = {};
++					const filt = {};
++					for (const [sid, cnt] of m) {
++						raw[sid] = cnt;
++						if (!isCarrierSkill(sid)) filt[sid] = cnt;
++					}
++					if (Object.keys(raw).length) skillCountsRaw[pid] = raw;
++					if (Object.keys(filt).length) skillCounts[pid] = filt;
++				}
++				if (!Object.keys(skillCountsRaw).length) cur.nulls.add("skill_use_counts_null");
++			} catch (e) {
++				cur.nulls.add("skill_counts_failed:" + String((e && e.message) || e));
++			}
+ 			const nulls = Array.from(cur.nulls);
+ 			return {
+ 				t: Date.now(),
+@@ -374,6 +433,8 @@ import { lib, game, get, ui, _status } from "noname";
+ 				players: players,
+ 				// C2：拿不到的字段显式 null + 原因清单（nulls 为 MVP 既有字段名；
+ 				//      battle_stats 的 fieldGap 由 ai_opt_stats.mjs:143 从 nulls 派生，此处不设同义双名）
++				skill_use_counts: skillCounts,
++				skill_use_counts_raw: skillCountsRaw,
+ 				nulls: nulls,
+ 			};
+ 		} catch (e) {

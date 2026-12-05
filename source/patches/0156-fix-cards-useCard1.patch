@@ -1,0 +1,126 @@
+From 3aa38e2c37b99d342117ff7dd4b2b5c7adc654e5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 14:50:57 +0800
+Subject: [PATCH 156/350] =?UTF-8?q?fix(cards):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=E7=9A=84=E8=AF=A2=E9=97=AE/=E4=BD=9C?=
+ =?UTF-8?q?=E5=BA=9F=E5=89=8D=E7=A7=BB=E5=88=B0=20useCard1=EF=BC=88?=
+ =?UTF-8?q?=E4=BF=AE=E3=80=90=E9=85=92=E3=80=91=E3=80=90=E6=A1=83=E3=80=91?=
+ =?UTF-8?q?=E5=8F=96=E6=B6=88=E5=90=8E=E4=BB=8D=E7=BB=93=E7=AE=97=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实机现象：事不过三取消了本回合第 5 次响应，但同一次响应里的【酒】照样回复了体力。
+
+根因：`chooseToUse` 内部是「选牌 → 立刻使用（useCard 跑完 content）→ 之后才抛 After」。
+放在 After 的作废（改 result.bool）只能救【闪】【杀】这类「效果由调用方按 result 判定」的牌；
+【桃】【酒】的效果写在牌自己的 content 里，After 时已结算完毕。
+
+修法：
+- 新增 yomiSgbWindowOfUse(ev)：从 useCard 事件往上找响应窗口（含 dying 求桃窗口）；
+- 计数/询问/作废整体前移到 useCard1（= 创作者要求的「那张牌出来之前」）；
+- 作废手段 = 清空 trigger.targets ⇒ 引擎 step 12 因「无目标且非 notarget」跳过 content（content.ts:10329）；
+- 窗口 After 只保留：①封锁期把 result 改 {bool:false}（兜【闪】【杀】）；
+  ②代出（八卦阵/护驾，无牌被使用）的计数与询问，用 win._yomi_sgb_counted 防重复计数。
+
+校验：test_yomi_cards 199 通过 / 0 失败（新增求桃窗口【酒】、targets 清空、防重复计 3 条断言）；
+selfcheck 六件套全过；probe_skills 真实引擎全绿。
+---
+ apps/core/card/yomi_pack_sanguo.js | 53 +++++++++++++++++++++++++++---
+ 1 file changed, 48 insertions(+), 5 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index f017cc549..74c55262a 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -107,6 +107,24 @@ function yomiSgbIsRespondWindow(ev) {
+ 	return !!ev.respondTo;
+ }
+ 
++/**
++ * 从 `useCard` 事件往上找它所属的**响应窗口**（chooseToUse/chooseToRespond）。
++ * 为什么需要：`chooseToUse` 的内部流程是「玩家选牌 → 立刻使用 → 之后才抛 After」，
++ * 所以【桃】【酒】这类**效果写在牌自己 content 里**的牌，在 After 阶段已经结算完了
++ * （2026-10-30 实机：事不过三取消了第 5 次，酒照样回了体力）。
++ * 要「在那张牌出来之前」拦，唯一正确的时点是 `useCard1`。
++ */
++function yomiSgbWindowOfUse(ev) {
++	let cur = ev;
++	for (let i = 0; i < 6 && cur; i++) {
++		if (yomiSgbIsRespondWindow(cur)) {
++			return cur;
++		}
++		cur = cur.parent || (typeof cur.getParent === "function" ? cur.getParent() : null);
++	}
++	return null;
++}
++
+ /* ============================================================================
+  * ——— 游卡之马 · 幽灵贴图（创作者 2026-10-26 定案：B「忠诚版」）———
+  * 卡面：「重铸。+0/-0。这张坐骑可给其它角色装备，同时占两个坐骑栏。
+@@ -1329,13 +1347,31 @@ export default {
+ 
+ 				// —— 响应型牌（灰流丽之笑 / 接着奏乐接着舞）：在使用时计数，第 4 次可取消 ——
+ 				if (tname === "useCard1") {
++					// 本牌是否「为响应而使用」：①响应型技能打的标记 ②所属窗口是响应窗口（含求桃）
++					const win = yomiSgbWindowOfUse(trigger);
++					if (!trigger._yomi_sgb_respond && !win) {
++						return;
++					}
++					// ★ 作废手段：清空 targets ⇒ 引擎 step 12 因「无目标且非 notarget」直接跳过 content
++					//   （content.ts:10329）⇒ 【桃】【酒】【杀】这类写在牌自己 content 里的效果不会结算。
++					const voidIt = () => {
++						trigger._yomi_sgb_voided = true;
++						try {
++							trigger.targets = [];
++						} catch (e) {}
++						try {
++							trigger.cancel();
++						} catch (e) {}
++					};
+ 					if (st.lock.respond) {
+-						// 封锁期：本回合已封锁 → 直接作废这次使用（牌已离手，进弃牌堆）
+-						trigger.cancel();
++						voidIt();
+ 						game.log(player, "【事不过三】本回合响应已被封锁，该响应牌白出");
+ 						return;
+ 					}
+ 					st.count.respond++;
++					if (win) {
++						win._yomi_sgb_counted = true; // 防止窗口 After 再计一次
++					}
+ 					if (st.count.respond >= 4) {
+ 						const yes = await player
+ 							.chooseBool(`【事不过三】本回合第 ${st.count.respond} 次「使用或打出响应牌」，是否取消之？`)
+@@ -1346,8 +1382,8 @@ export default {
+ 							.forResult();
+ 						if (yes.bool) {
+ 							st.lock.respond = true;
+-							trigger.cancel();
+-							game.log(player, "【事不过三】取消了本回合第 4 次「使用或打出响应牌」，本回合此类效果不再生效");
++							voidIt();
++							game.log(player, "【事不过三】取消了本回合第 " + st.count.respond + " 次「使用或打出响应牌」，本回合此类效果不再生效");
+ 						}
+ 					}
+ 					return;
+@@ -1371,12 +1407,19 @@ export default {
+ 					if (!(trigger.result && trigger.result.bool)) {
+ 						return;
+ 					}
+-					// 封锁期：响应直接作废（正常情况下 mod 已让窗口开不出来，这里是兜底）
++					// 封锁期：作废窗口结果 —— 这一条覆盖【闪】【杀】这类
++					//   「效果由**调用方**按 result.bool 判定」的牌（例：杀命中判定在 standard.js:250 之后）
+ 					if (st.lock.respond) {
+ 						trigger.result = { bool: false };
+ 						game.log(player, "【事不过三】本回合响应已被封锁，该响应牌白出");
+ 						return;
+ 					}
++					// ★ 已在 `useCard1` 计过（真正"使用了牌"的：【桃】【酒】【闪】【杀】【无懈】…）
++					//   → 不重复计数。剩下能走到这里的只有**代出**（八卦阵/护驾把 result 直接填进窗口，
++					//   没有任何牌被使用，但按创作者口径「通过代替的方式使用或打出」也算响应）。
++					if (trigger._yomi_sgb_counted || trigger._yomi_sgb_voided) {
++						return;
++					}
+ 					st.count.respond += 1;
+ 					if (st.count.respond < 4) {
+ 						return;

@@ -1,0 +1,26 @@
+From 9549e09b954a2ea4e87099d2da8e656c62d3a35d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 15:47:29 +0800
+Subject: [PATCH 260/350] =?UTF-8?q?AB-001=20azusa=5Fswim=20B=E8=87=82:=20y?=
+ =?UTF-8?q?omi=5Fba=5Fzuandan2.ai.result.player=201->2?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9c6b5a11d..c21c66b89 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -496,7 +496,7 @@ const skills = {
+ 				game.log(victim, "获得了「寒」标记");
+ 			}
+ 		},
+-		ai: { order: 5, result: { player: 1 } },
++		ai: { order: 5, result: { player: 2 } },
+ 	},
+ 	yomi_ba_han_buff: {
+ 		sub: true,

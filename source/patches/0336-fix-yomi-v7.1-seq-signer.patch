@@ -1,0 +1,672 @@
+From d7ce2036f80a537b66721a86e42121c00deb6bb9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 13:37:31 +0800
+Subject: [PATCH 336/350] =?UTF-8?q?fix(yomi):=20=E5=85=A5=E5=BA=93=20v7.1?=
+ =?UTF-8?q?=20=E6=94=B6=E5=B0=BE=E6=A0=B8=E5=BF=83=E8=B5=84=E4=BA=A7?=
+ =?UTF-8?q?=EF=BC=88=E6=AE=8B=E8=A1=8C=E6=9C=BA=E5=88=B6=20+=20seq=20?=
+ =?UTF-8?q?=E8=A7=A3=E8=80=A6=20+=20signer=20=E5=90=8C=E6=BA=90=E4=BB=A3?=
+ =?UTF-8?q?=E7=90=86=20+=20=E8=B7=AF=E5=BE=84=E6=8A=A4=E6=A0=8F=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- _yomi_devtools.js: timeout/stagnant 局先落 aborted 残行再重开（写点前移至 FINISHED 前，防最后一局漏行）
+- _yomi_endgame_probe.js: seq 与 matchIndex 解耦、appendRecord 幂等闸、__yomiEndgameProbeAbort 残行入口
+- _yomi_roster_tuning.js: 守卫重开写 skip_abort_stub，防残行占 seq=1 导致真实首局不入链
+- vite.config.ts: /signer 同源代理（消除页面→8791 的 CORS 预检）
+- packages/fs/src/index.ts: isInProject 尾分隔符修正 + NTFS ADS 拒绝 + PROTECTED_WRITE 文件白名单/目录黑名单
+
+依据：审核席《本会话问题总报告》§八，创作者 2026-11-16 拍板入库。
+---
+ apps/core/_yomi_devtools.js      |  20 ++
+ apps/core/_yomi_endgame_probe.js | 352 +++++++++++++++++++++++++++----
+ apps/core/_yomi_roster_tuning.js |   5 +
+ apps/core/vite.config.ts         |   3 +
+ packages/fs/src/index.ts         | 102 ++++++++-
+ 5 files changed, 431 insertions(+), 51 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 14816d6bc..cc218cb66 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1275,6 +1275,26 @@ try {
+ 		// ⚠️ 必须接收返回值：下面要用 why 判断「是否因报错/超时跳过本局」✗（曾漏掉 → why is not defined）
+ 		const why = await runCurrentMatch(st, verbose);
+ 		await sleep(2000);
++		// 【2026-11-16「超时缺行」止血】timeout/stagnant 局必须先在签名链上落一条 aborted 残行，再重开。
++		//   写入点故意放在 FINISHED 判断**之前**：本批最后一局超时时会直接走 FINISHED 分支，
++		//   放在下面（原 forceRestart 那行旁）就会漏掉最后一局 ⇒ 16 局批次永远 15 行（实测 08:04 小批）。
++		//   实证 B2194b92f97b5：第 5/16 局超时 241s，链上 15 行、matchIndex 缺 5 ⇒ seal 恒 incomplete。
++		//   残行复用探针既有的 buildRecord+finalize 写行路径（window.__yomiEndgameProbeAbort），不绕 probe 直写。
++		if (why === "timeout" || why === "stagnant") {
++			let stubState = "absent";
++			try {
++				if (typeof window.__yomiEndgameProbeAbort === "function") stubState = await window.__yomiEndgameProbeAbort(why);
++				else stubState = "no-api";
++			} catch (e) {}
++			const stubLabel =
++				stubState === "written" ? "已写"
++				: stubState === "exists" ? "链上已有该局（探针已按终局结算）"
++				: stubState === "inflight" ? "探针并发写中（本局由探针落行）"
++				: stubState === "no-cur" ? "❌未写（探针无 cur）"
++				: stubState === "no-api" ? "❌未写（探针未提供 __yomiEndgameProbeAbort）"
++				: "❌未写（签名链不可达）";
++			await appendText(REPORT, "    [残行] 第" + st.done + "局 " + stubLabel + " reason=" + why + "\n");
++		}
+ 		if (st.done >= st.total) {
+ 			const spd = restoreSpeed(st); // ★ 全部跑完 → 恢复用户的游戏速度
+ 			await appendText(
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+index 677c9e343..db28e9568 100644
+--- a/apps/core/_yomi_endgame_probe.js
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -29,8 +29,12 @@ import { lib, game, get, ui, _status } from "noname";
+ 
+ 	const KEY_BATCH = "_yomi_auto_batch";
+ 	const TLOG = "_yomi_test_logs/";
+-	const OUT = TLOG + "endgame.jsonl";
++	// ★ v7.1 SIGNER（S3 第 6/7 步）：endgame.jsonl 只读；唯一写入口 = signer /v1/append。
++	//   页面侧已无直写权限（packages/fs 的 /writeFile、/removeFile 均拒绝）。
++	const OUT = TLOG + "endgame.jsonl"; // 仅用于日志/诊断，本模块不再写它
+ 	const OPS = TLOG + "endgame_probe.log";
++	const SIGNER = "/signer"; // vite 同源代理 → 127.0.0.1:8791（无 CORS）
++	const KEY_PIN = "_yomi_signer_pin";
+ 
+ 	let booted = false;
+ 	let lastWhy = "";
+@@ -96,7 +100,6 @@ import { lib, game, get, ui, _status } from "noname";
+ 	let cur = null; // { matchIndex, t0, guid, deaths:Map(player->round), dealt:Map, taken:Map, nulls:Set, startedAt }
+ 	let writtenKeys = null; // Set("t0:matchIndex")，防重复写
+ 	let seenDamageEnd = null; // WeakSet(damage 事件实例)，按实例去重
+-	let outCache = null; // endgame.jsonl 内容缓存（null = 未加载）；预读后 over 时只需一次 write
+ 
+ 	/** 局终判据：`_status.over` 之外还要认 ui.continue_game（超时/僵持局 over 可能从未置真） */
+ 	function isOver() {
+@@ -106,19 +109,206 @@ import { lib, game, get, ui, _status } from "noname";
+ 			return false;
+ 		}
+ 	}
+-	async function preloadEndgame() {
+-		if (outCache !== null) return;
+-		const old = await readText(OUT);
+-		if (old !== null) outCache = old;
++
++	/* ---------- v7.1 SIGNER：pin 签发 + 签名追加（唯一写入口） ---------- */
++	function pinCache() {
++		try { return JSON.parse(localStorage.getItem(KEY_PIN) || "null"); } catch (e) { return null; }
++	}
++	function savePin(o) {
++		try { localStorage.setItem(KEY_PIN, JSON.stringify(o)); } catch (e) {}
++	}
++	async function postJson(path, body) {
++		try {
++			const res = await fetch(SIGNER + path, {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify(body),
++			});
++			const j = await res.json();
++			return j || { ok: false, code: "E_PARSE" };
++		} catch (e) {
++			return { ok: false, code: "E_NET", msg: String((e && e.message) || e) };
++		}
+ 	}
+-	/** 追加一条：走缓存，避免「先读」再「写」的两段 await 在重载窗口里被打断 */
+-	async function appendRecord(line) {
+-		if (outCache === null) await preloadEndgame();
+-		if (outCache === null) return false; // 读失败：一个字都不写
+-		const payload = outCache + line + "\n";
+-		const ok = await putText(OUT, payload);
+-		if (ok) outCache = payload;
+-		return ok;
++	/** 取本批 pin（guid+t0 绑定；临近过期则重签）。签发失败返回 null，绝不降级直写。 */
++	async function ensurePin(ctx) {
++		const c = pinCache();
++		const g = ctx && ctx.guid, z = ctx && ctx.t0;
++		if (c && c.pin && c.guid === g && c.t0 === z && Date.parse(c.pin.expires_at) > Date.now() + 60000) return c.pin;
++		const st = batch() || {};
++		const expected = Number(st.total) > 0 ? Number(st.total) : 16;
++		const j = await postJson("/v1/pin", {
++			batch_id: "B" + (g || "noguid") + "-" + (z || 0),
++			guid: g,
++			t0: z,
++			arm: st.arm || "B",
++			// signer 要求非空字符串；非 A/B 批次（不带 -ABPlan）没有这两项，用 "n/a" 占位。
++			// ★ 2026-11-14 修：原先传空串 ⇒ signer 报 E_BAD_REQUEST 缺少字段：target ⇒ 整批写不进。
++			target: st.target || "n/a",
++			plan_sha1: st.plan_sha1 || "n/a",
++			expected_rows: expected,
++			ttl_sec: 7200,
++		});
++		if (j && j.ok && j.pin) {
++			savePin({ guid: g, t0: z, pin: j.pin });
++			return j.pin;
++		}
++		void opLog("pin 签发失败 " + (j && (j.code + " " + j.msg)));
++		return null;
++	}
++	/* ---------- C/A（2026-11-15 创作者批准）：seq 与 matchIndex 解耦 ----------
++	 * 口径：seq =「批次内成功写入签名链的序号」，只用于链完整性；
++	 *       matchIndex =「局序号」，继续写进 row，供判定/去重/配对使用。
++	 * 基线来源：GET /v1/verify 的 batches[].rows（新语义下恒等于 max(seq)）⇒ 基数 = rows + 1。
++	 * 只读护栏：probe 只许 /v1/pin、/v1/append、GET /v1/verify；严禁读写 signed 文件。 */
++	const seqBase = new Map(); // batch_id -> 下一个可用 seq（本地计数，避免每次打 verify）
++	const seqOwner = new Map(); // "batch#seq" -> { mi, t0 }：本实例亲手写过的行（判「冲突是不是本局」用）
++	const seqAttempts = new Map(); // ★ R4：幂等键(guid:t0:matchIndex) -> 上次尝试写入的 seq（判「响应丢失是否已落链」）
++	const inflightAt = new Map(); // ★ R5：幂等键 -> 最近一次进入 append 的时刻（并发闩，防同一局被两个 finalize 各写一行）
++	/** 待写/已写记录的键：**guid:t0:matchIndex**（对齐 pool_core.mjs:119 的 dedupe 键）。
++	 *  只靠 t0:matchIndex 在 t0 缺失（=0）时会把跨批同号局合并 ⇒ 丢局（GLM 中危）。 */
++	function pendKey(r) {
++		if (!r.t0) void opLog("台账记录缺 t0，键退化为 guid:0:matchIndex（第" + r.matchIndex + "局）");
++		return (r.guid || "") + ":" + (r.t0 || 0) + ":" + r.matchIndex;
++	}
++	const KEY_WRITTEN = "_yomi_endgame_written"; // 跨 reload 的已写台账（键 = guid:t0:matchIndex），防 flush 重复写第二行
++	function writtenSet() {
++		try { return new Set(JSON.parse(localStorage.getItem(KEY_WRITTEN) || "[]")); } catch (e) { return new Set(); }
++	}
++	function markWritten(rec) {
++		try {
++			const arr = JSON.parse(localStorage.getItem(KEY_WRITTEN) || "[]");
++			const k = pendKey(rec);
++			if (!arr.includes(k)) arr.push(k);
++			localStorage.setItem(KEY_WRITTEN, JSON.stringify(arr.slice(-40)));
++		} catch (e) {}
++	}
++	/** 冲突裁判：该 seq 是否就是本局写的。
++	 *  内存台账在 reload 后为空 ⇒ 一律按「非本局」处理（安全侧：宁可重写一条也不报成功丢局）。 */
++	function isSameGame(batchId, seq, rec) {
++		const o = seqOwner.get(batchId + "#" + seq);
++		return !!o && o.mi === rec.matchIndex && o.t0 === rec.t0;
++	}
++
++	async function getJson(path) {
++		try {
++			const res = await fetch(SIGNER + path);
++			const j = await res.json();
++			return j || { ok: false, code: "E_PARSE" };
++		} catch (e) {
++			return { ok: false, code: "E_NET", msg: String((e && e.message) || e) };
++		}
++	}
++	/** 该批已成功写入的行数；signer 不可达返回 null（不猜，绝不降级直写） */
++	async function fetchBatchRows(batchId) {
++		const j = await getJson("/v1/verify?batch_id=" + encodeURIComponent(batchId));
++		if (!j || !j.ok || !Array.isArray(j.batches)) return null;
++		const b = j.batches.find(x => x && x.batch_id === batchId);
++		return b ? Number(b.rows) || 0 : 0; // 文件里没有该批行 ⇒ 新签发的批，已写 0 行
++	}
++	/** 下一个 seq：优先本地计数，无缓存则向 signer 取 rows + 1 */
++	async function nextSeq(batchId) {
++		if (seqBase.has(batchId)) return seqBase.get(batchId);
++		const rows = await fetchBatchRows(batchId);
++		if (rows === null) return null;
++		seqBase.set(batchId, rows + 1);
++		return rows + 1;
++	}
++	/** A（兜底）：以 signer 的 rows 为权威重置 seq，取不到返回 null */
++	async function resyncSeq(batchId, matchIndex, code) {
++		const rows = await fetchBatchRows(batchId);
++		if (rows === null) {
++			void opLog("seq 重同步失败（verify 不可达）第" + matchIndex + "局 " + code);
++			return null;
++		}
++		const next = rows + 1;
++		seqBase.set(batchId, next);
++		void opLog("seq 重同步：第" + matchIndex + "局 " + code + " ⇒ rows=" + rows + " 下一 seq=" + next);
++		return next;
++	}
++	/** 追加一局：POST /v1/append（seq 由批次已写行数派生，与 matchIndex 解耦） */
++	async function appendRecord(rec) {
++		const pin = await ensurePin({ guid: rec && rec.guid, t0: rec && rec.t0 });
++		if (!pin) return false;
++		const batchId = pin.batch_id || "B" + rec.guid + "-" + rec.t0;
++		// ★ 2026-11-15 外派 R4 修（同局多行）：seq 与 matchIndex 解耦后「每次重试 seq 都递增」，
++		//   响应丢失的重试会被当成新行再写一遍 ⇒ 同一局多行、distinct 虚低。入口先查幂等。
++		const wkey = pendKey(rec);
++		if (writtenSet().has(wkey)) {
++			void opLog("第" + rec.matchIndex + "局 台账命中（已写），跳过 append 幂等");
++			return true;
++		}
++		// ★ 2026-11-15 外派 R5 修：台账只记成功之后，拦不住「在飞」的第二次调用（实测相隔 1–2s）
++		const inAt = inflightAt.get(wkey) || 0;
++		if (Date.now() - inAt < 8000) {
++			void opLog("第" + rec.matchIndex + "局 8s 内已在写（并发闩），跳过重复 append");
++			return false;
++		}
++		inflightAt.set(wkey, Date.now());
++		const prevAttempt = seqAttempts.get(wkey);
++		if (prevAttempt) {
++			const rowsNow = await fetchBatchRows(batchId);
++			if (rowsNow !== null && rowsNow >= prevAttempt) {
++				void opLog("第" + rec.matchIndex + "局 上次尝试 seq=" + prevAttempt + " 已落链（rows=" + rowsNow + "），判成功不重写");
++				markWritten(rec);
++				seqAttempts.delete(wkey);
++				return true;
++			}
++		}
++		let seq = await nextSeq(batchId);
++		if (seq === null) {
++			void opLog("seq 基线不可得（verify 不可达），第" + rec.matchIndex + "局转 pending");
++			return false;
++		}
++		for (let attempt = 0; attempt < 2; attempt++) {
++			seqAttempts.set(wkey, seq); // ★ R4：先记账再发，响应丢失也能从 rows 反推是否已写
++			const j = await postJson("/v1/append", { pin: pin, seq: seq, row: rec });
++			if (j && j.ok) {
++				const rows = Number(j.counters && j.counters.rows);
++				seqBase.set(batchId, (Number.isFinite(rows) ? rows : seq) + 1);
++				seqOwner.set(batchId + "#" + seq, { mi: rec.matchIndex, t0: rec.t0 });
++				seqAttempts.delete(wkey); // ★ R4：这次真的成功了，清掉尝试账
++				markWritten(rec);
++				return true;
++			}
++			const code = (j && j.code) || "E_UNKNOWN";
++			if (code === "E_SEQ_CONFLICT") {
++				// ★ R4：响应丢失最常见形态 —— 上次用同一 seq 写成功但没收到 ok。
++				//   单写者批次内，rows >= 本记录上次尝试的 seq ⇒ 那一行就是我们写的，判成功、绝不重写。
++				if (prevAttempt && seq === seqAttempts.get(wkey)) {
++					const rowsLost = await fetchBatchRows(batchId);
++					if (rowsLost !== null && rowsLost >= seq) {
++						void opLog("第" + rec.matchIndex + "局 seq=" + seq + " 冲突且为本记录上次尝试（rows=" + rowsLost + "）⇒ 判已落链，不重写");
++						seqOwner.set(batchId + "#" + seq, { mi: rec.matchIndex, t0: rec.t0 });
++						seqAttempts.delete(wkey);
++						markWritten(rec);
++						return true;
++					}
++				}
++				// ★ seq 已写 ≠ 同局已写（GLM 中危）：必须确认占位者是不是本局，否则不得报成功
++				if (isSameGame(batchId, seq, rec)) {
++					void opLog("第" + rec.matchIndex + "局 seq=" + seq + " 已由本局写入（幂等跳过）");
++					return true;
++				}
++				if (attempt > 0) {
++					void opLog("第" + rec.matchIndex + "局 seq=" + seq + " 仍冲突且非本局，转 pending（不报成功）");
++					return false;
++				}
++				const next = await resyncSeq(batchId, rec.matchIndex, code);
++				if (next === null) return false;
++				seq = next;
++				continue;
++			}
++			if (attempt === 0 && code === "E_SEQ_GAP") {
++				const next = await resyncSeq(batchId, rec.matchIndex, code);
++				if (next === null) return false;
++				seq = next;
++				continue;
++			}
++			void opLog("append 失败 第" + rec.matchIndex + "局 " + (j && (j.code + " " + j.msg)));
++			return false;
++		}
++		return false;
+ 	}
+ 	/* ---------- 卸载暂存（localStorage）----------
+ 	 * 为什么不用 sendBeacon：/writeFile 是**整文件覆盖**，本文件已 100KB+，
+@@ -153,39 +343,57 @@ import { lib, game, get, ui, _status } from "noname";
+ 			localStorage.setItem(KEY_PENDING, JSON.stringify(arr.concat(cur).slice(-20)));
+ 		} catch (e) {}
+ 	}
+-	/** 补写暂存记录：按 t0:matchIndex 去重（幂等）；读失败原样放回，下局再试 */
++	/** 补写前去重：同一局（t0:matchIndex）可能被多次 push（今日实盘见 4 局 → 8 份）
++	 *  ⇒ 不去重会让新 seq 逻辑把同一局写成多行（链上 seq 连续但 distinct 局数 < expected_rows）。
++	 *  口径同 pool_core.dedupe：完成局优先；同类取后出现者。 */
++	function dedupePending(arr) {
++		const byKey = new Map();
++		const keep = []; // 缺 matchIndex / 形状不对的记录：**不许静默丢**（GLM 低危）⇒ 原样保留 + 日志
++		for (const r of arr) {
++			if (!r || r.matchIndex === undefined) {
++				if (r) {
++					keep.push(r);
++					void opLog("pending 记录缺 matchIndex，原样保留待人工核查");
++				}
++				continue;
++			}
++			const k = pendKey(r);
++			const prev = byKey.get(k);
++			if (!prev) byKey.set(k, r);
++			else if (prev.aborted === true && r.aborted !== true) byKey.set(k, r);
++			else if ((prev.aborted === true) === (r.aborted === true)) byKey.set(k, r);
++		}
++		return [...byKey.values(), ...keep];
++	}
++	/** 补写暂存记录：逐条走 signer append（seq 冲突即幂等）；失败原样放回下局再试 */
+ 	async function flushPending() {
+-		const arr = takePending();
++		const done = writtenSet();
++		const arr = dedupePending(takePending()).filter(r => {
++			const k = pendKey(r);
++			if (done.has(k)) {
++				void opLog("pending 第" + r.matchIndex + "局已在签名链内（跨 reload 台账命中，跳过）");
++				return false;
++			}
++			return true;
++		});
+ 		if (!arr.length) return;
+-		const old = await readText(OUT);
+-		if (old === null) {
+-			restorePending(arr);
+-			void opLog("pending 补写中止：读 endgame.jsonl 失败，保留 " + arr.length + " 条待下局");
+-			return;
+-		}
+-		const have = new Set();
+-		for (const line of old.split("\n")) {
+-			if (!line.trim()) continue;
+-			try {
+-				const o = JSON.parse(line);
+-				have.add(String(o.t0) + ":" + String(o.matchIndex));
+-			} catch (e) {}
+-		}
+-		const add = arr.filter(r => r && !have.has(String(r.t0) + ":" + String(r.matchIndex)));
+-		if (!add.length) {
+-			outCache = old;
+-			void opLog("pending 全部已在文件内，跳过 " + arr.length + " 条");
+-			return;
+-		}
+-		const payload = old + add.map(r => JSON.stringify(r)).join("\n") + "\n";
+-		const ok = await putText(OUT, payload);
+-		if (ok) {
+-			outCache = payload;
+-			void opLog("pending 补写 " + add.length + " 条（第 " + add.map(r => r.matchIndex).join(",") + " 局）");
+-		} else {
+-			restorePending(add);
+-			void opLog("pending 补写失败，保留 " + add.length + " 条待下局");
++		let okN = 0;
++		const failed = [];
++		for (const r of arr) {
++			// ★ 2026-11-15 外派 R3 修：matchIndex 缺失的记录**不进链**。
++			//   进链 = 一条无 matchIndex 的签名行 ⇒ 该批 distinct < expected ⇒ seal 恒判 incomplete、整批连坐。
++			//   口径与 dedupePending 一致（r.matchIndex === undefined）；留在 pending 等人工核查。
++			if (!r || r.matchIndex === undefined) {
++				failed.push(r);
++				void opLog("pending 缺 matchIndex 的记录跳过 append（留待人工核查，t0=" + ((r && r.t0) || 0) + "）");
++				continue;
++			}
++			const ok = await appendRecord(r);
++			if (ok) okN++;
++			else failed.push(r);
+ 		}
++		if (failed.length) restorePending(failed);
++		void opLog("pending 补写 " + okN + " 条" + (failed.length ? "，失败保留 " + failed.length + " 条" : "（全部幂等）"));
+ 	}
+ 
+ 	/** P2 触发率：载体技判定（只认 nopop/sub/charlotte；**不碰 silent** ——
+@@ -295,6 +503,16 @@ import { lib, game, get, ui, _status } from "noname";
+ 				if (writtenKeys && writtenKeys.has(key)) return;
+ 				const over = isOver();
+ 				if (!over && !allowAborted) return;
++				// 【2026-11-15 [v7-AUTH-F2]】守卫主动重开 ⇒ 已知重开，跳过 aborted 残行（否则占掉 seq=1）
++				if (!over) {
++					try {
++						if (sessionStorage.getItem("_yomi_skip_abort_stub") === "1") {
++							sessionStorage.removeItem("_yomi_skip_abort_stub");
++							void opLog("守卫重开：按 _yomi_skip_abort_stub 跳过 aborted 残行（第" + cur.matchIndex + "局）");
++							return;
++						}
++					} catch (e) {}
++				}
+ 				const rec = buildRecord({ aborted: !over });
+ 				if (!rec) return;
+ 				// 卸载时 fetch 必被取消；beacon 又载不动整文件覆盖负载 ⇒ 同步写 localStorage，下次加载补写
+@@ -313,6 +531,11 @@ import { lib, game, get, ui, _status } from "noname";
+ 		//   上一局 pagehide 暂存的记录永不补写（挂起即丢失）。flushPending 只 read + append
+ 		//   endgame.jsonl，不建 cur、不开局，故无条件补写安全（有真实暂存才动作）。
+ 		if (localStorage.getItem(KEY_PENDING)) void flushPending();
++		// 【2026-11-15 [v7-AUTH-F2]】清陈旧跳过旗：旧页若没跑 pagehide（崩溃/强杀）旗会残留，
++		// 残留会误吞下一次真 aborted ⇒ 丢局。重开已经发生，旗到此使命结束。
++		try {
++			sessionStorage.removeItem("_yomi_skip_abort_stub");
++		} catch (e) {}
+ 		return true;
+ 	}
+ 
+@@ -336,7 +559,7 @@ import { lib, game, get, ui, _status } from "noname";
+ 			roster: (game.players || []).map(p => ({ p: p })),
+ 		};
+ 		// 先补写上一局卸载时暂存的记录，再预读 endgame.jsonl（预读让 over 时只需一次写）
+-		void flushPending().then(() => preloadEndgame());
++		void flushPending(); // v7.1：无整文件预读（写入口已换成 signer）
+ 		if (!cur.roster.length) cur.nulls.add("roster_empty_at_start");
+ 		void opLog(
+ 			"gameStart 第" + cur.matchIndex + "局 人数=" + cur.roster.length + " t0=" + cur.t0 + " guid=" + (cur.guid || "-")
+@@ -478,7 +701,7 @@ import { lib, game, get, ui, _status } from "noname";
+ 		if (writtenKeys && writtenKeys.has(key)) return;
+ 		writtenKeys = writtenKeys || new Set();
+ 		const rec = prebuilt || buildRecord();
+-		const ok = rec ? await appendRecord(JSON.stringify(rec)) : false;
++		const ok = rec ? await appendRecord(rec) : false; // v7.1：rec 原样进签名行
+ 		if (rec && ok) {
+ 			writtenKeys.add(key);
+ 			written++;
+@@ -506,6 +729,43 @@ import { lib, game, get, ui, _status } from "noname";
+ 			enabled: enabled(),
+ 		});
+ 		window.__yomiEndgameProbeFinalize = finalize;
++		/* ★ 2026-11-16「超时缺行」止血：devtools 判定 timeout/stagnant 时，先经这里落一条 aborted 残行
++		 * 再重开下一局。复用的就是 flushAll 的同一写行路径（buildRecord({aborted:true}) + finalize
++		 * ⇒ signer /v1/append），不新造写通道、不绕 probe、不直写文件。
++		 * 返回 true=已进签名链（或台账命中）；false=无 cur / 构建失败 / 链不可达（调用方必须打日志）。 */
++		window.__yomiEndgameProbeAbort = async function (reason) {
++			try {
++				if (!cur) return "no-cur";
++				const key = matchKey(cur);
++				// 已有行（探针 300ms 周期已按「终局」结算，如 ui.continue_game 出现）⇒ 不重复写，
++				// 但必须回一个「已存在」状态：那种行的 aborted 可能是 false，不能谎报成我们写的残行。
++				const had = !!(writtenKeys && writtenKeys.has(key));
++				const rec = buildRecord({ aborted: true });
++				if (!rec) return "failed";
++				rec.abortedReason = String(reason || "timeout");
++				if (had) {
++					void opLog("abort 残行 第" + rec.matchIndex + "局：链上已有该局（探针已按终局结算）⇒ 不重复写");
++					return "exists";
++				}
++				await finalize(rec);
++				if (writtenKeys && writtenKeys.has(key)) {
++					void opLog("abort 残行 第" + rec.matchIndex + "局 reason=" + rec.abortedReason + " 写盘=成功");
++					return "written";
++				}
++				// 并发：探针 300ms 周期的 finalize 可能正在写同一局（appendRecord 有 8s 并发阀）——
++				// 那不是「链不可达」，必须单独报，不谎报成失败。
++				const inAt = inflightAt.get(pendKey(rec)) || 0;
++				if (Date.now() - inAt < 8000) {
++					void opLog("abort 残行 第" + rec.matchIndex + "局：探针并发写中（8s 阀内）⇒ 本局由探针落行");
++					return "inflight";
++				}
++				void opLog("abort 残行 第" + rec.matchIndex + "局 reason=" + rec.abortedReason + " 写盘=失败");
++				return "failed";
++			} catch (e) {
++				lastWhy = "abort-stub:" + String((e && e.message) || e);
++				return "failed";
++			}
++		};
+ 	} catch (e) {}
+ 
+ 	/* 等引擎就绪再挂（_yomi_probe.js 同款节奏） */
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index 1e2c55601..691af0709 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -1164,6 +1164,11 @@ import { lib, game, get, ui } from "noname";
+ 		log(msg);
+ 		state.warnings.push(msg);
+ 		appendSummary(msg + "  t=" + new Date().toISOString());
++		// 【2026-11-15 [v7-AUTH-F2]】守卫主动重开是「已知重开」，不是丢局：写旗让探针跳过 aborted 残行，
++		// 否则残行会占掉 seq=1（probe 的 seq=matchIndex 撞 E_SEQ_CONFLICT 被当幂等跳过），真实首局永不入链。
++		try {
++			sessionStorage.setItem("_yomi_skip_abort_stub", "1");
++		} catch (e) {}
+ 		try {
+ 			game.reload();
+ 		} catch (e) {}
+diff --git a/apps/core/vite.config.ts b/apps/core/vite.config.ts
+index 97cac4e06..4ba66389c 100644
+--- a/apps/core/vite.config.ts
++++ b/apps/core/vite.config.ts
+@@ -41,6 +41,9 @@ export default defineConfig({
+ 			"/getFileList": "http://127.0.0.1:" + port.server,
+ 			"/createDir": "http://127.0.0.1:" + port.server,
+ 			"/removeDir": "http://127.0.0.1:" + port.server,
++			// v7.1 S3：签名方同源代理（页面 → 8081/signer/* → 127.0.0.1:8791/*）
++			// 目的：页面与 signer 不同端口，直接 fetch 会触发 CORS 预检；走同源代理即无此问题。
++			"/signer": { target: "http://127.0.0.1:8791", rewrite: p => p.replace(/^\/signer/, ""), changeOrigin: false },
+ 		},
+ 	},
+ });
+diff --git a/packages/fs/src/index.ts b/packages/fs/src/index.ts
+index ce6443069..816fa807f 100644
+--- a/packages/fs/src/index.ts
++++ b/packages/fs/src/index.ts
+@@ -2,6 +2,7 @@ import Fastify from "fastify";
+ import fastifyStatic from "@fastify/static";
+ import cors from "@fastify/cors";
+ import fs from "fs/promises";
++import fsSync from "fs";
+ import path from "path";
+ import { cwd } from "process";
+ import { exec } from "child_process";
+@@ -36,11 +37,97 @@ export const defaultConfig = {
+ 
+ function createFsHandler(dirname: string) {
+ 	const join = (url: string) => path.join(dirname, url);
+-	const isInProject = (url: string) => path.normalize(join(url)).startsWith(dirname);
++	// ★ 2026-11-15 异构复核：原 `startsWith(dirname)` 无尾分隔符 ⇒ `../coreX/...` 归一后
++	//   前缀仍命中（core 是 coreX 的前缀），可删项目外的兄弟目录。改为「相等或带分隔符前缀」。
++	const isInProject = (url: string) => {
++		const p = path.normalize(join(url));
++		const d = dirname.replace(/[\\/]+$/, "");
++		return p.toLowerCase() === d.toLowerCase() || p.toLowerCase().startsWith((d + path.sep).toLowerCase());
++	};
+ 
++	// ★ 2026-11-15 异构复核实测打通的 P0 活洞：NTFS ADS（备用数据流）语法 `file::$DATA`。
++	//   join/normalize 后后缀比对失配 ⇒ 护栏放行，但 fs.writeFile 会**覆写整个原文件**、
++	//   fs.rm 会**删除整个文件**（本机实测：SENTINEL → POISON，文件被覆写）。
++	//   修复：路径中除盘符位（索引 1）外一律禁止冒号 ⇒ 同时封死 ADS 与「目录名:流」变体。
++	const rejectAds = (full: string) => {
++		// NTFS ADS 形如 `C:\a\b.txt::$DATA` / `C:\a\b.txt:stream`；盘符冒号只会出现在索引 1。
++		if (full.indexOf(":", 2) !== -1) {
++			throw new Error("v7.1: 路径含 NTFS ADS 冒号语法，已拒绝（" + full + "）");
++		}
++		return full;
++	};
+ 	const ensureSafe = (url: string) => {
+ 		if (!isInProject(url)) throw new Error(`只能访问 ${dirname} 下的资源`);
+-		return join(url);
++		return rejectAds(join(url));
++	};
++
++	// ---- v7.1 PROTECTED_WRITE（S3 第 7 步）：切断页面直写证据管道 ----
++	// 目的：endgame.jsonl 是判定/复算的唯一输入，页面侧不得再直接改写它。
++	// 唯一合法写入口 = signer 服务 /v1/append（HMAC 签名 + 链式 prev + 缺行封条）。
++	// 读（readFile / readFileAsText）不受限：判定器与 probe 仍需读。
++	// ★ 2026-11-14 事故修正：原先用正则 [\/] 只匹配正斜杠，Windows 反斜杠路径全部漏网，
++	//   导致 /writeFile 与 /removeFile 的护栏形同虚设（真实 endgame.jsonl 被测试误删）。
++	//   现改为**字符串后缀匹配**（先 normalize + 统一分隔符 + 小写），彻底避开正则转义。
++	// ★ 2026-11-14 异构复核（GLM）指出：原实现只保护单个 endgame.jsonl，且 /removeDir 完全没挂闸，
++	//   删 `_yomi_test_logs` 目录即可递归删掉证据文件 —— 等于 P0 事故可从另一个端点原样复现。
++	//   现改为：文件白名单（写/删）+ 目录黑名单（只用于 removeDir 递归删）。
++	const normalizeTarget = (full: string) => {
++		// Windows 会把尾随空格/点归一化掉 ⇒ 先剥尾随再比对，防 `endgame.jsonl ` 绕过。
++		const trimEnd = (s: string) => s.replace(/[\s.]+$/g, "");
++		return trimEnd(path.normalize(full).replace(/\//g, "\\").toLowerCase());
++	};
++	const PROTECTED_FILES = [
++		"\\_yomi_test_logs\\endgame.jsonl",
++		"\\_evidence\\seals.jsonl",       // 封条：被改写即可伪造 complete（完整性投毒）
++		"\\_evidence\\batch_meta.jsonl",   // pin 台账：被改写即可伪造/删除 pin 记录
++	];
++	const PROTECTED_DIRS = ["\\_yomi_test_logs", "\\_evidence"];
++	const assertWritable = (full: string) => {
++		// ★ 2026-11-15 异构复核（GLM-C1/C2）：以 realpath 展开后再比对，封 8.3 短名/符号链接/junction。
++		//   C1 fail-closed：解析失败不得「保持原样放行」；C2：目标不存在时对**父目录**做 realpath，
++		//   否则「父目录是 junction 指向受保护目录 + 新文件名=endgame.jsonl」可绕过。
++		const hit = (s: string) => {
++			for (const f of PROTECTED_FILES) {
++				if (s.endsWith(f) || s.endsWith(f + ".tmp")) return true;
++			}
++			return false;
++		};
++		let p = normalizeTarget(full);
++		try {
++			p = normalizeTarget(fsSync.realpathSync(full));
++		} catch (e) {
++			try {
++				const realDir = fsSync.realpathSync(path.dirname(full));
++				p = normalizeTarget(path.join(realDir, path.basename(full)));
++			} catch (e2) {
++				// 父目录也解析不了 ⇒ fail-closed（C1）：字面路径命中即拒，否则一律拒
++				if (hit(p)) throw new Error("v7.1: 禁止直写受保护证据文件（" + p + "）");
++				throw new Error("v7.1: 目标路径无法解析，拒绝写入（fail-closed）：" + p);
++			}
++		}
++		for (const s of PROTECTED_FILES) {
++			if (p.endsWith(s) || p.endsWith(s + ".tmp")) {
++				throw new Error("v7.1: 禁止直写受保护证据文件（" + p + "）。请改走 signer /v1/append（已签名、可验链）");
++			}
++		}
++	};
++	// ★ ANCESTOR GUARD（2026-11-14 实测发现）：`removeDir?dir=_yomi_test_logs/..` 归一化成 core 根，
++	//   不在黑名单里 ⇒ 会真的对 core 根调 fs.rm(recursive)。实测那次只因 core 被杀毒/vite 占用返回 EBUSY
++	//   才没删成 —— 是运气不是防护。故必须同时判定「目标是受保护目录的祖先」。
++	const assertDirRemovable = (full: string) => {
++		const p = normalizeTarget(full);
++		const pRoot = p.replace(/\\+$/, "");
++		for (const d of PROTECTED_DIRS) {
++			// ① 目标本身在受保护目录内 / 就是它
++			if (p.endsWith(d) || p.includes(d + "\\")) {
++				throw new Error("v7.1: 禁止删除受保护证据目录（" + p + "）。递归删会连带删掉签名证据，请人工处理");
++			}
++			// ② 目标是受保护目录的祖先（含相等）：删它会连带删掉受保护目录
++			const absProtected = normalizeTarget(path.join(dirname, d));
++			if (absProtected === pRoot || absProtected.startsWith(pRoot + "\\")) {
++				throw new Error("v7.1: 拒绝删除包含受保护证据目录的上层目录（" + p + "）；递归删会连带删掉签名证据");
++			}
++		}
+ 	};
+ 
+ 	const wrap = <Q, R>(fn: (query: Q) => Promise<R>) => {
+@@ -53,7 +140,7 @@ function createFsHandler(dirname: string) {
+ 		};
+ 	};
+ 
+-	return { join, ensureSafe, wrap };
++	return { join, ensureSafe, wrap, assertWritable, assertDirRemovable };
+ }
+ 
+ export default function createApp(config: Partial<typeof defaultConfig> = {}) {
+@@ -64,10 +151,12 @@ export default function createApp(config: Partial<typeof defaultConfig> = {}) {
+ 		logger: cfg.debug,
+ 	});
+ 
+-	const { ensureSafe, wrap } = createFsHandler(cfg.dirname);
++	const { ensureSafe, wrap, assertWritable, assertDirRemovable } = createFsHandler(cfg.dirname);
+ 
++	// ★ 2026-11-15 异构复核：origin:"*" 让任意网页可驱动本回环服务（GET 型 removeFile/removeDir
++	//   无预检即可发起）⇒ 收紧到游戏前端同源；非浏览器直连（无 Origin 头）不受影响。
+ 	app.register(cors, {
+-		origin: "*",
++		origin: ["http://127.0.0.1:8081", "http://localhost:8081"],
+ 		methods: ["GET", "POST", "OPTIONS"],
+ 	});
+ 
+@@ -94,6 +183,7 @@ export default function createApp(config: Partial<typeof defaultConfig> = {}) {
+ 		"/removeDir",
+ 		wrap(async ({ dir }: { dir: string }) => {
+ 			const full = ensureSafe(dir);
++			assertDirRemovable(full); // v7.1 P2：受保护证据目录拒绝递归删除
+ 			const stat = await fs.stat(full);
+ 			if (!stat.isDirectory()) throw new Error(`${full} 不是文件夹`);
+ 			await fs.rm(full, { recursive: true, force: true });
+@@ -125,6 +215,7 @@ export default function createApp(config: Partial<typeof defaultConfig> = {}) {
+ 		},
+ 		wrap(async ({ path: p, data }: { path: string; data: number[] }) => {
+ 			const full = ensureSafe(p);
++			assertWritable(full); // v7.1：受保护证据文件拒绝直写
+ 			await fs.mkdir(path.dirname(full), { recursive: true });
+ 			await fs.writeFile(full, Buffer.from(data));
+ 			return true;
+@@ -135,6 +226,7 @@ export default function createApp(config: Partial<typeof defaultConfig> = {}) {
+ 		"/removeFile",
+ 		wrap(async ({ fileName }: { fileName: string }) => {
+ 			const full = ensureSafe(fileName);
++			assertWritable(full); // v7.1：受保护证据文件拒绝删除（防删后重建绕过）
+ 			const stat = await fs.stat(full);
+ 			if (stat.isDirectory()) throw new Error("不能删除文件夹");
+ 			await fs.unlink(full);

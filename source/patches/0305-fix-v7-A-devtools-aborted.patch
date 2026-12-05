@@ -1,0 +1,64 @@
+From 0e4de69b4566e84702273bc75f6c21b859cacd2e Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sun, 15 Nov 2026 03:15:34 +0800
+Subject: [PATCH 305/350] =?UTF-8?q?fix(v7-A=20devtools):=20=E5=B0=B1?=
+ =?UTF-8?q?=E7=BB=AA=E9=97=B8=E8=A1=A5=E3=80=8C=E6=AD=A6=E5=B0=86=E5=BA=93?=
+ =?UTF-8?q?=E9=9D=9E=E7=A9=BA=E3=80=8D=E5=88=A4=E6=8D=AE=EF=BC=88=E6=89=B9?=
+ =?UTF-8?q?=E6=AC=A1=E9=A6=96=E5=B1=80=20aborted=20=E6=AE=8B=E8=A1=8C?=
+ =?UTF-8?q?=E6=A0=B9=E5=9B=A0=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+封版区改动，创作者 2026-11-15 批准方案 A（[v7-AUTH] 豁免项），只动 3 处判据、其余字节不动：
+1) bootEngine 等待循环：ready() -> ready() && ourHeroes().length
+2) bootEngine 尾部：return ready() -> 判 heroesOk；为 0 时写报告行「❌ 武将库仍为 0，放弃」并返回 false（fail-closed，绝不用随机武将开局）
+3) batchMainInner 就绪闸：if (!ready()) -> if (!ready() || !ourHeroes().length)
+
+根因：批次开始时引擎武将库尚未装配，driver 只判 ready() 就用「随机武将」开局；
+_yomi_roster_tuning.guardFirstGame 判主视角 ≠ 计划 target -> forceRestart + game.reload()
+-> _yomi_endgame_probe 卸载钩子写 aborted 残行占掉 seq=1（probe 的 seq=matchIndex 撞
+E_SEQ_CONFLICT 被当幂等跳过），真实首局永不入链。
+
+实测（A2 批 91578da4399e）：起批时 [环境] 武将库=0，闸门等待后 武将库=37 才开局，
+首局主视角=未花，链上 seq=1 aborted=false，16/16 seal complete。
+---
+ apps/core/_yomi_devtools.js | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index ab1a9c354..14816d6bc 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -768,7 +768,7 @@ try {
+ 	/* ---------- 阶段 A：点模式启动引擎 ---------- */
+ 	async function bootEngine(st, label) {
+ 		for (let i = 0; i < 90; i++) {
+-			if (ready()) return true;
++			if (ready() && ourHeroes().length) return true;
+ 			if (i % 6 === 0) {
+ 				for (const t of MODE_BTNS) {
+ 					if (clickText(t, true)) {
+@@ -780,7 +780,12 @@ try {
+ 			if (i === 15 || i === 45) await appendText(REPORT, "  [" + label + "] 启动中 " + (i + 1) + "s：\n" + window.__yomiSnapshot() + "\n");
+ 			await sleep(1000);
+ 		}
+-		return ready();
++		// 【2026-11-15 [v7-AUTH]】就绪闸补判据：武将库为空时绝不放行。
++		// 否则会用「随机武将」开局 → guardFirstGame 判主视角不匹配
++		// → forceRestart + game.reload() → 卸载钩子写 aborted 残行占掉 seq1。
++		const heroesOk = ourHeroes().length > 0;
++		if (!heroesOk) await appendText(REPORT, "  ❌ 武将库仍为 0，放弃\n");
++		return ready() && heroesOk;
+ 	}
+ 
+ 	/* ---------- 阶段 B：开局（轮换武将 + continue_name + directstart） ---------- */
+@@ -1236,7 +1241,7 @@ try {
+ 		// ③ 代际检查：任何 await 回来后若已有更新的批次启动，立刻退出（避免旧循环覆盖新 state ✗）
+ 		const stale = () => myGen !== batchGen;
+ 		await appendText(REPORT, "  [批次] total=" + st.total + " done=" + st.done + " guid=" + (st.guid || ensureBatchGuid()) + " 本页 " + now() + "\n");
+-		if (!ready()) {
++		if (!ready() || !ourHeroes().length) {
+ 			const ok = await bootEngine(st, "启动");
+ 			if (!ok) {
+ 				await appendText(REPORT, "❌ 引擎未就绪，放弃。\n" + window.__yomiSnapshot() + "\n");

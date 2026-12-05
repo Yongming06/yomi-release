@@ -1,0 +1,98 @@
+From 1ddaabd9267a17267e9d8d14a53809e7e5d2e361 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 23:02:39 +0800
+Subject: [PATCH 234/350] =?UTF-8?q?fix(damage):=20=E4=BC=A4=E5=AE=B3?=
+ =?UTF-8?q?=E5=BD=92=E4=B8=80=E5=8C=96=E8=BD=BD=E4=BD=93=20+=20=E5=BD=93?=
+ =?UTF-8?q?=E5=A4=B4=E6=A3=92=E5=96=9D=E4=B8=89=E5=80=8D=E5=BD=92=E4=BD=8D?=
+ =?UTF-8?q?=E5=88=B0=E4=B9=98=E9=99=A4=E5=8C=BA=EF=BC=88=E5=88=9B=E4=BD=9C?=
+ =?UTF-8?q?=E8=80=85=E5=8F=A3=E5=BE=84=EF=BC=9A=E5=85=88=E5=8A=A0=E5=87=8F?=
+ =?UTF-8?q?=E5=90=8E=E4=B9=98=E9=99=A4=20/=20=E4=B8=8D=E5=BE=97=E4=B8=BA?=
+ =?UTF-8?q?=E8=B4=9F=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+审计（47 处伤害修正）：同阶段内加减与乘除混装，顺序由注册序决定 ⇒ 不满足「先加减后乘除」；
+引擎 content.ts:12147 只特判 num==0，负数会走正常 damage 分支 ⇒ 不满足「不得为负」。
+
+本片（Patch1+2）：
+1. 新增全局载体 yomi_damage_normalize（card/yomi_pack_sanguo.js）：damageBegin4 + priority 100
+   （引擎按 skill.priority 排序，content.ts:4030-4035）⇒ 排在一切加减/乘除/绝对覆写之后，
+   只把负 num 钳到 0，**不改任何取整**；已注册进 registerSanguoGlobalSkills 名单。
+2. 【当头棒喝】三倍载体 trigger 从 damageBegin1 → damageBegin3（乘除区），
+   保证在【解放】+1（Begin2，加减区）之后执行：杀 1 → +1 = 2 → ×3 = 6。
+   （创作者 2026-11-12 实机：原顺序不定 ⇒ 4 或 6 都可能）
+
+剩余 Patch3/4（把其余 10 处乘除从 Begin1/Begin3 搬到 Begin4、Begin4 内按 priority 排序）另行提交。
+---
+ apps/core/card/yomi_pack_sanguo.js | 36 ++++++++++++++++++++++++++----
+ 1 file changed, 32 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index d4fdd8ed3..0290ad57f 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1220,7 +1220,9 @@ export default {
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+-			trigger: { source: "damageBegin1", player: "useCardAfter" },
++			// 【2026-11-12· 先加减后乘除】三倍属**乘除区** ⇒ 从 damageBegin1 搬到 damageBegin3，
++			//   保证它在【解放】+1（damageBegin2）等加减之后才执行：杀 1 → +1 = 2 → ×3 = 6。
++			trigger: { source: "damageBegin3", player: "useCardAfter" },
+ 			filter(event, player, triggerName) {
+ 				// 【P2 修复 v2】同上：钩子名要看**第 3 个参数**，`event.name` 只会是 "useCard"
+ 				if (triggerName === "useCardAfter") {
+@@ -1244,6 +1246,27 @@ export default {
+ 				delete player.storage.yomi_dangtou_banghe_triple;
+ 			},
+ 		},
++
++		// 伤害归一化（2026-11-12 创作者口径：「伤害不得为负」）
++		//   位置：damageBegin4 + priority 最大 ⇒ 排在所有加减 / 乘除 / 绝对覆写之后。
++		//   只兜底「负数 → 0」，**不改任何取整行为**（未写取整的效果走引擎原做法）。
++		yomi_damage_normalize: {
++			forced: true,
++			charlotte: true,
++			silent: true,
++			popup: false,
++			priority: 100,
++			trigger: { global: "damageBegin4" },
++			filter(event) {
++				return typeof event.num === "number" && event.num < 0 && !event.__yomiNormalized;
++			},
++			async content(event, trigger, player) {
++				// 全局技能会按玩家各触发一次 ⇒ 打标记只归一化一次
++				trigger.__yomiNormalized = true;
++				game.log(player, "【归一化】伤害不能为负：（", trigger.num, "→ 0）");
++				trigger.num = 0;
++			},
++		},
+ 		// ──────────────────────────────────────────────────────────────────────────
+ 		// 曹氏兵法：事不过三（2026-10-29 重做 v12）
+ 		// 卡面：每回合中，当以下效果第四次被发动时，你可取消之，并令本回合不得再发动此类效果：
+@@ -1573,6 +1596,9 @@ export default {
+ 		yomi_dangtou_banghe_bg: "喝",
+ 		yomi_dangtou_banghe_buff: "当头棒喝",
+ 		yomi_dangtou_banghe_buff_info: "你使用的下一张【杀】伤害变为三倍。",
++		// 【2026-11-12】伤害归一化（全局内部载体）——只兜底「伤害不得为负」，不改取整。
++		yomi_damage_normalize: "伤害归一化",
++		yomi_damage_normalize_info: "（内部载体：结算末尾将负数伤害钳到 0，不单独显示说明）",
+ 
+ 		yomi_youka_zhima_bg: "马",
+ 		yomi_youka_zhima_watch: "游卡之马·顶掉",
+@@ -1656,9 +1682,11 @@ function registerSanguoGlobalSkills() {
+ 		"yomi_caoshibingfa_shibuguosan_global",
+ 		// 【2026-11-02 · G5】三军听令：AI 不响应那张「视为的杀」（只封 AI，真人不受影响）
+ 		"yomi_sanjun_tingling_noai",
+-		// ⚠️ 「事不过三」的装备技能**不进本名单**（2026-10-29 v12）：它是装备技能，
+-		//   由卡定义 `skills` 声明式挂载；addGlobalSkill 会按座位重入 → 计数错乱（v9 根因）。
+-	];
++			// ⚠️ 「事不过三」的装备技能**不进本名单**（2026-10-29 v12）：它是装备技能，
++			//   由卡定义 `skills` 声明式挂载；addGlobalSkill 会按座位重入 → 计数错乱（v9 根因）。
++			// 【2026-11-12】伤害归一化（下限 0）：必须真·全局，否则「别人受伤」管不到。
++			"yomi_damage_normalize",
++		];
+ 	for (const name of names) {
+ 		if (!lib.skill || !lib.skill[name]) {
+ 			continue;

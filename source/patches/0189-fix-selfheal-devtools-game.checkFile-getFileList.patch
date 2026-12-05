@@ -1,0 +1,53 @@
+From 4197aa506c020358921c42611e6fc254d9070c77 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 17:45:55 +0800
+Subject: [PATCH 189/350] =?UTF-8?q?fix(selfheal,devtools):=20=E5=B0=B1?=
+ =?UTF-8?q?=E7=BB=AA=E5=88=A4=E6=8D=AE=E8=AF=AF=E7=94=A8=E6=9C=AA=E5=AE=9E?=
+ =?UTF-8?q?=E7=8E=B0=E7=9A=84=E7=B1=BB=E5=AD=97=E6=AE=B5=EF=BC=88game.chec?=
+ =?UTF-8?q?kFile/getFileList=EF=BC=89=E5=AF=BC=E8=87=B4=E5=81=A5=E5=BA=B7?=
+ =?UTF-8?q?=E5=AF=B9=E5=B1=80=E8=A2=AB=E8=AF=AF=E5=88=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 真因：`noname/game/index.js:3196/3236` 只有 `checkFile;` / `getFileList;` 两个**类字段**（无实现），
+  真实 API 是 `game.promises.checkFile`；旧判据要求它们是 function ⇒ 恒 false ⇒ 自愈在健康对局里不停记账、
+  把 `_yomi_errors.log` 刷成"每局都有报错"。
+- 判据改为「引擎模块齐」：`lib.skill && lib.card && game.chooseToUse`。
+- `KNOWN_DIAGNOSTIC` 扩到 `[自愈] / [自动对局] / [强制入场]`：我们自己的诊断行不再被算成我方 bug（不触发 error-skip）。
+
+实测：修复后 100 局批次跑到第 3 局，`_yomi_errors.log` 仍为 0 行。
+---
+ apps/core/_yomi_devtools.js | 2 +-
+ apps/core/_yomi_selfheal.js | 5 ++++-
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 9d829cf09..1064451a6 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -131,7 +131,7 @@ try {
+ 		}
+ 	}
+ 	/** 我们自己用 console.error 打的**诊断日志**（不是报错）：命中前缀且无栈帧/无真错误类型的块，按「诊断」处理 ✓ */
+-	const KNOWN_DIAGNOSTIC = ["[姐头"];
++	const KNOWN_DIAGNOSTIC = ["[姐头", "[自愈]", "[自动对局]", "[强制入场]"];
+ 	/** 「这一行本身是不是错误特征行」：真错误类型，或栈帧行 ✓ */
+ 	const LOOKS_LIKE_ERROR = /错误|TypeError|ReferenceError|SyntaxError|RangeError|Uncaught|Cannot|Error|is not a function/;
+ 	const STACK_FRAME = /^[ \t]+at[ \t]/;
+diff --git a/apps/core/_yomi_selfheal.js b/apps/core/_yomi_selfheal.js
+index 1d35a9b02..9e34f9fc2 100644
+--- a/apps/core/_yomi_selfheal.js
++++ b/apps/core/_yomi_selfheal.js
+@@ -54,7 +54,10 @@ import { lib, game } from "noname";
+ 
+ 	function engineReady() {
+ 		try {
+-			return !!(lib && lib.skill && lib.card && game && typeof game.chooseToUse === "function" && typeof game.getFileList === "function" && typeof game.checkFile === "function");
++			// 【2026-11-02 二次修正】`game.getFileList` / `game.checkFile` 在引擎里只是**未实现的类字段**
++			//   （noname/game/index.js:3196/3236 `checkFile;` `getFileList;`，真实 API 是 game.promises.checkFile）
++			//   ⇒ 旧判据恒为 false，健康对局里也会一直记账刷屏。只认"引擎模块齐"这一条。
++			return !!(lib && lib.skill && lib.card && game && typeof game.chooseToUse === "function");
+ 		} catch (e) {
+ 			return false;
+ 		}

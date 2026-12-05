@@ -1,7 +1,7 @@
 From 41aecc2cb6d2f32e0a9f4f495646d7b9ebf4ef91 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 18:19:54 +0800
-Subject: [PATCH 010/150] =?UTF-8?q?feat(deploy):=20=E5=8A=A0=20cloudflared?=
+Subject: [PATCH 010/350] =?UTF-8?q?feat(deploy):=20=E5=8A=A0=20cloudflared?=
  =?UTF-8?q?-http2.vbs=EF=BC=88=E6=97=A0=E7=AA=97=E5=8F=A3=E5=8C=85?=
  =?UTF-8?q?=E8=A3=85=EF=BC=89+=20.bat=20=E5=A2=9E=E5=8A=A0=20--logfile?=
 MIME-Version: 1.0

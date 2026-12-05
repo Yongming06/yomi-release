@@ -1,0 +1,42 @@
+From 270f3d5adb46e4379daca6cad5eea90df61669e7 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 09:46:43 +0800
+Subject: [PATCH 217/350] =?UTF-8?q?chore(deploy):=20=E6=B8=85=E7=90=86=20d?=
+ =?UTF-8?q?ocker-compose=20=E7=AB=AF=E5=8F=A3=E6=B3=A8=E9=87=8A=E4=B8=8E?=
+ =?UTF-8?q?=20ZeroTier=20=E7=BB=91=E5=AE=9A?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+把 compose 的 ZeroTier 网卡绑定从 172.27.21.134（另一网络）改回
+10.101.165.187（yomi 网络，朋友使用说明的地址），并补齐注释说明
+「为什么用替换而非追加」与两条不得触碰的绑定（127.0.0.1:8089 被
+dev 的 fs 服务占用；8082 不绑 0.0.0.0 以免被 QQ 抢占）。
+
+本提交为既有遗留的单独清理，与自动博弈幕二改动无关（创作者 2026-11-10 指示）。
+仅注释与端口行：无 services/volumes/镜像等结构性变更。
+---
+ deploy/docker-compose.yml | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/deploy/docker-compose.yml b/deploy/docker-compose.yml
+index dd80ca167..458fcdce2 100644
+--- a/deploy/docker-compose.yml
++++ b/deploy/docker-compose.yml
+@@ -24,8 +24,14 @@ services:
+         ports:
+             # 鍙粦銆屽洖鐜?+ ZeroTier 缃戝崱銆嶏細鏈満涓?ZeroTier 缃戠粶鍐呭彲璁块棶锛屽眬鍩熺綉璁块棶涓嶅埌
+             # 鈿狅笍 涓嶈缁?127.0.0.1:8089锛歞ev 鐨?fs 鏈嶅姟锛坧npm dev 鈫?--dirname=../../apps/core锛夎鐢ㄥ畠锛岃鍗犵敤浼氳 dev 娓告垙鍐欎笉浜嗛厤缃?褰曞儚锛圗ROFS锛?026-10-08 瀹炴満鍙戠幇锛?            - "127.0.0.1:8082:8082"
+-            - "172.27.21.134:8089:8089"
+-            - "172.27.21.134:8082:8082"
++            # 2026-11-07 修正：把 172.27.21.134（另一 ZeroTier 网络）换回 yomi 网络 10.101.165.187。
++            #   朋友使用说明里的地址是 http://10.101.165.187:8089 与 ws://10.101.165.187:8082。
++            #   采用「替换」而非「追加」：宿主机 IP 绑定超过 4 条时 Docker Desktop 会报
++            #   failed to bind host port 127.0.0.1:3xxxx/tcp address already in use。
++            #   ⚠ 不要绑 127.0.0.1:8089（dev 的 fs 服务占用，会导致写配置/录像 EROFS）。
++            #   ⚠ 8082 不绑 0.0.0.0（QQ 会抢）。
++            - "10.101.165.187:8089:8089"
++            - "10.101.165.187:8082:8082"
+         volumes:
+             - ../dist:/app/dist:ro
+         environment:

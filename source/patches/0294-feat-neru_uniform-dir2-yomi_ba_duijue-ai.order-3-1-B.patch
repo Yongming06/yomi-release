@@ -1,0 +1,23 @@
+From 8e658bafe070f8ae001a7e31dc97e07fa7f51b3f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 12:28:28 +0800
+Subject: [PATCH 294/350] feat(neru_uniform-dir2): yomi_ba_duijue ai.order 3 ->
+ 1 (B arm, single line)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7dadd383..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5707,7 +5707,7 @@ const skillsBatch03 = {
+ 			player.addSkill("yomi_ba_duijue_sha");
+ 			game.log(player, "与", target, `进入「对决」状态（直到`, player, `的下下下个回合开始）`);
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 1, result: { player: 1 } },
+ 	},
+ 	// 「对决」状态机：出牌阶段结束的决斗、死亡解除、到期解除（含霸气「失去所有霸标记」）
+ 	yomi_ba_duijue_watch: {

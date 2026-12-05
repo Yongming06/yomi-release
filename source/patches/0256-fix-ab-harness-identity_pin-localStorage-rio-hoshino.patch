@@ -1,0 +1,56 @@
+From a7ea2771880562900c1e5ee1957700ee7458784a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 12:26:34 +0800
+Subject: [PATCH 256/350] =?UTF-8?q?fix(ab-harness):=20identity=5Fpin=20?=
+ =?UTF-8?q?=E8=AE=A1=E5=88=92=E8=A1=A8=E6=94=B9=E6=96=87=E4=BB=B6=E4=BC=98?=
+ =?UTF-8?q?=E5=85=88=20=E2=80=94=E2=80=94=20=E6=97=A0=E6=96=87=E4=BB=B6?=
+ =?UTF-8?q?=E6=97=B6=E6=B8=85=20localStorage=20=E6=97=A7=E9=94=AE=EF=BC=88?=
+ =?UTF-8?q?=E5=AE=9E=E6=B5=8B=E6=8D=A2=E5=B0=86=E5=90=8E=E4=BB=8D=E6=8C=89?=
+ =?UTF-8?q?=E4=B8=8A=E4=B8=80=E8=BD=AE=20rio=20=E8=AE=A1=E5=88=92=E9=92=89?=
+ =?UTF-8?q?=E8=BA=AB=E4=BB=BD=EF=BC=8Choshino=2016/16=20=E7=BC=BA=E5=B8=AD?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_identity_pin.js | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/_yomi_identity_pin.js b/apps/core/_yomi_identity_pin.js
+index 79390a952..9d70607d5 100644
+--- a/apps/core/_yomi_identity_pin.js
++++ b/apps/core/_yomi_identity_pin.js
+@@ -460,15 +460,29 @@ import { lib, game, get } from "noname";
+ 	async function adoptPlanFile() {
+ 		const PLAN_FILE = "_yomi_ab_plan.json";
+ 		try {
+-			if (window.localStorage.getItem(KEY_PLAN)) return "localStorage 已有计划表（不覆盖）";
++			// 【2026-11-13 修】不再「localStorage 有键就不覆盖」：旧键会跨批残留（实测：换将后仍按上一轮计划钉身份），
++			//   改为**文件优先** —— 页面目录的 _yomi_ab_plan.json 由 runner 每批重写/删除，是唯一现役真源。
++			const cached = window.localStorage.getItem(KEY_PLAN);
+ 			const t = await readText(PLAN_FILE);
+-			if (!t) return "无 " + PLAN_FILE + "（普通批次：零动作直通）";
++			if (!t) {
++				if (cached) {
++					window.localStorage.removeItem(KEY_PLAN);
++					st.planRaw = null;
++					st.plan = null;
++					return "无 " + PLAN_FILE + " ⇒ 已清空 localStorage 旧计划表（普通批次：零动作直通）";
++				}
++				return "无 " + PLAN_FILE + "（普通批次：零动作直通）";
++			}
+ 			const o = JSON.parse(t);
+ 			if (!o || o.kind !== "ab_plan") return PLAN_FILE + " 不是 ab_plan（忽略）";
++			if (cached === t) return "localStorage 已与 " + PLAN_FILE + " 一致（不重复写，target=" + (o.target || "?") + "）";
+ 			window.localStorage.setItem(KEY_PLAN, t);
+ 			st.planRaw = null;
+ 			st.plan = null;
+-			return "已采纳 " + PLAN_FILE + "（" + (o.games || []).length + " 行，target=" + (o.target || "?") + "）";
++			return (
++				(cached ? "已用 " + PLAN_FILE + " **覆盖旧计划表**" : "已采纳 " + PLAN_FILE) +
++				"（" + (o.games || []).length + " 行，target=" + (o.target || "?") + "）"
++			);
+ 		} catch (e) {
+ 			return "采纳失败（已忽略，不影响对局）：" + ((e && e.message) || e);
+ 		}

@@ -1,7 +1,7 @@
 From 50aa467cef21cb380fcf62e4c583c7b8dbe65b37 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Mon, 26 Oct 2026 10:43:33 +0800
-Subject: [PATCH 137/150] =?UTF-8?q?feat(card-ai):=208=20=E5=BC=A0=E8=A3=85?=
+Subject: [PATCH 137/350] =?UTF-8?q?feat(card-ai):=208=20=E5=BC=A0=E8=A3=85?=
  =?UTF-8?q?=E5=A4=87=E8=A1=A5=20equipValue=E3=80=81=E5=BD=97=E6=98=9F?=
  =?UTF-8?q?=E5=85=81=E8=AE=B8=E8=87=AA=E6=9D=80=E5=BC=8F=E5=87=BB=E6=9D=80?=
  =?UTF-8?q?=E3=80=81=E5=B0=81=E5=8D=B0=E5=8D=A1=E9=80=80=E5=87=BA=E4=BD=93?=

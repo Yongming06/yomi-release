@@ -1,0 +1,24 @@
+From 874eb12ce228351617dc126fb2d857b5de38fbc6 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 04:33:27 +0800
+Subject: [PATCH 281/350] Revert "feat(ab003-azusa-B2): yomi_ba_zuandan
+ ai.result.player 1 -> 2 (B arm, single line)"
+
+This reverts commit e64d60ed3b4aa21b6219d447ce4bb7357177505f.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 3916a5ce9..b7dadd383 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -454,7 +454,7 @@ const skills = {
+ 			if (!targets || !targets.length) return;
+ 			for (let i = 0; i < 2; i++) await player.useCard({ name: "sha" }, targets[0]).set("addCount", false);
+ 		},
+-		ai: { order: 1, result: { player: 2 } },
++		ai: { order: 1, result: { player: 1 } },
+ 	},
+ 	yomi_ba_zuandan2: {
+ 		enable: "phaseUse",

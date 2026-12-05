@@ -1,0 +1,153 @@
+From 6e82ffb806699ed94b897888f5f06cc5b225394f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 5 Nov 2026 10:28:06 +0800
+Subject: [PATCH 213/350] =?UTF-8?q?fix(observability):=20=E4=BF=AE=20runne?=
+ =?UTF-8?q?r=20=E9=94=81=E9=87=8D=E8=BD=BD=E8=87=AA=E9=94=81=20+=20?=
+ =?UTF-8?q?=E9=BB=91=E5=8C=A3=E5=AD=90=E6=8C=89=E5=8F=AF=E8=A7=81=E6=80=A7?=
+ =?UTF-8?q?=E5=88=A4=E5=88=AB=E7=9C=9F=E9=98=BB=E5=A1=9E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+## 1. runner 锁自锁（_yomi_devtools.js）
+事故（2026-11-05 09:55 实录）：某局吃满 240s 上限被中止 → `game.reload()` → 新页 1~2 秒内加载，
+读到的是**自己上一页**留下的 runner 锁（`runnerAlive()` 判活窗口 20s）⇒ 认成「另一标签页在跑」
+⇒ `[落选]` ⇒ 批次从此没人驱动、也不会重试。报告里就是 `[续跑] done=1/20` 紧跟 `[落选]`。
+
+改法：runner id 改为 **sessionStorage 稳定页 id**（`_yomi_page_id`，同标签页重载保留、关页即清）；
+`cur.id === me` 时视为自己的残影，直接接管（只打 console + `window.__yomiRunnerTakeover`，不刷报告）。
+
+## 2. 黑匣子按可见性判别（_yomi_hangtrace.js）
+旧判据「50~75s 当后台节流」漏掉了实测的 42s / 47s 真阻塞。
+改为**按 `document.visibilityState` 判**：
+· visible 时段的大 gap ⇒ `blocked-gap`（主线程同步阻塞 = 真卡死证据）
+· hidden 时段的大 gap ⇒ `throttle-gap`（浏览器后台节流 = 假阳性）
+每条标记新增 `v` 字段（visibilityState），并新增 `vis` 标记记录可见性切换；切换时重置 tick 基线。
+
+验证：两个文件 `node --input-type=module --check` 通过；待实机跑 cards/hero 复验。
+---
+ apps/core/_yomi_devtools.js  | 28 ++++++++++++++++++++++++-
+ apps/core/_yomi_hangtrace.js | 40 +++++++++++++++++++++++++++++-------
+ 2 files changed, 60 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 049f69220..a07edf4d3 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1700,6 +1700,25 @@ try {
+ 	 * 现在改为「领导者选举」：只有拿到锁的页签跑对局，其它页签只打印状态、不碰文件。
+ 	 */
+ 	const RUNNER_KEY = "yomi_auto_runner";
++	/* 【2026-11-05 修·runner 自锁】runner 锁的持有者 id 必须**跨页面重载稳定**：
++	 *   事故：某局吃满 240s 上限被中止 → `game.reload()` → 新页在 1~2 秒内加载，
++	 *   读到的是**自己上一页**留下的锁（ts < 20s 判活窗口）⇒ 认成「另一标签页在跑」⇒ 落选
++	 *   ⇒ 批次从此没人驱动、也不会重试（2026-11-05 09:55 实录：`[续跑]` 紧跟 `[落选]`）。
++	 *   用 sessionStorage 存页 id（同标签页重载保留、关页即清）：自己认自己，直接接管。
++	 */
++	const PAGE_ID_KEY = "_yomi_page_id";
++	function myPageId() {
++		try {
++			let v = sessionStorage.getItem(PAGE_ID_KEY);
++			if (!v) {
++				v = "p" + Math.random().toString(36).slice(2, 10);
++				sessionStorage.setItem(PAGE_ID_KEY, v);
++			}
++			return v;
++		} catch (e) {
++			return "p" + Math.random().toString(36).slice(2, 10);
++		}
++	}
+ 	function runnerAlive() {
+ 		try {
+ 			const j = JSON.parse(localStorage.getItem(RUNNER_KEY) || "null");
+@@ -1709,9 +1728,16 @@ try {
+ 		}
+ 	}
+ 	function runnerClaim() {
+-		const me = Math.random().toString(36).slice(2);
++		const me = myPageId(); // 【2026-11-05 修·自锁】跨重载稳定 ⇒ 自己的残影不会把自己挡在门外
+ 		const cur = runnerAlive();
+ 		if (cur && cur.id !== me) return null;
++		if (cur && cur.id === me) {
++			// 自己的残影（上一页重载前留下的）⇒ 直接接管；只打 console，避免每局刷报告
++			try {
++				console.log("[自动对局] 接管自身残留的 runner 锁（重载竞态，已修）");
++				window.__yomiRunnerTakeover = true;
++			} catch (e) {}
++		}
+ 		const beat = () => {
+ 			try {
+ 				localStorage.setItem(RUNNER_KEY, JSON.stringify({ id: me, ts: Date.now() }));
+diff --git a/apps/core/_yomi_hangtrace.js b/apps/core/_yomi_hangtrace.js
+index c4d7b83f8..772354820 100644
+--- a/apps/core/_yomi_hangtrace.js
++++ b/apps/core/_yomi_hangtrace.js
+@@ -13,8 +13,9 @@
+  * 判读：
+  *   · tail 末尾停在某个 `trig-in` / `sk` ⇒ 那一拍进去就再没出来 = 卡死点
+  *   · `burst-*` = 同一标记 1 秒内 >BURST 次，`x` 里带 `Error().stack` 前三帧（死循环/递归的直接证据）
+- *   · `blocked-gap` = 主线程被同步阻塞的**事后**证据（恢复后才写得出来；彻底卡死时不会有这条）
+- *                 50~75s 的 gap 标 `suspect=throttle`（后台标签节流），别当死循环
++ *   · `blocked-gap` = **visible 时段**的大 gap ⇒ 主线程被同步阻塞（真卡死证据）
++ *   · `throttle-gap` = **hidden 时段**的大 gap ⇒ 浏览器后台节流/冻结，**假阳性**别当卡死
++ *                 每条标记都带 `v`（visibilityState），事后可复核；`vis` 标记记录可见性切换
+  *   · `trig-out` / `use-out` = 出口标记（2026-11-05 补）：**成对出现=正常返回**；
+  *                 tail 末尾停在 `trig:`/`use:` 而没有对应 `-out` ⇒ 就卡在那一层里
+  *
+@@ -108,9 +109,16 @@ function flush(force) {
+ 	}
+ }
+ 
++function visNow() {
++	try {
++		return (typeof document !== "undefined" && document.visibilityState) || "?";
++	} catch (e) {
++		return "?";
++	}
++}
+ function mark(kind, name, extra, force) {
+ 	seq++;
+-	ring.push({ s: seq, t: Date.now(), k: kind, n: String(name == null ? "" : name).slice(0, 48), x: String(extra == null ? "" : extra).slice(0, 170) });
++	ring.push({ s: seq, t: Date.now(), k: kind, n: String(name == null ? "" : name).slice(0, 48), x: String(extra == null ? "" : extra).slice(0, 170), v: visNow() });
+ 	if (ring.length > MAX) ring.splice(0, MAX >> 1);
+ 	flush(!!force);
+ }
+@@ -134,16 +142,34 @@ function burstCheck(kind, name) {
+ 
+ // 主线程阻塞的「事后」证据：正常每 1s 一拍，间隔被拉长说明上一拍期间主线程被同步占死
+ let lastTick = Date.now();
++let lastVis = visNow();
++try {
++	if (typeof document !== "undefined" && document.addEventListener) {
++		document.addEventListener("visibilitychange", () => {
++			const v = visNow();
++			mark("vis", v, "可见性变化（hidden = 浏览器后台，定时器会被降到 1 次/分）", true);
++			lastVis = v;
++			lastTick = Date.now(); // 切换本身不算「阻塞」，重置基线
++		});
++	}
++} catch (e) {}
+ setInterval(() => {
+ 	const now = Date.now();
+ 	const gap = now - lastTick;
+ 	lastTick = now;
++	const v = visNow();
+ 	if (gap > 4000) {
+-		// 50~75s 的间隔几乎只可能是**后台标签节流**（Chrome 后台 setInterval 降到 1 次/分），
+-		//   别把它当死循环（2026-11-05 实测：某页出现过 60 个 ≈60s 的 gap，是真节流不是阻塞）。
+-		const throttle = gap >= 50000 && gap <= 75000;
+-		mark("blocked-gap", gap + "ms", "上一拍期间主线程被同步阻塞" + (throttle ? " suspect=throttle（疑似后台节流，非死循环）" : ""), true);
++		// 【2026-11-05 改】判据从「按 gap 猜档位」改成**按可见性判**：
++		//   页面处于 hidden 时段的大 gap = 浏览器后台节流/冻结（假阳性）；
++		//   页面 visible 时段的大 gap 才是**主线程被同步阻塞**（真卡死证据）。
++		//   旧判据（50~75s 当节流）会漏掉 42s / 47s 这类真实阻塞（实测都出现过）。
++		if (v === "hidden" || lastVis === "hidden") {
++			mark("throttle-gap", gap + "ms", "页面处于 hidden（后台节流/冻结）——**不是**死循环（vis=" + v + "）", true);
++		} else {
++			mark("blocked-gap", gap + "ms", "主线程被同步阻塞（当时 visible，这才是真卡死证据）", true);
++		}
+ 	}
++	lastVis = v;
+ 	flush(true);
+ }, 1000);
+ 

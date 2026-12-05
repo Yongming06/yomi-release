@@ -1,7 +1,7 @@
 From 70a48311c14a9248173ce7bcfaaaa15df3fca936 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:42:16 +0800
-Subject: [PATCH 116/150] fix(BA): jietou v46 - optional hardening
+Subject: [PATCH 116/350] fix(BA): jietou v46 - optional hardening
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 4 ++++

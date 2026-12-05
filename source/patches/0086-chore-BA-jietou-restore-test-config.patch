@@ -1,7 +1,7 @@
 From a7d3b96fb83161397a57b4a062472aaa38a614ee Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 10:48:48 +0800
-Subject: [PATCH 086/150] chore(BA): jietou restore test config
+Subject: [PATCH 086/350] chore(BA): jietou restore test config
 
 ---
  apps/core/_yomi_damage_log.txt            | 1785 +++++++++++++++++++++

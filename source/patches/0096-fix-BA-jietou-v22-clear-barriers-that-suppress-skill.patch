@@ -1,7 +1,7 @@
 From b64d3818a721778dc174e8cba2006e280dba8a23 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 12:46:01 +0800
-Subject: [PATCH 096/150] fix(BA): jietou v22 - clear barriers that suppress
+Subject: [PATCH 096/350] fix(BA): jietou v22 - clear barriers that suppress
  skill buttons
 
 ---

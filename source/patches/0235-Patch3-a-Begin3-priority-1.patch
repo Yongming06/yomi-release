@@ -1,0 +1,66 @@
+From dbef9e433bbddfd935b6dabfa62ff320ecb062db Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 23:13:03 +0800
+Subject: [PATCH 235/350] =?UTF-8?q?Patch3-a:=20=E9=9A=BC=E9=B3=9E/?=
+ =?UTF-8?q?=E7=83=AD=E8=BA=AB=20=E4=B9=98=E9=99=A4=E6=90=AC=E5=88=B0=20Beg?=
+ =?UTF-8?q?in3=EF=BC=88priority=20-1=EF=BC=8C=E6=8E=92=E5=9C=A8=E5=8A=A0?=
+ =?UTF-8?q?=E5=87=8F=E4=B9=8B=E5=90=8E=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 隼鳞(yomi_sunlin_skill)：source 侧记录留在 Begin1，player 侧乘除 → damageBegin3
+- 热身(yomi_reshen_buff)：damageBegin1 → damageBegin3；(num || 1) 改为仅对非数字兜底 ⇒ 0 点伤害不再被膨胀
+- 排序方向核实：gameEvent.ts:424/426/573 均为 sort((a, b) => b.priority - a.priority) 降序，
+  arrangeTrigger(content.ts:4031/4041) 取 usableSkills[0] ⇒ priority 越大越先跑
+  （交接文档「值小者先」方向相反，已按源码核实后改为负 priority）
+---
+ apps/core/card/yomi_pack_core.js | 7 ++++++-
+ apps/core/card/yomi_pack_meme.js | 9 +++++++--
+ 2 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index e30e38dca..d699afd04 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -373,7 +373,12 @@ export default {
+ 		yomi_sunlin_skill: {
+ 			forced: true,
+ 			charlotte: true,
+-			trigger: { source: "damageBegin1", player: "damageBegin1" },
++			// 【Patch3-a · 乘除区】排序证据：gameEvent.ts:424/426/573 全是 `sort((a,b)=>b.priority-a.priority)`（降序），
++			//   arrangeTrigger（content.ts:4031/4041）取 usableSkills[0] ⇒ **priority 越大越先跑**。
++			//   故「乘除」用负 priority 才能排在 priority 0 的「加减」之后（交接文档「值小者先」方向相反，已核实）。
++			priority: -1,
++			// source 侧只记录首次伤害类型（纯观测，仍留在 Begin1）；player 侧是乘除，搬到 Begin3。
++			trigger: { source: "damageBegin1", player: "damageBegin3" },
+ 			filter(event, player) {
+ 				const recorded = sunlinRecorded(player);
+ 				if (event.source === player) {
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 1e386df0c..95f5f4309 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -570,7 +570,10 @@ export default {
+ 			// 【2026-11-02 修】原来是 `source: "damageBegin1"`：一旦伤害"无来源"（如装备【不是我害了你…】
+ 			//   把造成的伤害改为无来源），source 角色根本匹配不上 ⇒ 热身的翻倍彻底失效（实机）。
+ 			//   改为 global 触发，并用"沿父链找回本次用牌者"认定归属，无来源也照样生效。
+-			trigger: { global: "damageBegin1" },
++			// 【Patch3-a · 乘除区】搬到 Begin3：priority 降序排序（gameEvent.ts:424/426/573）⇒ 值大先跑，
++			//   故乘除用负 priority 才能排在 priority 0 的「加减」之后。
++			priority: -1,
++			trigger: { global: "damageBegin3" },
+ 			filter(event, player) {
+ 				const use = event.getParent("useCard");
+ 				// 不要求 event.source 存在（无来源伤害时必须照样生效）；来源若存在则由 content 再判一次
+@@ -580,7 +583,9 @@ export default {
+ 				const source = trigger.source || trigger.player;
+ 				if (source && source !== player) return;
+ 				const ratio = player.storage.yomi_reshen_buff || 2;
+-				trigger.num = (trigger.num || 1) * ratio;
++				// 【Patch3-a】原来写 `(trigger.num || 1)`：搬到 Begin3 后，Begin2 阶段把伤害取消成 0 的情况
++				//   会被 `|| 1` 错当“未设置”而膨胀成 ratio 点。改为只对“非数字”兑底 ⇒ 0 点伤害保持 0（创作者口径②）。
++				trigger.num = (typeof trigger.num === "number" ? trigger.num : 1) * ratio;
+ 				game.log(player, "的伤害因", "#y热身", "变为", trigger.num, "点");
+ 				player.removeSkill("yomi_reshen_buff");
+ 				delete player.storage.yomi_reshen_buff;

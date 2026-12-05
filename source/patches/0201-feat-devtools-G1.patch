@@ -1,0 +1,39 @@
+From 1dda71044b80380cb0662532173aadb13e0caa47 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 13:50:10 +0800
+Subject: [PATCH 201/350] =?UTF-8?q?feat(devtools):=20=E6=95=88=E6=9E=9C?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=E5=89=8D=E7=BC=80=E5=8A=A0=E5=85=A5=E5=AE=A1?=
+ =?UTF-8?q?=E8=AE=A1=E7=99=BD=E5=90=8D=E5=8D=95=EF=BC=88G1=20=E9=85=8D?=
+ =?UTF-8?q?=E5=A5=97=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+G1 给 5 张盯防卡补的【已生效】/【已结算】/【未生效】/【排队】/【结算·】日志，
+若某条只写了"分支名"而没写卡名，isOurTrace 会把它过滤掉、不进 _yomi_event_log.txt。
+现在统一前缀也进白名单 —— 保证"效果是否发生"永远可查。
+
+验证：日志上线后 3 分钟即出现读数（折射 56 次结算 / 换马风波 12 生效 vs 169 空打），
+据此当场发现 G10（换马风波 AI 空打 93%）。
+---
+ apps/core/_yomi_devtools.js | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 40552da9c..dba668e54 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1177,9 +1177,12 @@ try {
+ 		"折射",
+ 	];
+ 	const OUR_TOKENS = OUR_IDS.concat(OUR_NAMES);
++	// 【2026-11-03 G1】白名单加统一效果前缀：G1 给 5 张盯防卡补的日志即使只写"分支名"没写卡名，
++	//   也必须落进审计文件（否则"效果有没有发生"又看不到了）。
++	const OUR_EFFECT_TAGS = ["【已生效】", "【已结算】", "【未生效】", "【排队】", "【结算·"];
+ 	const isOurTrace = text => {
+ 		try {
+-			return /yomi_/.test(text) || OUR_TOKENS.some(k => text.includes(k));
++			return /yomi_/.test(text) || OUR_TOKENS.some(k => text.includes(k)) || OUR_EFFECT_TAGS.some(k => text.includes(k));
+ 		} catch (e) {
+ 			return false;
+ 		}

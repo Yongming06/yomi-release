@@ -1,7 +1,7 @@
 From 7a0d48f5f7e14147aae6fd57ee69b82d4d030400 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sat, 10 Oct 2026 22:03:08 +0800
-Subject: [PATCH 068/150] docs(BA): fix wrong useSkillAfter comment in huanlu
+Subject: [PATCH 068/350] docs(BA): fix wrong useSkillAfter comment in huanlu
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 4 +++-

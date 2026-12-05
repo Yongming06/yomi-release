@@ -1,7 +1,7 @@
 From 20575924279332af34fa2d26a2ae129afb4c97f2 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sat, 10 Oct 2026 22:11:31 +0800
-Subject: [PATCH 069/150] feat(BA batch03): Wakamo/Wakamo-swim 7 skills; fix
+Subject: [PATCH 069/350] feat(BA batch03): Wakamo/Wakamo-swim 7 skills; fix
  step-name checks to use event.triggername (4 skills)
 
 ---

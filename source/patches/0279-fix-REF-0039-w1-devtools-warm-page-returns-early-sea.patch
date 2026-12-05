@@ -1,0 +1,28 @@
+From 5dec4359f8f35f4a3aa0b9b17646dd2768be0725 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 03:52:53 +0800
+Subject: [PATCH 279/350] fix(REF-0039 w1/devtools): warm page returns early
+ (sealed-area exemption item #3)
+
+whitelist item #3 (granted by reviewer 2026-11-14 03:5x).
+- one line before the yomiAuto entry block (inside the IIFE at :49-1856):
+  if (/[?&]yomiWarm=1/.test(location.search)) return;
+  => warm page only preheats the engine, never creates a batch/guid
+- locks/REPORT/batchMain untouched; character/ untouched
+node --check: PASS   diff: +1/-0
+---
+ apps/core/_yomi_devtools.js | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index f4748b83a..ab1a9c354 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1827,6 +1827,7 @@ try {
+ 		return runAsLeader(opts.verbose !== false);
+ 	};
+ 
++	if (/[?&]yomiWarm=1/.test(location.search)) return; // REF-0039 w1: warm page preheats only, never creates a batch
+ 	const m = /[?&]yomiAuto=(\d+)/.exec(location.search);
+ 	const existing = loadState();
+ 	if (m && !(existing && existing.total)) {

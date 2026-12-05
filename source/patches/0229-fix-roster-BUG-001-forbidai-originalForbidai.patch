@@ -1,0 +1,169 @@
+From 492db0ceffc54911c40b563b6a4d067ce60e41f2 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 18:02:51 +0800
+Subject: [PATCH 229/350] =?UTF-8?q?fix(roster):=20BUG-001=20forbidai=20?=
+ =?UTF-8?q?=E6=B1=A1=E6=9F=93=E5=9B=BA=E5=8C=96=E5=BE=AA=E7=8E=AF=E2=80=94?=
+ =?UTF-8?q?=E2=80=94originalForbidai=20=E4=B8=8D=E5=86=8D=E6=8A=8A?=
+ =?UTF-8?q?=E5=BD=93=E5=89=8D=E5=80=BC=E5=BD=93=E5=8E=9F=E5=A7=8B=E5=80=BC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+根因五链 file:line 见 _review/INBOX/BUG-001-RES.md（根仓）：
+- applyPlan 持久化加权值进 IDB；页面重载边界 boot-restore 先消费备份
+- 引擎 IDB 回灌覆盖内存后，旧 fallback 把当前值当原始值写进备份 ⇒ 固化
+- 每批 总→下批 原，棘轮 228→307→334→344→347→348 锁死（53 批全自洽）
+
+修复 7 处：F1 拒绝污染 fallback(≤MAX_BASELINE=50 自举) / F2 无基线跳过加权
+/ F3 备份污染痊愈门 / F4 healIfNeeded 常态痊愈 / F5 restore 防放大。
+验证：node --check + check_syntax 13/13 + 沙盒测试 11/11；实机复验待创作者。
+---
+ apps/core/_yomi_roster_tuning.js | 91 ++++++++++++++++++++++++++++++--
+ 1 file changed, 87 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index 85304f330..fe7ff96bc 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -65,6 +65,9 @@ import { lib, game, get, ui } from "noname";
+ 	const TLOG = "_yomi_test_logs/";
+ 	const SUMMARY = TLOG + "roster.log"; // 一行式摘要（人看）
+ 	const DEFAULT_P = 0.35;
++	// BUG-001 基线上限：引擎健康 forbidai ≈ 2 项（loading.ts:165-180 自动补的 boss/测试标签将）。
++	// 超过 ⇒ 是 applyPlan 经 saveConfig 固化下来的污染值，绝不可当「原始值」。
++	const MAX_BASELINE = 50;
+ 	const TICK_MS = 1000;
+ 
+ 	const state = {
+@@ -393,11 +396,19 @@ import { lib, game, get, ui } from "noname";
+ 	/* --------------------------------------------------- forbidai 备份/恢复 */
+ 	function originalForbidai() {
+ 		const b = readJSON(KEY_BACKUP);
+-		if (b && Array.isArray(b.list)) return b.list.slice(0);
++		if (b && Array.isArray(b.list)) {
++			// 备份本身超过健康基线上限 ⇒ 历史固化的污染值，拒用（BUG-001）
++			if (b.list.length > MAX_BASELINE) return null;
++			return b.list.slice(0);
++		}
++		// ★ BUG-001 修复：无备份时**绝不再**把「当前 lib.config.forbidai」当原始值——
++		//   旧写法把上批 applyPlan 固化的污染值当成"引擎基线"，逐批棘轮到 348。
++		//   只有当前值本身像健康基线（≤ MAX_BASELINE）时才采信（保留首启自举能力）。
+ 		try {
+-			return (lib.config.forbidai || []).slice(0);
++			const cur = (lib.config.forbidai || []).slice(0);
++			return cur.length > MAX_BASELINE ? null : cur;
+ 		} catch (e) {
+-			return [];
++			return null;
+ 		}
+ 	}
+ 	/** 当前可用武将池的大小（0 = 武将库还没填好，绝不能在此刻抽样） */
+@@ -427,6 +438,25 @@ import { lib, game, get, ui } from "noname";
+ 	function restore(reason) {
+ 		const b = readJSON(KEY_BACKUP);
+ 		if (!b || !Array.isArray(b.list)) return false;
++		// ★ BUG-001 痊愈：备份本身是历史固化的污染值 → 拒绝按它恢复，直接复位为空基线
++		if (b.list.length > MAX_BASELINE) {
++			writeJSON(KEY_BACKUP, null);
++			writeJSON(KEY_SAMPLE, null);
++			try {
++				lib.config.forbidai = [];
++			} catch (e) {}
++			try {
++				game.saveConfig("forbidai", []);
++			} catch (e) {}
++			const msg0 =
++				"[将池] ⚠ BUG-001 痊愈：备份即污染值（" + b.list.length + " 项 > 基线上限 " + MAX_BASELINE +
++				"）→ 拒绝恢复，已复位为空基线（引擎加载会自动补回 boss/测试标签将）原因：" + reason;
++			log(msg0);
++			appendSummary(msg0 + "  t=" + new Date().toISOString());
++			state.warnings.push(msg0);
++			state.restored++;
++			return true;
++		}
+ 		// ★ 先摘备份再干活：后面任何一步抛错都不会让它变成「每秒重试一次」的死循环
+ 		writeJSON(KEY_BACKUP, null);
+ 		let cur = [];
+@@ -436,7 +466,12 @@ import { lib, game, get, ui } from "noname";
+ 		// 能识别「本轮我们自己加的」就只并入用户新增项；抽样记录缺失（localStorage 被清/换浏览器）时
+ 		// 无法区分，**按备份精确恢复** —— 宁可少恢复一次用户手改，也不能把我们那几百项禁用永久留在配置里。
+ 		const plan = readJSON(KEY_SAMPLE);
+-		const known = !!(plan && Array.isArray(plan.banned));
++		// ★ BUG-001 防放大：只有当 KEY_SAMPLE 确实对应**本页实际应用过的批次**时才并入"用户新增"，
++		//   否则旧批次的抽样记录会把上批的 banOthers 全部并进"原始值"（棘轮放大器）。
++		const known = !!(
++			plan && Array.isArray(plan.banned) && state.applied &&
++			String(state.applied.t0) === String(plan.t0)
++		);
+ 		const ourBans = new Set(known ? plan.banned : []);
+ 		const extra = known ? cur.filter(x => !ourBans.has(x)) : [];
+ 		const merged = Array.from(new Set(b.list.concat(extra))).sort();
+@@ -458,6 +493,42 @@ import { lib, game, get, ui } from "noname";
+ 		return true;
+ 	}
+ 
++	/** BUG-001 痊愈：把被固化循环污染的 forbidai（含备份）复位为空基线。
++	 *  只在「武将库已装载 + 非跑批态」时判一次；复位后引擎加载会自动补回 boss/测试标签将（loading.ts:165-180）。 */
++	function healIfNeeded() {
++		if (state.healed) return;
++		let chars = 0;
++		try {
++			chars = Object.keys(lib.character || {}).length;
++		} catch (e) {}
++		if (!chars) return; // 引擎还没装载完，此刻的 forbidai 不可信，下个 tick 再判
++		state.healed = true;
++		let cur = [];
++		try {
++			cur = (lib.config.forbidai || []).slice(0);
++		} catch (e) {
++			return;
++		}
++		const b = readJSON(KEY_BACKUP);
++		const curPolluted = Array.isArray(cur) && cur.length > MAX_BASELINE;
++		const backupPolluted = !!(b && Array.isArray(b.list) && b.list.length > MAX_BASELINE);
++		if (!curPolluted && !backupPolluted) return;
++		writeJSON(KEY_BACKUP, null);
++		writeJSON(KEY_SAMPLE, null);
++		try {
++			lib.config.forbidai = [];
++		} catch (e) {}
++		try {
++			game.saveConfig("forbidai", []);
++		} catch (e) {}
++		const msg1 =
++			"[将池] ⚠ BUG-001 痊愈：forbidai 已被固化（当前 " + cur.length + " 项 / 备份 " +
++			(b && b.list ? b.list.length : 0) + " 项，上限 " + MAX_BASELINE + "）→ 复位为空基线并清备份";
++		log(msg1);
++		appendSummary(msg1 + "  t=" + new Date().toISOString());
++		state.warnings.push(msg1);
++	}
++
+ 	/* ------------------------------------------------------------- 抽样 */
+ 	async function computePlan(original) {
+ 		const st = batch() || {};
+@@ -605,6 +676,17 @@ import { lib, game, get, ui } from "noname";
+ 				return false;
+ 			}
+ 			const original = originalForbidai();
++			if (!Array.isArray(original)) {
++				// ★ BUG-001 修复：无基线（无备份/备份污染/当前值超限）→ 本批跳过加权，
++				//   绝不落备份、绝不把污染值当原始值（宁可无加权也不固化）
++				if (state.noBaseLogged !== t0) {
++					state.noBaseLogged = t0;
++					const msg2 = "[将池] 无 forbidai 基线（备份缺失或已污染）→ 本批跳过加权（防固化循环）";
++					log(msg2);
++					appendSummary(msg2 + "  t=" + new Date().toISOString());
++				}
++				return false;
++			}
+ 			plan = await computePlan(original);
+ 			if (!plan.counts.all) return false; // 兜底：空计划绝不落盘
+ 			// ★ 备份只在此刻建：此刻的 forbidai 才是「引擎自己的基线」
+@@ -1182,6 +1264,7 @@ import { lib, game, get, ui } from "noname";
+ 			if (!active) {
+ 				await flushLedger(); // P1-A：批次结束后补记缺失局号（无并发窗口）
+ 				maybeRestore("批次结束/中止");
++				healIfNeeded(); // BUG-001：非跑批态下发现固化污染 → 痊愈复位
+ 				return;
+ 			}
+ 			await applyIfNeeded();

@@ -1,0 +1,126 @@
+From e41d3df251e414511bba54305a105892ef79e313 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 00:01:21 +0800
+Subject: [PATCH 179/350] =?UTF-8?q?fix(card-ai):=20=E7=83=AD=E8=BA=AB?=
+ =?UTF-8?q?=E5=8F=AA=E5=AF=B9=E4=BC=A4=E5=AE=B3=E7=89=8C=E5=BC=80=E7=AA=97?=
+ =?UTF-8?q?=EF=BC=9B=E6=AC=A2=E6=84=89=E4=B9=98=E5=8C=BA=E5=A4=9A=E7=9B=AE?=
+ =?UTF-8?q?=E6=A0=87=E5=85=A8=E6=94=BE=E5=A4=A7+=E5=88=B0=E6=9C=9F?=
+ =?UTF-8?q?=E6=B8=85=E7=90=86=EF=BC=9B=E7=AC=91=E9=9D=A2=E8=99=8E=E6=8C=89?=
+ =?UTF-8?q?=E6=96=B9=E6=A1=88A=E5=8F=AA=E8=A1=A5=E4=B8=A4=E5=90=8D?=
+ =?UTF-8?q?=E7=9B=AE=E6=A0=87(=E4=B8=8D=E5=86=8D=E9=87=8D=E8=B7=91?=
+ =?UTF-8?q?=E6=95=B4=E5=BC=A0=E7=89=8C/=E8=A7=A6=E5=8F=91=E6=97=A0?=
+ =?UTF-8?q?=E6=87=88=E5=B4=A9=E6=BA=83)=E3=80=81=E5=80=99=E9=80=89?=
+ =?UTF-8?q?=E6=B1=A0=E6=94=B9=E4=B8=BA=E8=AF=A5=E7=89=8C=E5=85=A8=E9=83=A8?=
+ =?UTF-8?q?=E7=9B=AE=E6=A0=87?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js     | 42 ++++++++++++++++------------
+ apps/core/card/yomi_pack_reactive.js | 14 ++++++++--
+ 2 files changed, 35 insertions(+), 21 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 805403b6f..28e0065f6 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -81,21 +81,23 @@ async function yomiXmhExtraResolve(holder, card, cards, trigger, chosen) {
+ 	if (!info || typeof info.content !== "function") {
+ 		return; // 引擎内置字符串 content（极少见）不补跑，避免跑错
+ 	}
++	// 【2026-11-01 · 创作者裁定「方案 A」】不再复用卡的 content 重跑整张牌：
++	//   旧实现在 useCardAfter 里重建 `card.name` 事件并重放 content，会再次拉起【无懈可击】窗口，
++	//   实机报错 `standard.js:4470 Cannot read properties of undefined (reading 'includes')`（_wuxie 内），
++	//   而且万箭/南蛮这类多目标牌会出现「只能对一个人结算」。
++	//   现在：只对**选中的两名角色各补一次效果**，不重建用牌事件、不开无懈窗口。
++	//   · 伤害类牌（杀 / 决斗 / 南蛮 / 万箭 …）⇒ 各补 1 点同源伤害；
++	//   · 其它类型（桃园回复 / 五谷摸牌 / 铁索横置 …）⇒ 只记日志，不猜语义（避免又造出引擎级怪 bug）。
+ 	const runOne = async targets => {
+-		const evt = game.createEvent(card.name);
+-		evt.setContent(info.content);
+-		evt.targets = targets;
+-		evt.target = targets.length === 1 ? targets[0] : undefined;
+-		evt.card = card;
+-		evt.cards = cards || [];
+-		evt.player = holder;
+-		evt.num = 0;
+-		evt.type = "card";
+-		evt.skill = trigger && trigger.skill;
+-		evt.multitarget = info.multitarget;
+-		evt.preResult = trigger && trigger.preResult;
+-		evt.baseDamage = trigger && trigger.baseDamage;
+-		await evt;
++		const target = targets && targets[0];
++		if (!target || !target.isAlive() || !holder || !holder.isAlive()) {
++			return;
++		}
++		if (get.tag(card, "damage")) {
++			await target.damage(1, holder, get.nature(card) || undefined);
++		} else {
++			game.log(holder, "的", card, "对", target, "的额外结算未实现（非伤害类，按方案 A 只提示）");
++		}
+ 	};
+ 	if (info.multitarget) {
+ 		await runOne(list);
+@@ -489,6 +491,10 @@ export default {
+ 					if (!trigger.card || !(trigger.targets || []).length) {
+ 						return;
+ 					}
++					// 【2026-11-01 修回归】只对**会造成伤害的牌**开窗；否则顺拆/兵粮/桃园这类非伤害牌也会弹「是否使用热身」（实机）
++					if (!get.tag(trigger.card, "damage")) {
++						return;
++					}
+ 					trigger.__yomiReshen = { damaged: false, ratio: 2 };
+ 					return;
+ 				}
+@@ -630,10 +636,10 @@ export default {
+ 				//   现在的候选池 = 所有「至少有一个等价同伴」的目标；玩家选 2 名，
+ 				//   由 `yomiXmhExtraResolve()` 在**这次用牌结算完之后**（useCardAfter）
+ 				//   对他们各补一次该牌的 content（等价于引擎 step12 的逐目标结算）。
+-				const pool = Object.keys(groups)
+-					.map(key => groups[key])
+-					.filter(list => list.length >= 2)
+-					.flat();
++				// 【2026-11-01 修「隔一个才能选一个」】旧候选池只收"状态指纹完全相同"的组，
++				//   万箭/南蛮下几乎凑不满 2 人，且分组是按指纹而非按牌。
++				//   现在直接取**这张牌的全部存活目标**（同一张多目标牌的目标本来就"完全等价"）。
++				const pool = targets.filter(t => t && t.isAlive());
+ 				if (pool.length < 2) return;
+ 				holder.storage.yomi_xiaomianhu_window = true;
+ 				let chosen = [];
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 20eda6c5f..7524b37c1 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -1229,6 +1229,11 @@ export default {
+ 			charlotte: true,
+ 			popup: false,
+ 			silent: true,
++			// 【2026-11-01】技能到期/被摘掉时清掉乘区残留（否则下次欢愉挂上后第一张牌就误判"牌A已存在"）
++			onremove(player) {
++				delete player.storage.yomi_huanyu_zone;
++				delete player.storage.yomi_huanyu_card;
++			},
+ 			// 【2026-11-01 · R11/R12】生效期改写手牌使用顺序：
+ 			//   伤害牌压后（先攒乘区，否则乘区吃不到）、基本牌尽量不打（打一张扣一次乘区）、
+ 			//   非伤害锦囊提前（每张都在加乘区）。走引擎 aiOrder checkMod
+@@ -1298,12 +1303,15 @@ export default {
+ 				}
+ 				// ★ damageBegin2：伤害数值**已全部计算完成、还没实际打上** —— 此刻把乘区乘上去
+ 				const zone = player.storage.yomi_huanyu_zone || 1;
++				// 【探针 2026-11-01】记录乘区与结算前后数值，用于定位「算了没乘上」
++				console.log("[探针-欢愉-结算] " + JSON.stringify({ zone, before: trigger.num, card: get.name(trigger.card) }));
+ 				if (zone > 1) {
+ 					trigger.num = trigger.num * zone;
+ 				}
+-				delete player.storage.yomi_huanyu_zone;
+-				delete player.storage.yomi_huanyu_card;
+-				player.removeSkill("yomi_huanyu_xiaodian_buff");
++				console.log("[探针-欢愉-结算后] " + JSON.stringify({ zone, after: trigger.num }));
++				// 【2026-11-01 修缺陷】以前在这里立刻清乘区+摘技能 ⇒ **南蛮/万箭只放大第一个目标**。
++				//   改为：乘区保留，本张「牌A」的**每个**伤害事件都放大；
++				//   清理交给下一次 useCard（已存在「牌A已结算，新牌 ⇒ 摘技能」的分支）。
+ 			},
+ 		},
+ 	},

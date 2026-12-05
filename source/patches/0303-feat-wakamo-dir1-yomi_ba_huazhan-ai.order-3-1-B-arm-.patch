@@ -1,0 +1,23 @@
+From ca75bcb49ecdb873798ffcc88710d6f540746c39 Mon Sep 17 00:00:00 2001
+From: review <review@local>
+Date: Sat, 14 Nov 2026 18:01:40 +0800
+Subject: [PATCH 303/350] feat(wakamo-dir1): yomi_ba_huazhan ai.order 3 -> 1 (B
+ arm, single line)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index acd0f7dcd..7488865ef 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5423,7 +5423,7 @@ const skillsBatch03 = {
+ 			target.setMark("yomi_ba_xu", Math.min(5, target.countMark("yomi_ba_xu") + 1));
+ 			game.log(player, "发动【花占】给予", target, `一个「蓄」标记（${target.countMark("yomi_ba_xu")}/5）`);
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 1, result: { player: 1 } },
+ 	},
+ 	// 「蓄」标记的载体（挂到持有者身上，只为显示；逻辑在【蓄积】）
+ 	yomi_ba_xu: {

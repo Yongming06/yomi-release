@@ -1,0 +1,23 @@
+From ef5439adda72b92f677ff572459d0d432158f035 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 10:32:12 +0800
+Subject: [PATCH 290/350] feat(hoshino_atk-dir2): yomi_ba_jishe
+ ai.result.player 1 -> 0 (B arm, single line)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7dadd383..307aa3e8a 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -296,7 +296,7 @@ const skills = {
+ 				await player.useCard({ name: "sha" }, target).set("addCount", false);
+ 			}
+ 		},
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 1, result: { player: 0 } },
+ 	},
+ 
+ 	// —— 星野（临战）防御：掩体 / 护板 / 降防 ——

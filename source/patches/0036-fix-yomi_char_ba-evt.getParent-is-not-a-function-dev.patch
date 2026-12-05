@@ -1,7 +1,7 @@
 From 9a7524bbd0af40c9599ad725e124cd7b0ceaf867 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Thu, 8 Oct 2026 22:08:03 +0800
-Subject: [PATCH 036/150] =?UTF-8?q?fix:=20yomi=5Fchar=5Fba=20=E4=B8=89?=
+Subject: [PATCH 036/350] =?UTF-8?q?fix:=20yomi=5Fchar=5Fba=20=E4=B8=89?=
  =?UTF-8?q?=E4=B8=AA=E7=88=B6=E4=BA=8B=E4=BB=B6=E9=81=8D=E5=8E=86=E8=BE=85?=
  =?UTF-8?q?=E5=8A=A9=E5=87=BD=E6=95=B0=E5=8A=A0=E5=85=A5=E5=8F=A3=E9=98=B2?=
  =?UTF-8?q?=E5=BE=A1=EF=BC=88=E4=BF=AE=E5=AE=9E=E6=9C=BA=20evt.getParent?=

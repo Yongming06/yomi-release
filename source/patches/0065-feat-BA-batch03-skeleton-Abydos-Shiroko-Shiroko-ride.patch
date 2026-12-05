@@ -1,7 +1,7 @@
 From 90bb01c801fad9a174415cc0d3709e0427b8d5de Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sat, 10 Oct 2026 21:23:02 +0800
-Subject: [PATCH 065/150] feat(BA batch03): skeleton + Abydos
+Subject: [PATCH 065/350] feat(BA batch03): skeleton + Abydos
  Shiroko/Shiroko-ride 4 skills; add hyakkiyako group and batch03 avatars
 
 ---

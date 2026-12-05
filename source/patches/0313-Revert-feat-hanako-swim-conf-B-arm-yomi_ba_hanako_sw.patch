@@ -1,0 +1,29 @@
+From d7595d7f760198429e3eb87b7fb1b9f223d784b1 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 00:11:46 +0800
+Subject: [PATCH 313/350] =?UTF-8?q?Revert=20"feat(hanako-swim=20conf=20B-a?=
+ =?UTF-8?q?rm):=20=E8=8A=B1=E5=AD=90(=E6=B3=B3=E8=A3=85)(yomi=5Fba=5Fhanak?=
+ =?UTF-8?q?o=5Fswim)=C2=B7=E5=96=B7=E6=B0=B4(yomi=5Fba=5Fpenshui)=20ai.ord?=
+ =?UTF-8?q?er=202=20->=203"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 09c41fb6ab9a121a156bc65c6d085efdfd4ec995.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c5b4e56a2..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3261,7 +3261,7 @@ const skillsBatch02 = {
+ 			player.addTempSkill("yomi_ba_penshui_extra", { player: "phaseUseEnd" });
+ 			game.log(player, "失去了五个「水」标记，【喷水】可额外发动一次");
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 2, result: { player: 1 } },
+ 	},
+ 	yomi_ba_penshui_extra: {
+ 		sub: true,

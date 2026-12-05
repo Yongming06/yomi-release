@@ -1,7 +1,7 @@
 From 51224bafe7b2b2500e791df9bcf5471060c01651 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 16:11:53 +0800
-Subject: [PATCH 120/150] fix(BA): jietou v50 per review
+Subject: [PATCH 120/350] fix(BA): jietou v50 per review
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 10 ++++++++--

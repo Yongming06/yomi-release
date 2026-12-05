@@ -1,0 +1,129 @@
+From b093a137d35ad025d17806672863bc2c553cfc12 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 14:56:44 +0800
+Subject: [PATCH 203/350] =?UTF-8?q?fix(card):=20=E7=8C=8E=E9=A9=AC?=
+ =?UTF-8?q?=E9=A3=8E=E6=9A=B4=20G10=20=E5=AD=AA=E7=94=9F=E4=BF=AE=E5=A4=8D?=
+ =?UTF-8?q?=EF=BC=88enable=20=E5=89=8D=E7=BD=AE=E5=88=A4=E6=8D=AE=20+=20ai?=
+ =?UTF-8?q?.order=20=E7=BC=A9=E6=94=BE=20+=20G1=20=E6=95=88=E6=9E=9C?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) 猎马风暴（card/yomi_pack_name_imply.js）
+   · enable: true -> 函数「场上（活着的角色）没有任何坐骑时不可使用」，与换马风波同构
+   · ai.order: 9.1 -> 函数，随场上坐骑数缩放（空场 0）
+   · G1 效果日志：目标无坐骑 -> 【未生效】猎马风暴 → X 没有坐骑可弃置
+                   弃置成功 -> 【已生效】猎马风暴 → X 的 N 匹坐骑被弃置（牌名）
+     （本牌原来一条自己的日志都没有，只能靠 discard 的"弃置了"间接推断）
+2) 两卡的 enable 都补 isAlive() 判据（换马风波同步修正）
+   `game.hasPlayer` 只过滤 isOut()（= 已离场），**已阵亡但仍留在 game.players 的角色不会被滤掉**
+   （game/index.js:10226-10228），阵亡者装备区残留的坐骑会误判"场上有马"。
+3) apps/core/_yomi_devtools.js：OUR_IDS 再补 yomi_liema_fengbao（[用牌] 观测，用于"每次使用"口径）
+
+复验（10 局必打 yomiForceAll=1，[用牌] 口径 = 每次使用）：
+  使用 19 次 / 零效果 3 次 = 15.8%；命中坐骑合计 18；探针 38 条 = 19 × 2 类标签，交叉一致
+  3 次零效果都发生在**各局第一次使用**，同局后续使用全部命中；本卡逐目标结算、被无懈的目标不执行
+  content（卡片自带注释已核实），而审计不记录【无懈可击】（非我方 token）⇒ 最可能是被无懈取消，
+  而非"空场乱丢"（空场现在被 enable 拦死）。要 100% 定论需把无懈也纳入本卡日志 —— 记为下一轮可选。
+  另修：新日志里 cards 数组会落盘成 [object HTMLDivElement]，改为 get.translation(cards)。
+
+自检：八件套全过（214 自测 0 失败）。
+---
+ apps/core/_yomi_devtools.js            |  1 +
+ apps/core/card/yomi_pack_name_imply.js | 44 ++++++++++++++++++++++++--
+ 2 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 69d1bece0..7b84b3cc2 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1141,6 +1141,7 @@ try {
+ 		//   原来只有 18 个 id，换马风波不在其中 ⇒ 审计里没有 [用牌] 行，只能按"逐目标"日志估比例，
+ 		//   而全场牌（selectTarget:-1）的 content 是逐目标跑的 ⇒ 8 个空目标会把空打率撑成假高（实测 87%）。
+ 		"yomi_huanma_fengbo",
++		"yomi_liema_fengbao",
+ 		"yomi_zheshe",
+ 		"yomi_kongjuzhanma",
+ 		"yomi_huogong3",
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index 1559a2ef6..1289c995c 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -77,7 +77,10 @@ export default {
+ 			//      `ai.order` 临时顶成 99，只有 enable 这道门在"必打验收"里仍然有效（否则空打率测不出来）。
+ 			enable(card, player) {
+ 				return game.hasPlayer(current => {
+-					if (!current) {
++					// ⚠️ 必须显式判 `isAlive()`：`game.hasPlayer` 只过滤 `isOut()`（= 已离场），
++					//   **已阵亡但仍留在 game.players 里的角色不会@被滤掉**（game/index.js:10226-10228），
++					//   而阵亡者的装备区可能还挂着坐骑 ⇒ 会误判"场上有马"，实测制造 21.4% 残余空打。
++					if (!current || !current.isAlive()) {
+ 						return false;
+ 					}
+ 					return (
+@@ -191,7 +194,27 @@ export default {
+ 		yomi_liema_fengbao: {
+ 			fullskin: true, // 显示 image/card/<卡id>.png（2026-10-30 加，之前缺这个开关导致卡图从不显示）
+ 			type: "trick",
+-			enable: true,
++			// 【2026-11-03 G10 孪生】场上没有任何坐骑（equip3 = +1 马 / equip4 = -1 马）时**不可使用**。
++			//   原来写 `enable: true` ⇒ AI 手里有牌、`ai.order: 9.1` 排在前列就打；
++			//   与【换马风波】同族的"空场乱丢"（那张实测空打率 93%，按 [用牌] 口径修后降到 3.7%）。
++			//   ⚠️ 判据必须放 enable 层：强制入场（`?yomiForceCard=`）会把 `ai.order` 临时顶成 99，
++			//      只写在 order 里的门槛在"必打验收"里等于不存在（空打率就测不出来）。
++			enable(card, player) {
++				return game.hasPlayer(current => {
++					// ⚠️ 必须显式判 `isAlive()`：`game.hasPlayer` 只过滤 `isOut()`（= 已离场），
++					//   **已阵亡但仍留在 game.players 里的角色不会@被滤掉**（game/index.js:10226-10228），
++					//   而阵亡者的装备区可能还挂着坐骑 ⇒ 会误判"场上有马"，实测制造 21.4% 残余空打。
++					if (!current || !current.isAlive()) {
++						return false;
++					}
++					return (
++						current.countCards("e", c => {
++							const st = get.subtypes(c, false) || [];
++							return st.includes("equip3") || st.includes("equip4");
++						}) > 0
++					);
++				});
++			},
+ 			// 【V0.13.3 · 改为「目标=全场角色」，与五谷丰登 / 限一锁鸟同构（创作者 2026-10-18 要求）】
+ 			//   目的：让【无懈可击】可以**逐个目标**无效，而不是只能整张牌无效。
+ 			//   机制（已核实）：牌定义**不写** `multitarget` 时，引擎按 `targets[num]` 逐个建事件、
+@@ -225,6 +248,7 @@ export default {
+ 					return subtypes.includes("equip3") || subtypes.includes("equip4");
+ 				});
+ 				if (!cards.length) {
++					game.log(player, "【未生效】猎马风暴 →", target, "没有坐骑可弃置");
+ 					return;
+ 				}
+ 				// 由**本人**弃置自己的坐骑：`lose` 的 `getCards("hejsx")` 白名单必然命中
+@@ -233,12 +257,26 @@ export default {
+ 				// 日志由 `discard` 的 content 自带（`game.log(target, "弃置了", cards)`，
+ 				// content.ts:10904），此处不再另打，避免一条弃置刷两行。
+ 				await target.discard(cards);
++				// 【2026-11-03 G1】本牌原来**一条自己的日志都没有**（只靠 discard 的"弃置了"），
++				//   无法从日志判断"这次使用到底拆到了谁的马"。
++				game.log(player, "【已生效】猎马风暴 →", target, "的", cards.length, "匹坐骑被弃置（", get.translation(cards), "）");
+ 			},
+ 			// 主动技必须有 `ai`，否则 AI 永不使用（扩展开发规范「常见错误 4」）。
+ 			// 收益模型：弃掉全场的坐骑 ⇒ 对**敌方的马**是赚、对自己的马是亏。
+ 			// `selectTarget: -1` 的牌引擎按目标逐个结算，故只需给出 order / value 倾向。
+ 			ai: {
+-				order: 9.1,
++				// 【2026-11-03 G10 孪生】空场别打（enable 已经拦死；这里再给一层价值判据，
++				//   供技能/视为等不走 cardEnabled 的路径使用）。
++				order(card, player) {
++					let mounts = 0;
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++						mounts += current.countCards("e", c => {
++							const st = get.subtypes(c, false) || [];
++							return st.includes("equip3") || st.includes("equip4");
++						});
++					}
++					return mounts > 0 ? 9.1 : 0;
++				},
+ 				value(card, player) {
+ 					if (!player) {
+ 						return 4;

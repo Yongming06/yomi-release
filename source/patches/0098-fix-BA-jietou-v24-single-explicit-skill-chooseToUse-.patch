@@ -1,7 +1,7 @@
 From 64737af82e2d6c75006859d7bf85b0b27ce4fd3a Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 13:11:42 +0800
-Subject: [PATCH 098/150] fix(BA): jietou v24 - single explicit-skill
+Subject: [PATCH 098/350] fix(BA): jietou v24 - single explicit-skill
  chooseToUse carrying the skill's own selection fields
 
 ---

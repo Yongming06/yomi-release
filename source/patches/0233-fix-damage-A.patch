@@ -1,0 +1,162 @@
+From 19d98923afb81c567df94872f13025287fe64ce0 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 22:44:49 +0800
+Subject: [PATCH 233/350] =?UTF-8?q?fix(damage):=20=E5=BA=94=E5=AF=B9?=
+ =?UTF-8?q?=E5=87=8F=E4=BC=A4/=E4=B8=89=E5=80=8D/=E5=90=B8=E8=A1=80=20?=
+ =?UTF-8?q?=E5=9C=A8=E3=80=90=E8=A7=A3=E6=94=BE=E3=80=91=E4=B8=8B=E9=9D=99?=
+ =?UTF-8?q?=E9=BB=98=E5=A4=B1=E6=95=88=EF=BC=88=E6=96=B9=E6=A1=88=20A?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+症状（创作者实机）：爱丽丝（临战）用【杀】打陈到，日志说「【已生效】吓退 → 该伤害减半」，
+结算却是 2 点（应为 (1+1)/2 向下取整 = 1 点）。
+
+根因：伤害乘区靠 event.card 认牌，而【解放】在 damageBegin1 把 event.card 删掉
+（表征「视为技能伤害」，character/yomi_char_ba/skill.js:2113）⇒ 后续判据恒为假：
+- yomi_respond_damage.filter（card/yomi_pack_reactive.js:947）→ 吓退/等价交换/泡沫幻影减半不执行
+- yomi_respond_damage.content 的 findIndex（:961）→ 即便 filter 放行也消费不到
+- yomi_huanyu 乘区（:1289）、yomi_vampire_buff 吸血（:1098）同样失效
+- 当头棒喝三倍载体的 filter（card/yomi_pack_sanguo.js:1227）同样失效
+日志在出牌窗口打、结算在伤害窗口取，中间被断电 ⇒ 说了不生效、也不报错。
+
+修法（方案 A）：解放删 card 前留痕 trigger.yomi_orig_card = trigger.card，
+上述 5 处判据改为 (event.card || event.yomi_orig_card)，并在消费未命中时补
+game.log「【未匹配】应对减伤没找到对应的牌」，杜绝静默失效。
+解放「视为技能伤害」语义不变（其它只看 event.card 的判定——护甲/藤甲等——依旧看不到牌）。
+---
+ apps/core/card/yomi_pack_reactive.js      | 40 ++++++++++++++++++-----
+ apps/core/card/yomi_pack_sanguo.js        |  6 +++-
+ apps/core/character/yomi_char_ba/skill.js |  6 ++++
+ 3 files changed, 42 insertions(+), 10 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 588e46616..f5ac9b420 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -191,8 +191,10 @@ async function respondUse(player, card) {
+ 	//   （虚拟卡名统一为「应对」，但保留花色、不带点数）。
+ 	//   ⚠️ 别再拿它当「真牌被搬走」的原因：复查逐行追踪引擎后确认
+ 	//   {name,suit,isCard:true} 与 {name,suit} 在「会不会动玩家真实牌」上等价。
+-	const vcard = { name: "yomi_respond", isCard: true, suit: get.suit(card) };
+-	// 【探针 2026-11-01】挂上真卡引用，供 _yomi_devtools.js 的卡牌 AI 探针统计（不影响任何结算）
++	const vcard = { name: "yomi_respond", isCard: true, suit: get.suit(card) };
++
++	// 【探针 2026-11-01】挂上真卡引用，供 _yomi_devtools.js 的卡牌 AI 探针统计（不影响任何结算）
++
+ 	vcard._yomiReal = card;
+ 	const useEvent = player.useCard(vcard, player, false);
+ 	await useEvent;
+@@ -258,7 +260,7 @@ export function respondModifyDamage(player, useEvent, fn) {
+ 	}
+ 	player.storage.yomi_respond_mods.push({ card: useEvent.card, source: useEvent.player, useId: useEvent.id, fn });
+ 	player.addSkill("yomi_respond_damage");
+-	// 【2026-11-01 · 方案 E · 只影响 AI】本次伤害减半后必然为 0（原 1 点、来源无加伤）时，
++	// 【2026-11-01 · 方案 E · 只影响 AI】本次伤害减半后必然为 0（原 1 点、来源无加伤）时，
+ 	//   ⚠️ 属性杀不额外加伤（雷杀/火杀仍是 1 点），不能被排除；只有【酒】与 damageBonus 才加伤。
+ 	//   给持有者挂一个 AI 专用载体：AI 不会为 0 点伤害白打【闪】。
+ 	//   ⚠️ 人类玩家（player.isUnderControl() 为真）在该载体里直接放行 ⇒ 完全不受影响。
+@@ -661,8 +663,10 @@ export default {
+ 				//      不带点数（number）—— 其他人只能"按花色猜"，无法用"花色+点数"锁定身份。
+ 				// ★ 同 respondUse：保留 isCard: true（日志显示花色 + 触发 isCard 类「使用锦囊时」技能）；
+ 				//   复查确认它与「动玩家真实牌」无关，详见 respondUse 上方注释。
+-				const vcard = { name: "yomi_aomi", isCard: true, suit: get.suit(card) };
+-				// 【探针 2026-11-01】同上：记录暗置的是哪张真卡
++				const vcard = { name: "yomi_aomi", isCard: true, suit: get.suit(card) };
++
++				// 【探针 2026-11-01】同上：记录暗置的是哪张真卡
++
+ 				vcard._yomiReal = card;
+ 				const useEvent = player.useCard(vcard, player, false);
+ 				await useEvent;
+@@ -936,7 +940,12 @@ export default {
+ 				if (event.name === "useCardAfter") {
+ 					return mods.some(mod => mod.useId === event.id);
+ 				}
+-				return mods.some(mod => mod.card === event.card && mod.source === event.source);
++				// 【2026-11-12 · 方案 A】判据兼容 `yomi_orig_card`：
++				//   临战爱丽丝的【解放】在 damageBegin1 把 `event.card` 删掉（视为技能伤害），
++				//   本判据若只看 `event.card` 则恒为 false ⇒ 减半静默失效（实机：2 点应为 1 点）。
++				//   解放现已把原牌存进 `yomi_orig_card`，这里优先识破它。
++				const cardOf = evt => evt.card || evt.yomi_orig_card;
++				return mods.some(mod => mod.card === cardOf(event) && mod.source === event.source);
+ 			},
+ 			async content(event, trigger, player) {
+ 				let mods = player.storage.yomi_respond_mods || [];
+@@ -949,9 +958,15 @@ export default {
+ 						player.removeSkill("yomi_respond_halve_ai");
+ 					}
+ 				} else {
+-					const idx = mods.findIndex(mod => mod.card === trigger.card && mod.source === trigger.source);
++					// 【2026-11-12 · 方案 A】消费侧同样要识破 `yomi_orig_card`：
++					//   filter 放行后若这里仍只认 `trigger.card`，findIndex 依旧 -1 ⇒ 减半照样不执行。
++					const dmgCard = trigger.card || trigger.yomi_orig_card;
++					const idx = mods.findIndex(mod => mod.card === dmgCard && mod.source === trigger.source);
+ 					if (idx >= 0) {
+ 						mods.splice(idx, 1)[0].fn(trigger);
++					} else {
++						// 静默失效护标（铁律：关键路径失败必须玩家可见）
++						game.log(player, "【未匹配】应对减伤没找到对应的牌，本次修正未生效");
+ 					}
+ 				}
+ 				if (mods.length) {
+@@ -1080,7 +1095,10 @@ export default {
+ 				if (event.name === "useCard") {
+ 					return !!player.storage.yomi_vampire_pending && !!get.tag(event.card, "damage");
+ 				}
+-				return !!player.storage.yomi_vampire_card && event.card === player.storage.yomi_vampire_card;
++				// 【2026-11-12 · 方案 A】兼容 yomi_orig_card（【解放】在 damageBegin1 删了 card）
++				return (
++					!!player.storage.yomi_vampire_card && (event.card || event.yomi_orig_card) === player.storage.yomi_vampire_card
++				);
+ 			},
+ 			async content(event, trigger, player) {
+ 				if (trigger.name === "useCard") {
+@@ -1277,7 +1295,11 @@ export default {
+ 					const use = event.getParent("useCard");
+ 					if (!use || use.player !== player) return false;
+ 					// 只修正「被记录的那张牌A」造成的伤害
+-					return !!player.storage.yomi_huanyu_card && event.card === player.storage.yomi_huanyu_card;
++					// 【2026-11-12 · 方案 A】兼容 yomi_orig_card（【解放】会删 event.card）
++					return (
++						!!player.storage.yomi_huanyu_card &&
++						(player.storage.yomi_huanyu_card === (event.card || event.yomi_orig_card))
++					);
+ 				}
+ 				return true;
+ 			},
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 6e31e1e1f..d4fdd8ed3 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1227,7 +1227,11 @@ export default {
+ 					// 这张【杀】结算完毕（无论是否造成伤害），加成窗口即告结束
+ 					return !!event.card && get.name(event.card) === "sha";
+ 				}
+-				return !!player.storage.yomi_dangtou_banghe_triple && !!event.card && get.name(event.card) === "sha";
++				// 【2026-11-12 · 方案 A】兼容 `yomi_orig_card`：
++				//   damageBegin1 上【解放】（同事件、同 source）已把 event.card 删掉，
++				//   只认 event.card 就会因触发顺序而随机丢掉三倍（静默失效）。
++				const c = event.card || event.yomi_orig_card;
++				return !!player.storage.yomi_dangtou_banghe_triple && !!c && get.name(c) === "sha";
+ 			},
+ 			async content(event, trigger, player) {
+ 				if (event.triggername === "useCardAfter") {
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 752319788..7eff54dfa 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2110,6 +2110,12 @@ const skillsBatch02 = {
+ 				// ① 视为技能伤害：清掉**牌来源 card**（护甲/藤甲等按「牌造成的伤害」判定的效果不再适用）
+ 				//    注意只删 card、保留 cards —— 寒冰剑/麒麟弓等武器效果会读 cards，删了会静默失效（复查 low）
+ 				if (trigger.card) {
++					// ★ 2026-11-12 → 方案 A：删 card 前**留痕**。应对类伤害修正（`yomi_pack_reactive.js`
++					//   的 `yomi_respond_damage`，在 damageBegin4 结算）靠 `event.card` 认牌；
++					//   这里一删它恒为 undefined ⇒ 【吓退】【等价交换】【泡沫幻影】的减半与
++					//   【当头棒喝】的三倍全部**静默失效**（实机案：爱丽丝的杀 2 点，应为 1 点）。
++					//   ⇒ 保留原牌引用供乘区判据识破（只动 card，cards 照旧保留）。
++					trigger.yomi_orig_card = trigger.card;
+ 					delete trigger.card;
+ 					game.log(player, "的【解放】使此伤害视为技能伤害");
+ 				}

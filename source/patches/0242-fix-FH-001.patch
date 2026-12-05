@@ -1,0 +1,105 @@
+From 6403771a9a70dcbbecd810e55f1e3fcefe68398b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 02:28:16 +0800
+Subject: [PATCH 242/350] =?UTF-8?q?fix(=E7=83=AD=E8=BA=AB):=20=E8=A1=A5?=
+ =?UTF-8?q?=E5=9B=9E=E5=8D=A1=E9=9D=A2=E5=90=8E=E5=8D=8A=E6=AE=B5=E3=80=8C?=
+ =?UTF-8?q?=E5=93=8D=E5=BA=94=E7=89=8C=E4=B8=BA=E6=97=A0=E6=87=88=E5=8F=AF?=
+ =?UTF-8?q?=E5=87=BB=20=E2=86=92=20=E4=BC=A4=E5=AE=B3=E4=B8=89=E5=80=8D?=
+ =?UTF-8?q?=E3=80=8D=EF=BC=88FH-001=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+症状（创作者实机 2026-11-13 02:22）：【热身】打出后日志恒为「令本回合下一张伤害牌的伤害变为 2 倍」，
+三倍分支从不发动。
+
+根因（file:line）：
+1. card/yomi_pack_meme.js:487 —— `trigger.__yomiReshen = { damaged: false, ratio: 2 }`，倍率**写死 2**；
+   全包 grep `ratio: 3` / `wuxiekeji` = 0 命中，即三倍分支根本没有代码。
+2. card/yomi_pack_meme.js:528-530 —— 注释仍宣称「③ 响应牌 name === "wuxiekeji" → 倍率 3」，
+   但该判据挂在 `cardResponded` 上，而引擎没有这个事件（2026-11-01 已整体重写为「用牌事件自记」），
+   重写时把三倍分支一并丢了。
+3. card/yomi_pack_rock_kingdom_world.js:782 —— 卡 content 读 `player.storage.yomi_reshen_ratio || 2`
+   ⇒ 恒 2，日志自然打「变为 2 倍」。
+与 Patch3-a 的 Begin1→Begin3 搬迁无关（倍率的决定不涉及任何 damage 阶段）。
+
+修法：
+- `yomi_reshen_watch` 的 trigger 增加引擎真实事件 `eventNeutralized`（官方先例 character/newjiang/skill.js:4622）；
+- content 的 ③ 段改为双入口：`useCardAfter` 或 `eventNeutralized`，靠 `__yomiReshen` 标记互斥（谁先到谁消费，
+  被无懈的牌不会再走 damage/useCardAfter）；
+- 来自 `eventNeutralized` 时 `seen.ratio = 3` + 玩家可见日志；
+- 更新过时注释、给 `ratio: 2` 补出处说明。
+
+验证：node --check ✓、quick_gates ✓、十一件套 11/11 ✓。
+待实机：用热身 → 自己的牌被【无懈可击】无效 → 窗口 → 打伤害牌应 ×3（日志「倍率提升为 3 倍」+「变为 3 倍」）。
+跑批只能证「无报错、不回归」，三倍效果以创作者实机复测为准。
+---
+ apps/core/card/yomi_pack_meme.js | 27 ++++++++++++++++++++-------
+ 1 file changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 95f5f4309..6d7636ea1 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -264,10 +264,12 @@ export default {
+ 		},
+ 
+ 		// 热身的观察者：常驻判定「你使用的牌被响应且未造成伤害」。
+-		// 判据（等效）：① `useCardAfter` 中你出了一张指定了目标的牌 → 打开待响应窗口；
+-		//              ② `cardResponded` 中响应者是别人（≠你） → 视为你的牌被响应；
+-		//              ③ 响应牌 name === "wuxiekeji"（无懈可击） → 倍率 3，否则 2。
+-		// 这是等效降级：引擎未提供「响应是否造成伤害」的集中判据，故以「有响应者」代替。
++		// 判据（2026-11-01 重写后的现状，实际代码在本技能 content 里）：
++		//   ① `useCard`：你出的是一张带目标、且 `get.tag(card, "damage")` 的牌 ⇒ 在**用牌事件自身**打标
++		//      `trigger.__yomiReshen = { damaged: false, ratio: 2 }`（不依赖任何响应钩子）；
++		//   ② `damageAfter`（source=你）⇒ 打 `damaged = true`；
++		//   ③ `useCardAfter`（未受伤）⇒ 开窗口；【FH-001】再加 `eventNeutralized` 入口：
++		//      被【无懈可击】无效时倍率抬到 3（卡面后半段，旧版卡Responded 方案废弃时一并丢失）。
+ 		// 神行太保陶商之马 · 判定取消目标（装备技能，必发）
+ 		// 死亡是凉爽的夏夜 · 濒死窗口（全局入口；卡定义 global:[…] 注册）
+ 		// ⚠️ 手册 §8.1：global 型技能的 content 会按「当前玩家数」各跑一次 ⇒
+@@ -480,7 +482,10 @@ export default {
+ 			//     · `useCardAfter`（player=自己）⇒ 本次结算收尾时一次性结论：被响应 + 没有伤害 = 开窗口。
+ 			// 【2026-11-01 第三版】实机探针证明 `respond` 钩子在引擎里不收不到（只看到 useCardAfter 触发），
+ 			//   所以彻底改为「用牌事件对象自记」：useCard 打标 → damageAfter 标伤害 → useCardAfter 判定。
+-			trigger: { player: ["useCard", "useCardAfter"], source: "damageAfter" },
++			// 【FH-001 · 2026-11-13】加 `eventNeutralized`（官方先例：character/newjiang/skill.js:4622）：
++			//   卡面后半段「若响应牌为[无懈可击]，改为伤害变为三倍」此前**没有任何代码实现**（ratio 恒为 2）。
++			//   被【无懈可击】无效的牌不会再产生伤害，只能靠「被无效」这个引擎真实事件补上 3 倍分支。
++			trigger: { player: ["useCard", "useCardAfter", "eventNeutralized"], source: "damageAfter" },
+ 			async content(event, trigger, player) {
+ 				// 【一次性 debug 探针】只统计「本观察者是否真被引擎触发过」，不改任何行为 ✓
+ 				try {
+@@ -503,6 +508,7 @@ export default {
+ 					if (!get.tag(trigger.card, "damage")) {
+ 						return;
+ 					}
++					// ratio 默认 2；被【无懈可击】无效时在 ③ eventNeutralized 分支改成 3
+ 					trigger.__yomiReshen = { damaged: false, ratio: 2 };
+ 					return;
+ 				}
+@@ -514,8 +520,10 @@ export default {
+ 					}
+ 					return;
+ 				}
+-				// ③ 结算完毕：有目标 + 未造成伤害 ⇒ 开窗口
+-				if (tn !== "useCardAfter") {
++				// ③ 结算完毕（或被【无懈可击】无效）⇒ 开窗口
++				//   FH-001：把 `eventNeutralized` 作为第二个入口 —— 被无懈的牌不会再走 damage / useCardAfter，
++				//   此前的三倍分支就是因此彻底丢失；两个入口靠 `__yomiReshen` 标记互斥（谁先到谁消费）。
++				if (tn !== "useCardAfter" && tn !== "eventNeutralized") {
+ 					return;
+ 				}
+ 				const seen = trigger.__yomiReshen;
+@@ -526,6 +534,11 @@ export default {
+ 				if (seen.damaged) {
+ 					return;
+ 				}
++				// 卡面后半段：响应牌为【无懈可击】⇒ 倍率 3（原实现完全缺失，恒为 2）
++				if (tn === "eventNeutralized") {
++					seen.ratio = 3;
++					game.log(player, "【已生效】热身 → 响应牌为【无懈可击】，倍率提升为 3 倍");
++				}
+ 				if (trigger.card && get.name(trigger.card) === "yomi_reshen") {
+ 					return;
+ 				}

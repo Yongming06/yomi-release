@@ -1,7 +1,7 @@
 From 0397c79300e2bd30f1965e3eff697f7ce91f9a9b Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 12:01:49 +0800
-Subject: [PATCH 092/150] fix(BA): shim key list add filterOk
+Subject: [PATCH 092/350] fix(BA): shim key list add filterOk
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 3 ++-

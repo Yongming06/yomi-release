@@ -1,0 +1,233 @@
+From d3c7a038f8d698dd1708e4e2187fdbfe765079ee Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 19:32:24 +0800
+Subject: [PATCH 208/350] =?UTF-8?q?G9=20=E6=94=B6=E5=AE=98=EF=BC=9A?=
+ =?UTF-8?q?=E6=88=98=E9=A9=AC=E9=93=BE=E4=B8=89=E4=BF=AE=EF=BC=88=E2=91=A1?=
+ =?UTF-8?q?=E9=98=B5=E4=BA=A1=E5=AE=88=E5=8D=AB=20/=20=E2=91=A0=E5=B9=BB?=
+ =?UTF-8?q?=E5=BD=B1=E7=99=BB=E8=AE=B0=20/=20=E2=91=A2=E4=BD=9C=E5=BA=9F?=
+ =?UTF-8?q?=E5=88=A4=E6=8D=AE=EF=BC=89+=20isAlive=20=E7=B3=BB=E7=BB=9F?=
+ =?UTF-8?q?=E6=80=A7=E6=8E=92=E9=9B=B7=EF=BC=8816=20=E5=A4=84=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+② 阵亡守卫：!player.isAlive 改成 !player.isAlive()。isAlive 是方法（player.js:13051），
+   旧写法是对函数取反 ⇒ 恒为假 ⇒ 阵亡守卫从未生效（3/8 例失败是「玩家已阵亡却照样回装」）
+① 幻影登记：onLose 排除「本牌自己装进装备区」的那次 lose。player.equip() 内部就是
+   lose(type:"equip")（content.ts:1059），而白名单把 "equip" 当作「被顶替 ⇒ 触发」
+   ⇒ 每次装备恐惧战马都会登记一次幻影亡语（5/8 例失败根因）
+③ 作废判据按实体牌比对：getCards("e") 返回的可能是 VCard 包装，includes(real) 恒为假 ⇒ 判据失效
+
+④ 全库 isAlive 当属性用统一补括号（16 处）：crossover×3 / name_imply×10 / three_golden×2 / yugioh×2
+   其中 8 处 game.filterPlayer(p => p && p.isAlive) 此前不会滤掉已阵亡者（与 G11 同源）
+
+selfcheck 八件套全过（214 自测 0 失败）；残留自检 grep 已零命中
+---
+ apps/core/card/yomi_pack_crossover.js    | 13 +++++++++----
+ apps/core/card/yomi_pack_hearthstone.js  | 10 ++++++++++
+ apps/core/card/yomi_pack_name_imply.js   | 20 ++++++++++----------
+ apps/core/card/yomi_pack_three_golden.js |  4 ++--
+ apps/core/card/yomi_pack_yugioh.js       |  4 ++--
+ 5 files changed, 33 insertions(+), 18 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 63c779f2b..81c6f0a75 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -999,7 +999,9 @@ export default {
+ 					game.log(player, "的恐惧战马亡语作废：登记信息丢失（未记录牌）");
+ 					return;
+ 				}
+-				if (!player.isAlive || player.isOut()) {
++				// 【2026-11-03 G9 ②】`isAlive` 是**方法**（player.js:13051），旧写法 `!player.isAlive` 是对函数取反
++				//   ⇒ **恒为假** ⇒ 这道阵亡守卫从来没生效过（实测 3/8 例失败是「玩家已阵亡却照样回装」）。
++				if (!player.isAlive() || player.isOut()) {
+ 					game.log(card, "的亡语作废：", player, "已阵亡或离场，无法重新装备");
+ 					player.storage.yomi_kongjuzhanma_card = null;
+ 					return;
+@@ -1019,7 +1021,10 @@ export default {
+ 				//   · `card.cards?.[0]`：装备区条目可能是包装牌（VCard），实体牌在 `.cards` 里。
+ 				const real = card.cards?.[0] || card;
+ 				// 【2026-11-03 lead 修 · K2】这张牌已经在本方装备区 ⇒ 本次登记作废（多份同名牌时避免重复顶替）
+-				if (real && player.getCards("e").includes(real)) {
++				// 【2026-11-03 G9 ③】比对必须按**实体牌**：`getCards("e")` 返回的可能是 VCard 包装，
++				//   直接 `includes(real)` 会**恒为假** ⇒ 作废判据失效 ⇒ 幻影登记照样走完 equip 流程（实测 5/8 例）。
++				const yomiInEquip = !!real && player.getCards("e").some(c => c === real || (Array.isArray(c.cards) && c.cards[0] === real));
++				if (yomiInEquip) {
+ 					game.log(real, "【未生效】恐惧战马·该次亡语登记作废（这张牌已在本方装备区）");
+ 					return;
+ 				}
+@@ -1393,7 +1398,7 @@ export default {
+ 				//   （"phaseDraw" / "phaseUse" …）由引擎写在 `phase` 事件上
+ 				//   （content.ts:4866-4869），draw 事件的父链会经过它。
+ 				const drawer = event.player;
+-				if (!drawer || !drawer.isAlive) {
++				if (!drawer || !drawer.isAlive()) {  // 【2026-11-03 ④】补括号
+ 					return false;
+ 				}
+ 				// ── 路径区分 ──
+@@ -1504,7 +1509,7 @@ export default {
+ 					//   无懈可击可在结算时**针对其中某一个**，使其个人不受影响。
+ 					//   逐目标无懈由引擎管线负责（`content.ts:10153-10190` 的 `_triggerTo`，
+ 					//   被无懈者进 `event.excluded`，`:10332` 逐目标结算时跳过）。
+-					const allTargets = game.filterPlayer(p => p && p.isAlive);
++					const allTargets = game.filterPlayer(p => p && p.isAlive());
+ 					if (!allTargets || !allTargets.length) {
+ 						continue;
+ 					}
+diff --git a/apps/core/card/yomi_pack_hearthstone.js b/apps/core/card/yomi_pack_hearthstone.js
+index a1979351f..6611352a7 100644
+--- a/apps/core/card/yomi_pack_hearthstone.js
++++ b/apps/core/card/yomi_pack_hearthstone.js
+@@ -95,6 +95,16 @@ export default {
+ 					game.log(card, "被拿走/其它（" + loseType + "）⇒ 不触发亡语（恐惧战马）");
+ 					return;
+ 				}
++				// 【2026-11-03 G9 ①】排除「本牌自己装进装备区」的那一次 lose：
++				//   `player.equip()` 内部**就是** `owner.lose(cards, ui.special).set("type", "equip")`
++				//   （content.ts:1059），而上面白名单把 `"equip"` 当作「被顶替 ⇒ 触发」
++				//   ⇒ **每次把恐惧战马装备上去都会登记一次幻影亡语**（实测 5/8 例失败的根因）。
++				//   判据：这次 lose 的祖先 equip 事件的 `card` 就是本牌自己 ⇒ 不是「被顶替」，是「自己装上去」。
++				const yomiEquipEvt = event.getParent("equip");
++				const yomiEquipCard = yomiEquipEvt && yomiEquipEvt.card;
++				if (yomiEquipCard && (yomiEquipCard.cards?.[0] || yomiEquipCard) === (card.cards?.[0] || card)) {
++					return;
++				}
+ 				// 【2026-11-03 lead 修 · K3/K4】登记：单槽 → **队列**。
+ 				//   旧实现 `yomi_kongjuzhanma_card` 是单槽 ⇒ 同一回合丢两匹马时后登记的覆盖先登记的，
+ 				//   先登记那张**永远不结算**。实测（10 局必打验收）：370 次登记里 **201 次一条结算日志都没有**。
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index 4f985f901..f290f44c0 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -98,12 +98,12 @@ export default {
+ 			recastable: true,
+ 			selectTarget: -1,
+ 			filterTarget(card, player, target) {
+-				return target && target.isAlive;
++				return target && target.isAlive(); // 【2026-11-03 ④】补括号
+ 			},
+ 			async content(event, trigger, player) {
+ 				// 逐目标各跑一次：只处理本次结算的那一个角色（被无懈者不执行 content）。
+ 				const target = event.target;
+-				if (!target || !target.isAlive) {
++				if (!target || !target.isAlive()) {  // 【2026-11-03 ④】补括号
+ 					return;
+ 				}
+ 				// 坐骑判据与猎马风暴统一为 `get.subtypes(card, false)`：
+@@ -132,7 +132,7 @@ export default {
+ 				//   供技能/视为等不走 cardEnabled 的路径使用）。
+ 				order(card, player) {
+ 					let mounts = 0;
+-					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive())) {
+ 						mounts += current.countCards("e", c => {
+ 							const st = get.subtypes(c, false) || [];
+ 							return st.includes("equip3") || st.includes("equip4");
+@@ -146,7 +146,7 @@ export default {
+ 					}
+ 					// 基准 4：敌方坐骑越多越赚（换掉它），我方坐骑越多越亏（自己也得弃）
+ 					let score = 4;
+-					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive())) {
+ 						const n = current.countCards("e", c => {
+ 							const st = get.subtypes(c, false) || [];
+ 							return st.includes("equip3") || st.includes("equip4");
+@@ -161,7 +161,7 @@ export default {
+ 				result: {
+ 					player(player) {
+ 						let score = 0;
+-						for (const current of game.filterPlayer(p => p && p.isAlive)) {
++						for (const current of game.filterPlayer(p => p && p.isAlive())) {
+ 							const mounts = current.getCards("e", card => {
+ 								const subtypes = get.subtypes(card, false) || [];
+ 								return subtypes.includes("equip3") || subtypes.includes("equip4");
+@@ -232,7 +232,7 @@ export default {
+ 			//        其 content 首行就是 `const { target } = event;`）。
+ 			selectTarget: -1,
+ 			filterTarget(card, player, target) {
+-				return target && target.isAlive;
++				return target && target.isAlive(); // 【2026-11-03 ④】补括号
+ 			},
+ 			async content(event, trigger, player) {
+ 				// ⚠️ 非 multitarget 的牌会被**逐目标各跑一次 content**：
+@@ -240,7 +240,7 @@ export default {
+ 				//      next.target  = targets[num]  // ← 本次结算的那一个人
+ 				//    被无懈者不执行 content ⇒ 只会处理到"真正生效的那些角色"。
+ 				const target = event.target;
+-				if (!target || !target.isAlive) {
++				if (!target || !target.isAlive()) {  // 【2026-11-03 ④】补括号
+ 					return;
+ 				}
+ 				// 判据用 `get.subtypes(card, false)` 是否含 `equip3`/`equip4`（+1 马 / -1 马）：
+@@ -273,7 +273,7 @@ export default {
+ 				//   供技能/视为等不走 cardEnabled 的路径使用）。
+ 				order(card, player) {
+ 					let mounts = 0;
+-					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive())) {
+ 						mounts += current.countCards("e", c => {
+ 							const st = get.subtypes(c, false) || [];
+ 							return st.includes("equip3") || st.includes("equip4");
+@@ -287,7 +287,7 @@ export default {
+ 					}
+ 					// 基准 4：纯拆牌（无摸牌补偿）=> 对敌方坐骑的权重比【换马风波】更高
+ 					let score = 4;
+-					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive())) {
+ 						const n = current.countCards("e", c => {
+ 							const st = get.subtypes(c, false) || [];
+ 							return st.includes("equip3") || st.includes("equip4");
+@@ -303,7 +303,7 @@ export default {
+ 				result: {
+ 					player(player) {
+ 						let score = 0;
+-						for (const current of game.filterPlayer(p => p && p.isAlive)) {
++						for (const current of game.filterPlayer(p => p && p.isAlive())) {
+ 							if (!current.countCards("e", card => {
+ 								const subtypes = get.subtypes(card, false) || [];
+ 								return subtypes.includes("equip3") || subtypes.includes("equip4");
+diff --git a/apps/core/card/yomi_pack_three_golden.js b/apps/core/card/yomi_pack_three_golden.js
+index 37f945e69..18acc3ecf 100644
+--- a/apps/core/card/yomi_pack_three_golden.js
++++ b/apps/core/card/yomi_pack_three_golden.js
+@@ -140,7 +140,7 @@ export default {
+ 			async content(event, trigger, player) {
+ 				// 逐目标各跑一次：只处理本次结算的那一个角色（被无懈者不执行 content）。
+ 				const target = event.target;
+-				if (!target || !target.isAlive) {
++				if (!target || !target.isAlive()) {  // 【2026-11-03 ④】补括号
+ 					return;
+ 				}
+ 				// 名单由 contentBefore 预先算好（存在使用者身上）；兜底空数组（全员回 1 点）
+@@ -168,7 +168,7 @@ export default {
+ 					}
+ 					// 基准 2（全员满血时几乎无用）：友方残血最多回 2 加分，敌方残血也会回 1 扣分
+ 					let score = 2;
+-					for (const current of game.filterPlayer(cur => cur && cur.isAlive)) {
++					for (const current of game.filterPlayer(cur => cur && cur.isAlive())) {
+ 						const depth = Math.max(0, current.maxHp - current.hp);
+ 						if (!depth) {
+ 							continue;
+diff --git a/apps/core/card/yomi_pack_yugioh.js b/apps/core/card/yomi_pack_yugioh.js
+index 0c8a8000e..88e4a426d 100644
+--- a/apps/core/card/yomi_pack_yugioh.js
++++ b/apps/core/card/yomi_pack_yugioh.js
+@@ -227,7 +227,7 @@ export default {
+ 			//   ⚠️ 去掉 notarget 后必须能选到目标，否则 content 不执行
+ 			//      （`content.ts:10329` `if (targets.length == 0 && !info.notarget) return;`）。
+ 			filterTarget(card, player, target) {
+-				return target && target.isAlive;
++				return target && target.isAlive(); // 【2026-11-03 ④】补括号
+ 			},
+ 			enable(card, player) {
+ 				// 【2026-10-17 A 方案】本卡不再由玩家主动打出，只走观察器弹窗路径。
+@@ -249,7 +249,7 @@ export default {
+ 				//   ⇒ 故此处只处理 `event.target`，并**累加**到全局名单。
+ 				//      若每次覆盖，名单只会剩最后一个目标。
+ 				const cur = event.target;
+-				if (!cur || !cur.isAlive) {
++				if (!cur || !cur.isAlive()) {  // 【2026-11-03 ④】补括号
+ 					game.log(player, "【未生效】限一锁鸟 → 目标已阵亡/离场，不加入名单");
+ 					return;
+ 				}

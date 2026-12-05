@@ -1,0 +1,288 @@
+From d92d1c263bfd665fb09415472fad689ceccbf6dd Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 19 Nov 2026 12:26:59 +0800
+Subject: [PATCH 348/350] =?UTF-8?q?fix(yomi):=20reload=20=E5=90=8E?=
+ =?UTF-8?q?=E5=8A=A0=E8=BD=BD=E5=A4=B1=E8=B4=A5=E6=81=A2=E5=A4=8D=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20entry.ts=20=E6=8D=95=E8=8E=B7=20Event=20?=
+ =?UTF-8?q?=E5=BD=92=E5=9B=A0=20+=20=E8=87=AA=E5=8A=A8=E5=8C=96=E5=9C=BA?=
+ =?UTF-8?q?=E6=99=AF=E9=99=90=E6=AC=A1=E9=87=8D=E8=BD=BD=EF=BC=9Bdevtools?=
+ =?UTF-8?q?=20=E8=90=BD=20=5Fyomi=5Floadfail.txt?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+lead L2 授权（2026-11-19）。两项均不改游戏机制/平衡/限参：
+
+entry.ts（真断链点）：原 catch(e) 只 alert，e 常为 Event（无 stack）⇒ 日志只剩 [object Event]，
+  新页半截 ⇒ runner 30s 无 START ⇒ stalled ×2 ⇒ fuse。新增：
+  · 捕获阶段 error/unhandledrejection 记录器（资源错误不冒泡，须 capture）
+  · yomiDescribeError：Event 时输出 type/target/src/readyState（一次定位失败资源）
+  · 失败写 localStorage 环形缓冲 _yomi_loadfail_ring（reload 后仍可查）
+  · 仅当「自动化批次进行中」(URL yomiAuto= 或 _yomi_auto_batch 未跑完) 才限次自愈：
+    sessionStorage 计数 上限 3 次，boot 成功后清零；普通玩家场景行为与旧版逐字一致（只弹窗）。
+  · alert / console.error 一律保留 —— 不遮蔽真错误。
+
+_yomi_devtools.js:258：capture 阶段 error 钩 → _yomi_loadfail.txt（res=tag src= ready= + chain + state），
+  只记录不干预。
+---
+ apps/core/_yomi_devtools.js |  39 +++++++
+ apps/core/noname/entry.ts   | 202 ++++++++++++++++++++++++------------
+ 2 files changed, 175 insertions(+), 66 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index cc218cb66..334f0f9a5 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -247,6 +247,45 @@ try {
+ 		});
+ 	} catch (e) {}
+ 
++	/* ---------- 加载失败取证（2026-11-19 接续席 · reload 链断点） ----------
++	 * 现象：续跑→下一局开局 game.reload() → 新页 entry.ts 的 catch 弹
++	 *   「《无名杀》加载内容失败 … 错误信息: [object Event]」⇒ 驱动链断，报告零增长。
++	 * 盲点：entry.ts catch 只 console.error(e)（e=Event 无 stack）⇒ _yomi_errors.log 只留一行
++	 *   「[object Event]」，看不出是哪个资源失败的。
++	 * 本钩子只**记录**不干预：捕获阶段监听 error（含资源 error，不冒泡但可捕获），
++	 *   把 tag/url/readyState/事件链/进度 落 _yomi_loadfail.txt，供归因。
++	 */
++	if (typeof window !== "undefined" && !window.__yomiLoadFailHook) {
++		window.__yomiLoadFailHook = true;
++		try {
++			window.addEventListener(
++				"error",
++				function (ev) {
++					try {
++						const t = ev && ev.target;
++						const isRes = t && t !== window && (t.tagName === "SCRIPT" || t.tagName === "LINK" || t.tagName === "IMG" || t.tagName === "AUDIO" || t.tagName === "VIDEO");
++						const st = (function () { try { return JSON.stringify(loadState() || {}); } catch (e) { return "(state读不到)"; } })();
++						const line =
++							new Date().toISOString() + " [loadfail] " +
++							"res=" + (isRes ? t.tagName + " src=" + (t.src || t.href || "?") + " ready=" + t.readyState : "no") +
++							" msg=" + String((ev && ev.message) || "(无)").slice(0, 200) +
++							" | chain=" + (function () { try { return evtChain(); } catch (e) { return "?"; } })() +
++							" | state=" + st + "\n";
++						const name = "_yomi_loadfail.txt";
++						fetch("/readFileAsText?fileName=" + name)
++							.then(r => r.json())
++							.then(j => {
++								const old = j && j.success && typeof j.data === "string" ? j.data : "";
++								return fetch("/writeFile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(old + line)) }) });
++							})
++							.catch(() => {});
++					} catch (e) {}
++				},
++				true,
++			);
++		} catch (e) {}
++	}
++
+ 	/* ---------- 文件 ---------- */
+ 	/* 【2026-11-03 lead 补·真因之二】挂具自己的文件 I/O 必须带超时：
+ 	 *   实测 vite 代理到 fs:8089 的 `/writeFile` 会 `connect ETIMEDOUT`（`.audit_tmp/vite8081.log` 07:06:04），
+diff --git a/apps/core/noname/entry.ts b/apps/core/noname/entry.ts
+index eb397bf45..19a4f3da1 100644
+--- a/apps/core/noname/entry.ts
++++ b/apps/core/noname/entry.ts
+@@ -1,66 +1,136 @@
+-import { lib, game, get, _status, ui, ai } from "noname";
+-import { boot } from "@/init/index.js";
+-import { userAgentLowerCase, device } from "@/util/index.js";
+-import { loadBuildInfo } from "@/util/meta.js";
+-import "core-js-bundle";
+-// 保证打包时存在(importmap)
+-import "vue/dist/vue.esm-browser.js";
+-
+-(async () => {
+-	try {
+-		lib.device = device;
+-
+-		// 预加载脚本
+-		const path = "/preload.js";
+-		const { default: preload } = await import(/* @vite-ignore */ path).catch(() => {
+-			// Electron平台
+-			if (typeof window.require === "function") {
+-				return import("./init/node.js");
+-			} else {
+-				// 仅在“确实是移动端客户端/cordova环境”时才走 cordova 分支；
+-				// 否则（如 macOS 桌面 Safari/Chrome、普通手机浏览器）应走 browser 分支，避免请求 /cordova.js 并卡死在 deviceready。
+-				const isCordovaLike = typeof window.cordova !== "undefined" || typeof window.NonameAndroidBridge !== "undefined" || typeof window.noname_shijianInterfaces !== "undefined";
+-
+-				if (import.meta.env.DEV || typeof lib.device == "undefined" || !isCordovaLike) {
+-					return import("./init/browser.js");
+-				} else {
+-					return import("./init/cordova.js");
+-				}
+-			}
+-		});
+-		await preload({ lib, game, get, _status, ui, ai });
+-		lib.buildInfo = await loadBuildInfo(url => lib.init.promises.json(url));
+-
+-		// GPL确认
+-		if (!localStorage.getItem("gplv3_noname_alerted")) {
+-			if (
+-				confirm(`①无名杀是一款基于GPLv3协议的开源软件
+-你可以在遵守GPLv3协议的基础上任意使用，修改并转发《无名杀》，以及所有基于《无名杀》开发的扩展
+-点击“确定”即代表您认可并接受GPLv3协议↓️
+-https://www.gnu.org/licenses/gpl-3.0.html
+-②无名杀官方发布地址仅有GitHub仓库
+-其他所有的所谓“无名杀”社群（包括但不限于绝大多数“官方”QQ群、QQ频道等）均为玩家自发组织，与无名杀官方无关`)
+-			) {
+-				localStorage.setItem("gplv3_noname_alerted", String(true));
+-			} else {
+-				game.exit();
+-				return;
+-			}
+-		}
+-
+-		await boot();
+-	} catch (e) {
+-		console.error(e);
+-		alert(`《无名杀》加载内容失败
+-浏览器UA信息: 
+-${userAgentLowerCase}
+-错误信息: 
+-${e instanceof Error ? e.stack : String(e)}
+-若您不理解该信息，请依次检查：
+-1. 游戏文件是否完整（重新下载完整包）
+-2. 客户端是否需要更新
+-3. 浏览器是否需要更新
+-4. 若您直接打开index.html进行游戏，请改为运行文件夹内的noname-server.exe
+-5. 若以上步骤均无法解决问题，请及时向开发组反馈`);
+-	}
+-})();
++import { lib, game, get, _status, ui, ai } from "noname";
++import { boot } from "@/init/index.js";
++import { userAgentLowerCase, device } from "@/util/index.js";
++import { loadBuildInfo } from "@/util/meta.js";
++import "core-js-bundle";
++// 保证打包时存在(importmap)
++import "vue/dist/vue.esm-browser.js";
++
++/* ---------- reload 后加载失败恢复（2026-11-19 · lead L2 授权） ----------
++ * 事故：自动化跑批每局后 game.reload()；新页 boot() 抛错（e 常为 Event，无 stack）
++ *   ⇒ 只剩一行「加载内容失败」，页面停在半截 ⇒ runner 30s 无 START ⇒ stalled ×2 ⇒ fuse。
++ * 本段只做两件事，均不改游戏机制：
++ *   ① 取证：失败点（含 Event 的 type/target/src/readyState）写 localStorage 环形缓冲，reload 后仍可查；
++ *   ② 自愈：仅当「自动化批次进行中」且本标签页尚未重试过 ⇒ 1.5s 后自动 reload 一次；
++ *      普通玩家场景行为与旧版逐字一致：只弹窗，不重载。
++ */
++const YOMI_LF_KEY = "_yomi_loadfail_ring";
++function yomiLoadFailRecord(kind) {
++	try {
++		const ring = JSON.parse(localStorage.getItem(YOMI_LF_KEY) || "[]");
++		ring.push(String(kind).slice(0, 400));
++		while (ring.length > 8) ring.shift();
++		localStorage.setItem(YOMI_LF_KEY, JSON.stringify(ring));
++	} catch (e) {}
++}
++function yomiDescribeError(e) {
++	try {
++		if (e instanceof Error) return "Error: " + (e.stack || e.message);
++		if (e && typeof e === "object" && typeof e.type === "string") {
++			const t = e.target;
++			const tag = t && t.tagName ? t.tagName : "?";
++			const src = t ? t.src || t.href || t.currentSrc || "" : "";
++			return "Event type=" + e.type + " target=" + tag + (src ? " src=" + src : "") + (t && t.readyState ? " ready=" + t.readyState : "");
++		}
++		return String(e);
++	} catch (x) {
++		return "(无法描述的错误)";
++	}
++}
++function yomiAutoBatchActive() {
++	try {
++		if (/[?&]yomiAuto=/.test(location.search)) return true;
++	} catch (e) {}
++	try {
++		for (let i = 0; i < localStorage.length; i++) {
++			const k = localStorage.key(i);
++			if (!k || !/_yomi_auto_batch$/.test(k)) continue;
++			const st = JSON.parse(localStorage.getItem(k) || "null");
++			if (st && typeof st.total === "number" && typeof st.done === "number" && st.done < st.total) return true;
++		}
++	} catch (e) {}
++	return false;
++}
++
++(async () => {
++	// 资源加载错误不冒泡，必须捕获阶段听；只记录不拦截（归因用）
++	try {
++		window.addEventListener("error", ev => {
++			const t = ev && ev.target;
++			if (t && t !== window && t.tagName) yomiLoadFailRecord("res " + yomiDescribeError(ev));
++		}, true);
++		window.addEventListener("unhandledrejection", ev => {
++			yomiLoadFailRecord("rej " + yomiDescribeError(ev && ev.reason));
++		});
++	} catch (e) {}
++	try {
++		lib.device = device;
++
++		// 预加载脚本
++		const path = "/preload.js";
++		const { default: preload } = await import(/* @vite-ignore */ path).catch(() => {
++			// Electron平台
++			if (typeof window.require === "function") {
++				return import("./init/node.js");
++			} else {
++				// 仅在“确实是移动端客户端/cordova环境”时才走 cordova 分支；
++				// 否则（如 macOS 桌面 Safari/Chrome、普通手机浏览器）应走 browser 分支，避免请求 /cordova.js 并卡死在 deviceready。
++				const isCordovaLike = typeof window.cordova !== "undefined" || typeof window.NonameAndroidBridge !== "undefined" || typeof window.noname_shijianInterfaces !== "undefined";
++
++				if (import.meta.env.DEV || typeof lib.device == "undefined" || !isCordovaLike) {
++					return import("./init/browser.js");
++				} else {
++					return import("./init/cordova.js");
++				}
++			}
++		});
++		await preload({ lib, game, get, _status, ui, ai });
++		lib.buildInfo = await loadBuildInfo(url => lib.init.promises.json(url));
++
++		// GPL确认
++		if (!localStorage.getItem("gplv3_noname_alerted")) {
++			if (
++				confirm(`①无名杀是一款基于GPLv3协议的开源软件
++你可以在遵守GPLv3协议的基础上任意使用，修改并转发《无名杀》，以及所有基于《无名杀》开发的扩展
++点击“确定”即代表您认可并接受GPLv3协议↓️
++https://www.gnu.org/licenses/gpl-3.0.html
++②无名杀官方发布地址仅有GitHub仓库
++其他所有的所谓“无名杀”社群（包括但不限于绝大多数“官方”QQ群、QQ频道等）均为玩家自发组织，与无名杀官方无关`)
++			) {
++				localStorage.setItem("gplv3_noname_alerted", String(true));
++			} else {
++				game.exit();
++				return;
++			}
++		}
++
++		await boot();
++		try { sessionStorage.removeItem("_yomi_boot_retries"); } catch (e) {}
++	} catch (e) {
++		console.error(e);
++		alert(`《无名杀》加载内容失败
++浏览器UA信息: 
++${userAgentLowerCase}
++错误信息: 
++${e instanceof Error ? e.stack : String(e)}
++若您不理解该信息，请依次检查：
++1. 游戏文件是否完整（重新下载完整包）
++2. 客户端是否需要更新
++3. 浏览器是否需要更新
++4. 若您直接打开index.html进行游戏，请改为运行文件夹内的noname-server.exe
++5. 若以上步骤均无法解决问题，请及时向开发组反馈`);
++		// ---- reload 后驱动链恢复（2026-11-19 · lead L2 授权）----
++		yomiLoadFailRecord("boot " + yomiDescribeError(e));
++		try {
++			const auto = yomiAutoBatchActive();
++			const triedKey = "_yomi_boot_retries";
++			const tries = parseInt(sessionStorage.getItem(triedKey) || "0", 10) || 0;
++			// 上限 3 次：既避免「reload 本身诱发失败」时无限重载，又不会因一次偶发失败就永久放弃恢复
++			console.log("[yomi] 加载失败 auto=" + auto + " 已重试=" + tries + "/3 原因=" + yomiDescribeError(e));
++			if (auto && tries < 3) {
++				sessionStorage.setItem(triedKey, String(tries + 1));
++				setTimeout(() => location.reload(), 1500);
++			}
++		} catch (x) {}
++	}
++})();

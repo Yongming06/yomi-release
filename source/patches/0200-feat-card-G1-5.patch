@@ -1,0 +1,304 @@
+From 575532599c8e6c0cba1af898244cc06ad99bea64 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 13:35:47 +0800
+Subject: [PATCH 200/350] =?UTF-8?q?feat(card):=20G1=20=E6=95=88=E6=9E=9C?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=E8=90=BD=E5=9C=B0=20=E2=80=94=E2=80=94=205?=
+ =?UTF-8?q?=20=E5=BC=A0=E7=9B=AF=E9=98=B2=E5=8D=A1=E9=80=90=E5=88=86?=
+ =?UTF-8?q?=E6=94=AF=E8=BE=93=E5=87=BA=E3=80=90=E5=B7=B2=E7=94=9F=E6=95=88?=
+ =?UTF-8?q?=E3=80=91/=E3=80=90=E5=B7=B2=E7=BB=93=E7=AE=97=E3=80=91/?=
+ =?UTF-8?q?=E3=80=90=E6=9C=AA=E7=94=9F=E6=95=88=E3=80=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+动机：triage 判 PASS 只代表"没崩"。今天唯一写了读回校验的恐惧战马就暴露了 54% 静默失败，
+其余四张卡的失效在日志里完全看不见（折射六分支只有"额外结算"有日志、换马风波 0 条、火攻 0 条）。
+
+统一词表（便于 grep 统计）：
+  【已生效】= 前置效果确实发生（展示/登记/开局 X 值/逐匹重铸…）
+  【已结算】= 本次牌的效果真正落地（回装成功/造成伤害）
+  【未生效】= 该分支没有产生效果（并写明原因）
+  【排队】  = 恐惧战马队列余量，等下一次 phaseEnd
+  【结算·X】= 每张牌一行汇总（不要逐条看日志也能判定有没有效果）
+
+逐卡：
+1) 恐惧战马（hearthstone onLose + crossover revive）
+   · 登记 →【已生效】+ 队列长度；回装成功 →【已结算】+ 队列剩几张；失败 →【未生效】+ 坐骑位当前
+   · 队列余量 →【排队】；"已在本方装备区作废" →【未生效】
+2) 折射（rock_kingdom_world content + core helper）
+   · 六条分支逐条打【已生效】/【未生效】（含"弃牌堆没有杀/闪""已在酒状态不叠加"）
+   · 末尾一行【结算·折射】展示 N 张 / 生效 M 条
+   · zhesheGainFromDiscard 改为返回实际获得的牌（否则"拿到"与"没拿到"分不开）
+   · yomi_zheshe_extra 的额外结算日志加【已生效】前缀
+3) 换马风波（name_imply content）· 逐匹【已生效】+ 末尾【结算·换马风波】；无坐骑→【未生效】
+4) 火攻（改）（three_golden content）· 展示→【已生效】+花色；无同花色→【未生效】写明原因；
+   造成伤害→【已结算】+ 点数；未弃牌→【未生效】
+5) 鸣沙陷阱（rock_kingdom_world content）· 开局【已生效】+ X 值；结束【已结算】+ 抵消张数/实伤 或【未生效】全抵
+
+自检：八件套全过（214 自测 0 失败）；6 个文件 node --check 通过。
+---
+ apps/core/card/yomi_pack_core.js              | 10 ++--
+ apps/core/card/yomi_pack_crossover.js         |  9 ++--
+ apps/core/card/yomi_pack_hearthstone.js       |  3 +-
+ apps/core/card/yomi_pack_name_imply.js        |  7 +--
+ .../core/card/yomi_pack_rock_kingdom_world.js | 47 +++++++++++++++++--
+ apps/core/card/yomi_pack_three_golden.js      |  8 ++++
+ 6 files changed, 68 insertions(+), 16 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_core.js b/apps/core/card/yomi_pack_core.js
+index 5ddf137f8..5228e8a38 100644
+--- a/apps/core/card/yomi_pack_core.js
++++ b/apps/core/card/yomi_pack_core.js
+@@ -128,13 +128,15 @@ export function zhesheTargetRange(card) {
+  * 弃牌堆里没有符合的牌时什么也不做（卡面为「获得一张」，无牌则不获得）。
+  */
+ export async function zhesheGainFromDiscard(player, name, prompt) {
++	// 【2026-11-03 G1】返回值改成「实际获得的牌 / null」——调用方要据此打【已生效】/【未生效】日志，
++	//   否则"弃牌堆里没有这张牌"和"拿到了"在日志里完全分不开。
+ 	const candidates = Array.from(ui.discardPile.childNodes).filter(card => get.name(card) === name);
+ 	if (!candidates.length) {
+-		return;
++		return null;
+ 	}
+ 	if (candidates.length === 1) {
+ 		await player.gain({ cards: [candidates[0]], animate: "gain2" });
+-		return;
++		return candidates[0];
+ 	}
+ 	const result = await player
+ 		.chooseButton({
+@@ -145,7 +147,9 @@ export async function zhesheGainFromDiscard(player, name, prompt) {
+ 		.forResult();
+ 	if (result.bool && result.links && result.links.length) {
+ 		await player.gain({ cards: [result.links[0]], animate: "gain2" });
++		return result.links[0];
+ 	}
++	return null;
+ }
+ 
+ export default {
+@@ -255,7 +259,7 @@ export default {
+ 			trigger: { player: "useCard" },
+ 			async content(event, trigger, player) {
+ 				trigger.effectCount = (trigger.effectCount || 1) + 1;
+-				game.log(trigger.card, "因", "#y折射", "额外结算一次");
++				game.log(trigger.card, "【已生效】折射·额外结算 → 因【折射】多结算一次");
+ 				player.removeSkill("yomi_zheshe_extra");
+ 			},
+ 		},
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index a000c32c7..382d827d5 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -985,7 +985,7 @@ export default {
+ 				if (maHasMore) {
+ 					player.storage.yomi_kongjuzhanma_pending = true;
+ 					player.addSkill("yomi_kongjuzhanma_revive");
+-					game.log(player, "还有", maQueue.length, "张恐惧战马排队，等下一个回合结束时回装");
++					game.log(player, "【排队】恐惧战马·亡语队列剩", maQueue.length, "张，等下一个回合结束时回装");
+ 				}
+ 				if (!card) {
+ 					game.log(player, "的恐惧战马亡语作废：登记信息丢失（未记录牌）");
+@@ -1012,7 +1012,7 @@ export default {
+ 				const real = card.cards?.[0] || card;
+ 				// 【2026-11-03 lead 修 · K2】这张牌已经在本方装备区 ⇒ 本次登记作废（多份同名牌时避免重复顶替）
+ 				if (real && player.getCards("e").includes(real)) {
+-					game.log(real, "已在本方装备区 ⇒ 该次亡语登记作废");
++					game.log(real, "【未生效】恐惧战马·该次亡语登记作废（这张牌已在本方装备区）");
+ 					return;
+ 				}
+ 				let pos = get.position(real, true);
+@@ -1068,10 +1068,11 @@ export default {
+ 					await new Promise(resolve => setTimeout(resolve, 50));
+ 				}
+ 				if (player.getEquip("yomi_kongjuzhanma")) {
+-					game.log(target, "触发【恐惧战马】亡语：重新装备");
++					// 【2026-11-03 G1】结算类日志统一前缀：【已结算】= 这张牌的效果确实落地
++					game.log(target, "【已结算】恐惧战马·亡语回装成功（队列剩", Array.isArray(maQueue) ? maQueue.length : 0, "张）");
+ 				} else {
+ 					const now = player.getEquip(4);
+-					game.log(target, "的亡语未生效：本回合结束时未能装回装备区（坐骑位当前：", now ? get.translation(now) : "空", "）");
++					game.log(target, "【未生效】恐惧战马·亡语未能装回装备区（坐骑位当前：", now ? get.translation(now) : "空", "）");
+ 				}
+ 			},
+ 		},
+diff --git a/apps/core/card/yomi_pack_hearthstone.js b/apps/core/card/yomi_pack_hearthstone.js
+index de2551744..fce162c16 100644
+--- a/apps/core/card/yomi_pack_hearthstone.js
++++ b/apps/core/card/yomi_pack_hearthstone.js
+@@ -121,7 +121,8 @@ export default {
+ 				if (actor && actor !== player && actor.isIn()) {
+ 					actor.addSkill("yomi_kongjuzhanma_revive");
+ 				}
+-				game.log(card, "离开装备区，将在本回合结束时重新装备（恐惧战马·亡语）");
++				// 【2026-11-03 G1】统一观测量：登记一律带【已生效】前缀 + 队列长度（原来只有一句散文，无法统计闭环率）
++				game.log(card, "【已生效】恐惧战马·亡语登记（将在本回合结束时回装；队列", maQueue.length, "张）");
+ 			},
+ 			// 【2026-10-26 · 只加 ai】坐骑（亡语回装）：本体装备都写 ai.basic.equipValue，
+ 			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index b4eca02bd..21928a62b 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -90,16 +90,17 @@ export default {
+ 					return subtypes.includes("equip3") || subtypes.includes("equip4");
+ 				});
+ 				if (!horses.length) {
++					game.log(player, "【未生效】换马风波 →", target, "没有坐骑可重铸");
+ 					return;
+ 				}
+-				if (horses.length > 1) {
+-					game.log(player, "令", target, "重铸", "#y" + horses.length + " 匹坐骑");
+-				}
++				// 【2026-11-03 G1】逐匹打「已生效」+ 末尾一行【结算】（原来整段只有 >1 匹时才有日志）
+ 				for (const horse of horses) {
+ 					// 由**本人**弃置自己的坐骑（`lose` 的 hejsx 白名单必然命中，player.js:8842-8845）
+ 					await target.discard(horse);
+ 					await target.draw(1);
++					game.log(player, "【已生效】换马风波 →", target, "重铸", horse, "（弃置 + 摸 1 张）");
+ 				}
++				game.log(player, "【结算·换马风波】", target, "共重铸", horses.length, "匹坐骑");
+ 			},
+ 			// 主动技必须有 `ai`，否则 AI 永不使用（扩展开发规范「常见错误 4」）。
+ 			// 收益模型：重铸＝弃一匹马换一张未知手牌 —— 马越没价值越划算，故按马的价值反向打分。
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index ffb377b2d..82bfa2000 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -531,8 +531,12 @@ export default {
+ 				// X 在结算时计算：体力上限的四分之一（向上取整）＋ 使用者当前护甲值。
+ 				let num = Math.ceil(player.maxHp * 0.25 + player.hujia);
+ 				if (num <= 0) {
++					game.log(player, "【未生效】鸣沙陷阱 → X 计算为 0（体力上限/4 + 护甲）");
+ 					return;
+ 				}
++				// 【2026-11-03 G1】开局先写「已生效 + X 值」，结算完再写「实际造成 / 全部抵消」
++				game.log(player, "【已生效】鸣沙陷阱 → 目标", target, "，X =", num, "点");
++				let msBlocked = 0;
+ 				// 卡面：其可用**任意张**【杀】或【闪】打出以响应，**每张抵消 1 点伤害**。
+ 				// 故逐张询问：每成功打出 1 张就扣掉 1 点；随时可停（chooseToRespond 可取消）。
+ 				// chooseToRespond 写法仿本体【南蛮入侵】（standard.js:1325-1330）。
+@@ -549,11 +553,15 @@ export default {
+ 					if (!result.bool) {
+ 						break;
+ 					}
++					msBlocked++;
+ 					num--;
+ 				}
+ 				// 剩余未被抵消的伤害一次性结算
+ 				if (num > 0) {
+ 					await target.damage(num, player);
++					game.log(player, "【已结算】鸣沙陷阱 → 目标打出", msBlocked, " 张抵消，实际造成", num, "点伤害");
++				} else {
++					game.log(player, "【未生效】鸣沙陷阱 → 目标打出", msBlocked, " 张，伤害被全部抵消");
+ 				}
+ 			},
+ 		},
+@@ -1023,31 +1031,60 @@ export default {
+ 					await player.showCards(shown, `${get.translation(player)}发动【折射】展示的手牌`);
+ 				}
+ 				// —— 第二轮：全部展示完后，才逐条触发效果 ——
++				// 【2026-11-03 G1】六条分支**逐条**输出「已生效/未生效 + 具体结果」，末尾再汇总一行【结算·折射】。
++				//   原来只有"额外结算"有日志 ⇒ 六分支里五支是否真的生效完全无法判定。
++				let zsApplied = 0;
+ 				// ·伤害牌：从弃牌堆中获得一张【杀】
+ 				if (picked.damage.length) {
+-					await zhesheGainFromDiscard(player, "sha", "折射：从弃牌堆中获得一张【杀】");
++					const zsSha = await zhesheGainFromDiscard(player, "sha", "折射：从弃牌堆中获得一张【杀】");
++					if (zsSha) {
++						zsApplied++;
++						game.log(player, "【已生效】折射·伤害牌 → 从弃牌堆获得", zsSha, "（【杀】）");
++					} else {
++						game.log(player, "【未生效】折射·伤害牌 → 弃牌堆没有【杀】可拿");
++					}
+ 				}
+ 				// ·响应牌：从弃牌堆中获得一张【闪】
+ 				if (picked.respond.length) {
+-					await zhesheGainFromDiscard(player, "shan", "折射：从弃牌堆中获得一张【闪】");
++					const zsShan = await zhesheGainFromDiscard(player, "shan", "折射：从弃牌堆中获得一张【闪】");
++					if (zsShan) {
++						zsApplied++;
++						game.log(player, "【已生效】折射·响应牌 → 从弃牌堆获得", zsShan, "（【闪】）");
++					} else {
++						game.log(player, "【未生效】折射·响应牌 → 弃牌堆没有【闪】可拿");
++					}
+ 				}
+ 				// ·单目标牌：进入【酒】的状态（不可叠加）
+-				if (picked.single.length && !player.storage.jiu) {
+-					player.storage.jiu = 1;
+-					player.addSkill("jiu");
++				if (picked.single.length) {
++					if (!player.storage.jiu) {
++						player.storage.jiu = 1;
++						player.addSkill("jiu");
++						zsApplied++;
++						game.log(player, "【已生效】折射·单目标牌 → 进入【酒】状态");
++					} else {
++						game.log(player, "【未生效】折射·单目标牌 → 已处于【酒】状态（不可叠加）");
++					}
+ 				}
+ 				// ·多目标牌：你回复1点体力
+ 				if (picked.multi.length) {
+ 					await player.recover(1);
++					zsApplied++;
++					game.log(player, "【已生效】折射·多目标牌 → 回复 1 点体力");
+ 				}
+ 				// ·延时锦囊牌：摸一张牌
+ 				if (picked.delay.length) {
+ 					await player.draw(1);
++					zsApplied++;
++					game.log(player, "【已生效】折射·延时锦囊牌 → 摸 1 张牌");
+ 				}
+ 				// ·装备牌：你的下一张牌额外结算一次
+ 				if (picked.equip.length) {
+ 					player.addTempSkill("yomi_zheshe_extra", { player: "phaseJieshuBegin" });
++					zsApplied++;
++					game.log(player, "【已生效】折射·装备牌 → 下一张牌额外结算一次");
+ 				}
++				// 汇总（G1：一行就能判定这次结算到底有没有效果）
++				game.log(player, "【结算·折射】展示", shown.length, "张手牌，生效", zsApplied, "条", zsApplied ? "" : "（本次无任何效果落地）");
+ 			},
+ 			ai: {
+ 				// 数据：本牌无代价自增益，AI 应当主动使用（旧版缺 ai ⇒ get.order = -1 ⇒ 从不用；2026-10-26 补）
+diff --git a/apps/core/card/yomi_pack_three_golden.js b/apps/core/card/yomi_pack_three_golden.js
+index 0ca013a37..f95d44eaa 100644
+--- a/apps/core/card/yomi_pack_three_golden.js
++++ b/apps/core/card/yomi_pack_three_golden.js
+@@ -28,6 +28,7 @@ export default {
+ 				const target = event.target;
+ 				const count = Math.min(2, target.countCards("h"));
+ 				if (!count) {
++					game.log(player, "【未生效】火攻（改）→", target, "没有手牌可展示");
+ 					return;
+ 				}
+ 				// 第一步：目标展示 2 张手牌（不足 2 张则全部展示）
+@@ -41,6 +42,7 @@ export default {
+ 					.forResult();
+ 				const cards = showResult.cards || [];
+ 				if (!cards.length) {
++					game.log(player, "【未生效】火攻（改）→", target, "没有展示任何手牌");
+ 					return;
+ 				}
+ 				await target.showCards(cards, "火攻：展示的牌");
+@@ -51,8 +53,11 @@ export default {
+ 						suits.push(suit);
+ 					}
+ 				}
++				// 【2026-11-03 G1】展示成功就先记一笔「已生效」（这是本牌唯一能观测到的前置效果）
++				game.log(player, "【已生效】火攻（改）→", target, "展示了", cards.length, "张手牌（花色：", suits.join("/") || "无", "）");
+ 				// 第二步：你可以弃置 1~2 张与展示牌花色相同的牌（无可用牌则跳过）
+ 				if (!player.countCards("h", card => suits.includes(get.suit(card)))) {
++					game.log(player, "【未生效】火攻（改）→ 你没有与展示牌同花色的手牌，未造成伤害");
+ 					return;
+ 				}
+ 				const discardResult = await player
+@@ -68,6 +73,9 @@ export default {
+ 				// 第三步：按弃置数量造成等量火焰伤害
+ 				if (num > 0) {
+ 					await target.damage(num, player, "fire");
++					game.log(player, "【已结算】火攻（改）→ 弃置", num, " 张同花色牌，对", target, "造成", num, "点火焰伤害");
++				} else {
++					game.log(player, "【未生效】火攻（改）→ 未弃置同花色牌，未造成伤害");
+ 				}
+ 			},
+ 			ai: {

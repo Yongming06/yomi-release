@@ -1,0 +1,28 @@
+From 7cb3b6ed530db4eef7c23862cc347c13ba770b61 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 11:21:29 +0800
+Subject: [PATCH 253/350] =?UTF-8?q?feat(ab001-B3-arm-B):=20=E3=80=90?=
+ =?UTF-8?q?=E5=A7=90=E5=A4=B4=E3=80=91ai.result.player=202=E2=86=923?=
+ =?UTF-8?q?=EF=BC=88AB-001=20=E7=AC=AC=203=20=E6=96=B9=E5=90=91=E5=94=AF?=
+ =?UTF-8?q?=E4=B8=80=E5=8F=98=E6=9B=B4=E8=A1=8C=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 3ec3c0cd2..2765d0e55 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5865,7 +5865,7 @@ const skillsBatch03 = {
+ 		// 不配的话 AI 基本不会主动发动，自动对局里就永远看不到复制技能的行为。
+ 		ai: {
+ 			order: 99, // [AB-001 第 1 方向已证否回滚] 100 → 99（2026-11-13，ΔE_AB=−0.046875）
+-			result: { player: 2 }, // [AB-001 第 2 方向] 1 → 2（2026-11-13，唯一变更行）
++			result: { player: 3 }, // [AB-001 第 3 方向] 2 → 3（2026-11-13，唯一变更行）
+ 		},
+ 		// yomiJietouV56（P2 修复 · 取消可回滚）：代价改由**引擎**在出牌链收（本行起覆盖上面的 filterCard:false/selectCard:0，
+ 		//   对象字面量后写者生效）。好处：取消发生在 chooseToUse 阶段 → 根本不产生 useSkill →

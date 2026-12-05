@@ -1,0 +1,155 @@
+From a88acd9c74a66ebc0c07c2ed40bd5fcd873e98a5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 07:16:44 +0800
+Subject: [PATCH 197/350] =?UTF-8?q?fix(devtools):=20=E6=B6=88=E9=99=A4?=
+ =?UTF-8?q?=E4=B8=A4=E5=A4=84=E3=80=8Cawait=20=E6=B0=B8=E4=B8=8D=E8=BF=94?=
+ =?UTF-8?q?=E5=9B=9E=E3=80=8D=E2=80=94=E2=80=94=E5=BC=BA=E5=88=B6=E5=85=A5?=
+ =?UTF-8?q?=E5=9C=BA=E6=B3=A8=E5=85=A5=E8=B6=85=E6=97=B6=20+=20=E6=8C=82?=
+ =?UTF-8?q?=E5=85=B7=E6=96=87=E4=BB=B6=20I/O=20=E8=B6=85=E6=97=B6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+隔夜 5/5 个盯防卡阶段卡死，但 _yomi_errors.log 0 行、页面仍活着（fs 直连轮询照常）。两个根因：
+
+1) 强制入场注入：`await owner.gain([card], "gain2")` 在后台页签可能永不 resolve
+   → 每角色 8s 超时；超时后退化为静默 gain 重试；仍超时则跳过该角色继续跑
+   → 注入前后打点（[强制入场] 注入开始 / 动画版 gain 超时 / 静默重试仍超时 / ⚠️注入超时×n）
+2) 挂具文件 I/O：裸 fetch 无超时，而 vite 代理 /writeFile 会 connect ETIMEDOUT fs:8089
+   → `await appendText()` 永不返回，心跳停、报告零增长
+   → fetchT(): AbortController 6s 超时；读超时=空串、写超时=丢弃，绝不阻塞批次
+
+实机验证：同一批内真的打出 3 次「动画版 gain 超时 / 静默重试仍超时 → 跳过该角色」，批次照常推进；
+selfcheck 八件套 全过；node --check 通过。
+---
+ apps/core/_yomi_devtools.js | 77 ++++++++++++++++++++++++++++++++++---
+ 1 file changed, 72 insertions(+), 5 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index bd8ac54a7..b66488577 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -87,9 +87,28 @@ try {
+ 	const now = () => new Date().toISOString();
+ 
+ 	/* ---------- 文件 ---------- */
++	/* 【2026-11-03 lead 补·真因之二】挂具自己的文件 I/O 必须带超时：
++	 *   实测 vite 代理到 fs:8089 的 `/writeFile` 会 `connect ETIMEDOUT`（`.audit_tmp/vite8081.log` 07:06:04），
++	 *   而裸 fetch **没有超时** ⇒ `await appendText()/readText()` 永不返回 ⇒ 挂具静默停住：
++	 *   报告零增长、`_yomi_errors.log` 0 行，但页面活着（fs 直连轮询照常）⇒ 循环只能判 stuck、无法归因。
++	 *   现在：每次 I/O 最多等 IO_TIMEOUT_MS；超时按失败处理（读=空串 / 写=丢弃），绝不阻塞批次。 */
++	const IO_TIMEOUT_MS = 6000;
++	async function fetchT(url, opts, ms) {
++		const ctl = typeof AbortController === "function" ? new AbortController() : null;
++		const timer = setTimeout(() => {
++			try {
++				if (ctl) ctl.abort();
++			} catch (e) {}
++		}, ms || IO_TIMEOUT_MS);
++		try {
++			return await fetch(url, Object.assign({}, opts || {}, ctl ? { signal: ctl.signal } : {}));
++		} finally {
++			clearTimeout(timer);
++		}
++	}
+ 	async function readText(name) {
+ 		try {
+-			const j = await (await fetch("/readFileAsText?fileName=" + name)).json();
++			const j = await (await fetchT("/readFileAsText?fileName=" + name)).json();
+ 			return j && j.success && typeof j.data === "string" ? j.data : "";
+ 		} catch (e) {
+ 			return "";
+@@ -98,7 +117,7 @@ try {
+ 	async function appendText(name, text) {
+ 		const old = await readText(name);
+ 		try {
+-			await fetch("/writeFile", {
++			await fetchT("/writeFile", {
+ 				method: "POST",
+ 				headers: { "Content-Type": "application/json" },
+ 				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(old + text)) }),
+@@ -760,6 +779,41 @@ try {
+ 		console.log("[强制入场] " + out.join(" ｜ "));
+ 		return out;
+ 	};
++	/* 【2026-11-03 lead 补】注入必须可超时 —— 实测 5/5 个「盯防卡」阶段卡死在 [进局] 之后：
++	 *   后台页签里 `await owner.gain([card], "gain2")` 的动画/事件可能永不 resolve ⇒ injectForcedCards 永不返回
++	 *   ⇒ runCurrentMatch 从未开始 ⇒ 连 30s 心跳都没有（报告零增长、错误日志 0 行）⇒ 循环只能判 stuck、无法归因。
++	 *   现在：注入前打一行、每个角色注入最多等 INJECT_TIMEOUT_MS，超时记一行并跳过（本局照常跑，不再拖死批次）。
++	 *   ⚠️ 同时这也是可观测性补丁：以后一眼能分清「注入超时」还是「引擎死循环」。 */
++	const INJECT_TIMEOUT_MS = 8000;
++	function withTimeout(p, ms, onTimeout) {
++		return new Promise(resolve => {
++			let done = false;
++			const t = setTimeout(() => {
++				if (done) return;
++				done = true;
++				try {
++					onTimeout();
++				} catch (e) {}
++				resolve("timeout");
++			}, ms);
++			Promise.resolve(p).then(
++				v => {
++					if (!done) {
++						done = true;
++						clearTimeout(t);
++						resolve(v);
++					}
++				},
++				e => {
++					if (!done) {
++						done = true;
++						clearTimeout(t);
++						resolve(e);
++					}
++				},
++			);
++		});
++	}
+ 	async function injectForcedCards(tag) {
+ 		if (!FORCED_CARDS.length) return;
+ 		if (!forceArmed) {
+@@ -794,10 +848,23 @@ try {
+ 						if (aiSeats.length) owners = [aiSeats[Math.floor(Math.random() * aiSeats.length)]];
+ 					} catch (e) {}
+ 				}
++				await appendText(REPORT, "  [强制入场] 注入开始 " + name + " → " + owners.length + " 名角色（单角色上限 " + INJECT_TIMEOUT_MS + "ms）\n");
++				let injectTimeouts = 0;
+ 				for (const owner of owners) {
+ 					const c2 = owner === game.me ? card : game.createCard(name);
+-					await owner.gain([c2], "gain2");
++					const r = await withTimeout(owner.gain([c2], "gain2"), INJECT_TIMEOUT_MS, () => {
++						// 动画版超时先不放弃：实测后台页签里 `gain2` 的动画可能永不 resolve，而静默 gain 能返回
++						void appendText(REPORT, "    ⏱ [强制入场] " + name + " → " + get.translation(owner) + " 动画版 gain 超时 → 静默重试\n");
++					});
++					if (r === "timeout") {
++						const r2 = await withTimeout(owner.gain([c2]), INJECT_TIMEOUT_MS, () => {
++							injectTimeouts++;
++							void appendText(REPORT, "    ⏱ [强制入场] " + name + " → " + get.translation(owner) + " 静默重试仍超时 " + INJECT_TIMEOUT_MS + "ms → 跳过该角色\n");
++						});
++						if (r2 === "timeout") continue;
++					}
+ 				}
++				if (injectTimeouts) outs.push("⚠️注入超时×" + injectTimeouts);
+ 				outs.push(
+ 					get.translation(name) + "(" + name + ") → " + owners.map(o => get.translation(o)).join("/") + " 手牌" + (FORCE_ALL ? "（全员）" : FORCE_AI ? "（AI 座位）" : ""),
+ 				);
+@@ -1526,7 +1593,7 @@ function yomiForceNormalSpeedOnBoot() {
+ 	const push = s => buf.push(s);
+ 	async function readText(name) {
+ 		try {
+-			const j = await (await fetch("/readFileAsText?fileName=" + name)).json();
++			const j = await (await fetchT("/readFileAsText?fileName=" + name)).json();
+ 			return j && j.success && typeof j.data === "string" ? j.data : "";
+ 		} catch (e) {
+ 			return "";
+@@ -1639,7 +1706,7 @@ function yomiForceNormalSpeedOnBoot() {
+ 	let installed = false;
+ 	async function readText(name) {
+ 		try {
+-			const j = await (await fetch("/readFileAsText?fileName=" + name)).json();
++			const j = await (await fetchT("/readFileAsText?fileName=" + name)).json();
+ 			return j && j.success && typeof j.data === "string" ? j.data : "";
+ 		} catch (e) { return ""; }
+ 	}

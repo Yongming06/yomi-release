@@ -1,0 +1,52 @@
+From 15f22ea591e73a5d875965530c0ee534c51c6849 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 18:49:20 +0800
+Subject: [PATCH 206/350] =?UTF-8?q?G14=20=E6=94=B6=E5=B0=BE=EF=BC=9A?=
+ =?UTF-8?q?=E8=BD=AE=E8=BD=AC=E9=98=88=E5=80=BC=E5=8D=95=E4=BD=8D=E7=BA=A0?=
+ =?UTF-8?q?=E6=AD=A3=EF=BC=88=E5=AD=97=E7=AC=A6=E8=80=8C=E9=9D=9E=E5=AD=97?=
+ =?UTF-8?q?=E8=8A=82=EF=BC=89256K=20=E5=AD=97=E7=AC=A6=20=E2=86=92=20128K?=
+ =?UTF-8?q?=20=E5=AD=97=E7=AC=A6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实测发现：base.length 数的是 UTF-16 code unit，中文日志 1 字符≈3 字节
+⇒ 旧阈值「256 KB」实际约 500~700 KB，正好卡在「读一次超 6s」的失败点附近，轮转可能永远来不及触发
+   （实测 472 KB / 240071 字符时仍未轮转）。
+⇒ 常量改名 LOG_ROTATE_CHARS 并降到 128K 字符（≈250~380 KB），给读超时留足余量。
+
+端到端验证（旧阈值路径已实测）：事件日志被填充到 300047 字符后，
+下一次 flush 把 585,840 字节的旧内容归档到 _yomi_test_logs/_yomi_event_log.20261103-184539.txt，
+主日志重置为 6 行 ⇒ **归档而非覆盖**，路径通。新阈值在下次整页加载后生效。
+
+selfcheck 八件套全过（214 自测 0 失败）
+---
+ apps/core/_yomi_devtools.js | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index ccbeb1705..18b0ccb7b 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -162,7 +162,11 @@ try {
+ 			return false;
+ 		}
+ 	}
+-	const LOG_ROTATE_BYTES = 256 * 1024; // 超过就轮转（读一次保持在毫秒级）
++	/* ⚠️ 阈值单位是**字符**不是字节：`base.length` 数的是 UTF-16 code unit，
++	 *   而日志是中文为主 ⇒ 1 字符 ≈ 3 字节。上一版写「256 KB」实际约 **500~700 KB**，
++	 *   正好卡在「读一次超过 6 s」的失败点附近 ⇒ 轮转可能永远来不及触发（实测 472 KB / 240071 字符时仍未轮转）。
++	 *   ⇒ 取 128K 字符（≈250~380 KB），给读超时留足余量。 */
++	const LOG_ROTATE_CHARS = 128 * 1024;
+ 	const LOG_BUF_MAX = 512 * 1024; // 长时间读失败时的内存上限（只保留尾部）
+ 	function logStamp() {
+ 		try {
+@@ -181,7 +185,7 @@ try {
+ 		}
+ 		let base = old;
+ 		let archived = null;
+-		if (base.length > LOG_ROTATE_BYTES) {
++		if (base.length > LOG_ROTATE_CHARS) {
+ 			const arch = "_yomi_test_logs/" + name.replace(/^.*[\\/]/, "").replace(/\.txt$/i, "") + "." + logStamp() + ".txt";
+ 			// 归档**成功**才清空；失败就继续往原文件追加（宁可文件大，也不能丢）
+ 			if (await writeTextSafe(arch, base)) {

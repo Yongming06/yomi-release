@@ -1,0 +1,28 @@
+From 7f28ce015be857becd31ebb86e63feb087e7240d Mon Sep 17 00:00:00 2001
+From: lead <lead@local>
+Date: Fri, 13 Nov 2026 03:30:05 +0800
+Subject: [PATCH 246/350] =?UTF-8?q?feat(ab001-B):=20index.html=20=E6=8E=A5?=
+ =?UTF-8?q?=20=5Fyomi=5Fidentity=5Fpin.js=EF=BC=88=E6=8E=92=E5=9C=A8=20dev?=
+ =?UTF-8?q?tools=20=E4=B9=8B=E5=90=8E=E3=80=81roster=20=E4=B9=8B=E5=89=8D?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/index.html | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/apps/core/index.html b/apps/core/index.html
+index 706fe1367..7f928d4cd 100644
+--- a/apps/core/index.html
++++ b/apps/core/index.html
+@@ -185,6 +185,8 @@
+ 	<script type="module" src="./_yomi_stop_guard.js"></script>
+ 	<!-- dev 专用：自动对局回归测试（仅 127.0.0.1 生效，见文件头注释） -->
+ 	<script type="module" src="./_yomi_devtools.js"></script>
++	<!-- AB-001：身份钉死（只读 localStorage["_yomi_ab_plan"]，缺键零动作）；落在 roster_tuning 之前装钩，保证身份调用序干净 -->
++	<script type="module" src="./_yomi_identity_pin.js"></script>
+ 	<!-- dev 专用：探针通道（只读 Hook → _yomi_test_logs/run-<stamp>.log）；必须在 devtools 之后 -->
+ 	<script type="module" src="./_yomi_probe.js"></script>
+ 	<script type="module" src="./_yomi_roster_tuning.js"></script>

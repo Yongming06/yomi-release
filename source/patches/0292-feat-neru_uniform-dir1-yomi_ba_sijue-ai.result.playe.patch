@@ -1,0 +1,23 @@
+From 8455be83fbaa8915e9eea880f70f1fb04d6db69d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 11:34:49 +0800
+Subject: [PATCH 292/350] feat(neru_uniform-dir1): yomi_ba_sijue
+ ai.result.player 1 -> 2 (B arm, single line)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7dadd383..9482696f5 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5806,7 +5806,7 @@ const skillsBatch03 = {
+ 			await player.useCard({ name: "juedou" }, foe).set("addCount", false);
+ 			game.log(player, "发动【死决】视为对", foe, "使用【决斗】");
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 3, result: { player: 2 } },
+ 		group: ["yomi_ba_sijue_watch"],
+ 	},
+ 	yomi_ba_sijue_watch: {

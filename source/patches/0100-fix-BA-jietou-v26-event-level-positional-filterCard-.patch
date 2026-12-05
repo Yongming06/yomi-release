@@ -1,7 +1,7 @@
 From a6dc8016add3d04e76e373ee8083513f1ce43e48 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 13:20:46 +0800
-Subject: [PATCH 100/150] fix(BA): jietou v26 - event-level positional
+Subject: [PATCH 100/350] fix(BA): jietou v26 - event-level positional
  filterCard function per review
 
 ---

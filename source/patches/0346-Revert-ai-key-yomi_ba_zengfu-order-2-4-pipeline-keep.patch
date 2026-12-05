@@ -1,0 +1,27 @@
+From b17c5b7a68736bb4e1738cfd3ca8f35a83f12e42 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 19 Nov 2026 03:32:10 +0800
+Subject: [PATCH 346/350] =?UTF-8?q?Revert=20"ai:=20key=20yomi=5Fba=5Fzengf?=
+ =?UTF-8?q?u=20order=202=E2=86=924=20(pipeline=20keep)"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit e988da67f7d9d8b8c30ea15990b93cbcd34f51cb.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index a01071003..1535f12fd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2380,7 +2380,7 @@ const skillsBatch02 = {
+ 			player.addSkill("yomi_ba_zengfu_expire");
+ 			game.log(player, "对", targets, "发动了【增幅】");
+ 		},
+-		ai: { order: 4, result: { player: 1 } },
++		ai: { order: 2, result: { player: 1 } },
+ 	},
+ 	yomi_ba_zengfu_buff: {
+ 		sub: true,

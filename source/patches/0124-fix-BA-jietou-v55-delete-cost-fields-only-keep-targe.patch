@@ -1,7 +1,7 @@
 From dd897e258fa032129780a7404ef49dc4b9873a36 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 17:14:00 +0800
-Subject: [PATCH 124/150] fix(BA): jietou v55 - delete cost fields only, keep
+Subject: [PATCH 124/350] fix(BA): jietou v55 - delete cost fields only, keep
  target fields
 
 ---

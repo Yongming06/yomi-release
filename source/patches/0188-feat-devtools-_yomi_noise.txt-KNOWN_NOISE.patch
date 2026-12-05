@@ -1,0 +1,75 @@
+From 233614bd27ddbad14760f0397eb2d58adc684fed Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 17:40:11 +0800
+Subject: [PATCH 188/350] =?UTF-8?q?feat(devtools):=20=E5=A4=96=E9=83=A8?=
+ =?UTF-8?q?=E5=99=AA=E5=A3=B0=E7=99=BD=E5=90=8D=E5=8D=95=20=5Fyomi=5Fnoise?=
+ =?UTF-8?q?.txt=EF=BC=88=E6=89=B9=E6=AC=A1=E5=BC=80=E5=A7=8B=E8=87=AA?=
+ =?UTF-8?q?=E5=8A=A8=E5=B9=B6=E5=85=A5=20KNOWN=5FNOISE=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 背景：`[vite] failed to connect to websocket` / die-audio 这类**本体或环境噪音**会被挂具当成我方 bug，
+  导致整局 error-skip、报告里出现假红（实测 100 局里 13 局被误标）。
+- 现在批次开始时读 `apps/core/_yomi_noise.txt`（一行一条签名）并入 `KNOWN_NOISE`，
+  由 `tools/yomi_loop_triage.py` 自动学习追加 ⇒ 下一批次起不再误判。
+- 文件加入 .gitignore（运行态白名单）。
+---
+ .gitignore                  |  1 +
+ apps/core/_yomi_devtools.js | 25 +++++++++++++++++++++++++
+ 2 files changed, 26 insertions(+)
+
+diff --git a/.gitignore b/.gitignore
+index 813e1dc74..38a497c83 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -49,5 +49,6 @@ apps/core/_yomi_damage_log.txt
+ apps/core/_yomi_probe_cardai.log
+ apps/core/_yomi_probe_ready.log
+ apps/core/_yomi_probe_selfheal.log
++apps/core/_yomi_noise.txt
+ apps/core/_yomi_auto_report.txt
+ apps/core/_yomi_errors.log
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index bc14a2e86..9d829cf09 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -108,6 +108,28 @@ try {
+ 	const errLines = async () => (await readText(ERRLOG)).split("\n").length;
+ 	/** 已知的**本体噪音**：出现这些字样的报错不算「我们的 bug」，也不该让本局被跳过 ✓ */
+ 	const KNOWN_NOISE = ["when parsing die audio", "Cannot find lidian"];
++	/** 【2026-11-02】外部噪声白名单 `_yomi_noise.txt`（一行一条签名）：
++	 *   由 tools/yomi_loop_triage.py 自动学习追加（die audio 类 / vite websocket 类），
++	 *   每个批次开始时并入 KNOWN_NOISE ⇒ 这类"环境/本体噪音"不再把我方局标成 bug、不再触发 error-skip。 */
++	const NOISE_FILE = "_yomi_noise.txt";
++	async function loadExternalNoise() {
++		try {
++			const txt = await readText(NOISE_FILE);
++			if (!txt) return 0;
++			let n = 0;
++			for (const line of txt.split("\n")) {
++				const s = line.trim();
++				if (!s || s.startsWith("#")) continue;
++				if (!KNOWN_NOISE.includes(s)) {
++					KNOWN_NOISE.push(s);
++					n++;
++				}
++			}
++			return n;
++		} catch (e) {
++			return 0;
++		}
++	}
+ 	/** 我们自己用 console.error 打的**诊断日志**（不是报错）：命中前缀且无栈帧/无真错误类型的块，按「诊断」处理 ✓ */
+ 	const KNOWN_DIAGNOSTIC = ["[姐头"];
+ 	/** 「这一行本身是不是错误特征行」：真错误类型，或栈帧行 ✓ */
+@@ -787,6 +809,9 @@ try {
+ 		applySpeed(st || loadState() || {});
+ 		installDamageAudit("批次开始");
+ 		installEventAudit("批次开始");
++		// 【2026-11-02】并入外部噪声白名单（_yomi_noise.txt，由 yomi_loop_triage.py 自动学习）
++		const addedNoise = await loadExternalNoise();
++		if (addedNoise) await appendText(REPORT, "  [噪声白名单] 外部加载 " + addedNoise + " 条（_yomi_noise.txt）\n");
+ 		enableAuto();
+ 		// 最多等 9 秒让它自己进局（选将界面就兜底点选）
+ 		for (let i = 0; i < 6 && !(ingame() && aliveCount() > 1); i++) {

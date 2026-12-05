@@ -1,0 +1,40 @@
+From a6b2ffbcc389c64fb6f6dcd25091011d5afed6f9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 31 Oct 2026 01:59:33 +0800
+Subject: [PATCH 170/350] =?UTF-8?q?fix(cards):=20=E5=BD=97=E6=98=9F?=
+ =?UTF-8?q?=E5=8F=AA=E4=BF=9D=E7=95=99=E4=B8=80=E5=BC=A0=E5=AE=9E=E4=BD=93?=
+ =?UTF-8?q?=E7=89=8C=EF=BC=88=E5=88=A0=20=E2=99=A06=EF=BC=8C=E7=95=99=20?=
+ =?UTF-8?q?=E2=99=A66=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+创作者要求：牌堆里彗星出现两张（♦6 + ♠6，同一卡 id 的两张实体牌）不合预期，改为一张。
+
+- `yomi_pack_rock_kingdom_world.list` 删除 `["spade", 6, "yomi_huixing"]`（原 CSV id=54）
+- 洛克王国世界：list 实体牌 23 → **22**；全库实体牌 52 → **51**（与「有实体牌的卡 id 51」一一对应）
+- ⚠️ 这是删除 list **中间项**，其后的 13 条下标整体 -1（huoyunche … zheshe）。
+  按本项目 `list` 只许 append 的纪律，这里属例外，已在该行上方写明：
+  若玩家曾对本包这 13 张用过「单卡禁用」，需重新勾选一次（一次性影响）。
+
+自检：check_syntax 13/13 · check_cards 0 findings · test_yomi_cards 212/212
+---
+ apps/core/card/yomi_pack_rock_kingdom_world.js | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index 841f8fbda..56dc6a8d2 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -1065,7 +1065,10 @@ export default {
+ 		["heart", 4, "yomi_guangren"], // 红桃 4（无色卡轮转全局第 17 位）
+ 		["heart", 8, "yomi_houfa_zhiren"], // 红桃 8（无色卡轮转全局第 21 位）
+ 		["diamond", 6, "yomi_huixing"], // 方块 6（无色卡轮转全局第 6 位，CSV id=2）
+-		["spade", 6, "yomi_huixing"], // 黑桃 6（无色卡轮转全局第 19 位，CSV id=54，与上面同一张卡的第二张实体牌）
++		// ⚠️ 2026-10-30 创作者要求：彗星**只保留一张**实体牌（原 CSV id=54 的黑桃 6 那张已删除）。
++		//    注意：删除的是 list 中间项，**其后的条目下标整体 -1**。
++		//    若玩家曾对本包这 13 张（huoyunche 之后到 zheshe）用过「单卡禁用」，下标会错位，
++		//    需在游戏设置里重新勾选一次（一次性影响，之后不再变）。
+ 		["club", 4, "yomi_huoyunche"], // 梅花 4（无色卡轮转全局第 4 位，第一批）
+ 		["diamond", 2, "yomi_mingsha_xianjing"], // 方块 2（无色卡轮转全局第 2 位，第一批）
+ 		["club", 12, "yomi_monengbao"], // 梅花 Q(12)（无色卡轮转全局第 12 位）

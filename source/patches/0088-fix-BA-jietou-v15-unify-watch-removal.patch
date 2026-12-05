@@ -1,7 +1,7 @@
 From 4317513c8ac0b3982a0ed8f3cb9c4332bd7635d4 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 11:28:43 +0800
-Subject: [PATCH 088/150] fix(BA): jietou v15 unify watch removal
+Subject: [PATCH 088/350] fix(BA): jietou v15 unify watch removal
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 19 ++-----------------

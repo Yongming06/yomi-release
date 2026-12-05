@@ -1,7 +1,7 @@
 From 759d22f9ed11bdb83a14f13ffcbe834f2dc0f80b Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 11:30:15 +0800
-Subject: [PATCH 089/150] fix(BA): jietou v16 fix meta init order
+Subject: [PATCH 089/350] fix(BA): jietou v16 fix meta init order
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 4 ++--

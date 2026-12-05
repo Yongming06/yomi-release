@@ -1,0 +1,85 @@
+From ef20b70f9109b768fd513e9fe71a239a3b64f7b6 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 31 Oct 2026 16:11:35 +0800
+Subject: [PATCH 173/350] =?UTF-8?q?fix(ba):=20=E9=99=8D=E9=98=B2=E8=AF=A2?=
+ =?UTF-8?q?=E9=97=AE=E6=8C=AA=E5=88=B0=E4=BC=A4=E5=AE=B3=E5=8A=A8=E7=94=BB?=
+ =?UTF-8?q?=E4=B9=8B=E5=90=8E=20+=20=E8=A7=A6=E5=8F=91=E5=AE=83=E7=9A=84?=
+ =?UTF-8?q?=E9=82=A3=E5=BC=A0=E6=9D=80=E4=B8=8D=E5=86=8D=E5=90=83=20+1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+【问题】创作者实机发现：星野（临战）防御的【降防】在伤害计算**前**触发，
+导致「触发降防的那张杀」自己也吃到 +1，与设计不符。
+
+【根因】主技能与 buff 都挂在同一个 damageBegin3 阶段：
+- yomi_ba_jiangfang      { source: damageBegin3 } → 立刻给目标 addSkill(buff)
+- yomi_ba_jiangfang_buff { player: damageBegin3 } → trigger.num++
+主技能先跑 ⇒ 同一阶段内 buff 就生效了 ⇒ 本次杀 +1。
+
+【修法】
+1. 主技能时机 damageBegin3 → **damageAfter**（创作者要求：弹窗放在伤害动画/音效之后）
+   · 副作用正是想要的：buff 在本次伤害结算完之后才挂上，只影响**此后**的杀
+2. 防御性保留 skip 标记（对象身份比对）：万一将来有人把时机改回 damageBegin3，
+   buff 的 filter 仍会跳过触发它的那一次伤害
+3. 目标在动画结束后已阵亡则不再挂降防；清理时一并 delete skip 标记
+
+校验：node --check / check_pack yomi_char_ba ✅8 ⚠️0 ❌0 / selfcheck 八件套全绿
+---
+ apps/core/character/yomi_char_ba/skill.js | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index d661c9f50..9acb5a431 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -306,7 +306,11 @@ const skills = {
+ 		},
+ 	},
+ 	yomi_ba_jiangfang: {
+-		trigger: { source: "damageBegin3" },
++		// 2026-10-31 创作者要求：询问弹窗放在**伤害动画与音效之后**（damageAfter），
++		//   而不是伤害计算前（damageBegin3）。
++		//   副作用正好也是想要的：buff 在本次伤害结算完之后才挂上 ⇒ 触发降防的那张杀
++		//   自己吃不到 +1，只影响**此后**的杀（原来的 bug 就是这样产生的）。
++		trigger: { source: "damageAfter" },
+ 		filter(event, player) {
+ 			if (!event.card || get.name(event.card) !== "sha" || !event.player) return false;
+ 			// 「本技能不可与自己叠加」：目标身上已经有本技能给的标记时不再询问
+@@ -319,6 +323,12 @@ const skills = {
+ 		},
+ 		async content(event, trigger, player) {
+ 			const target = trigger.player;
++			if (target.isDead()) return; // 伤害动画结束后可能已经阵亡，没必要再挂降防
++			// 2026-10-31（防御性保留）：现在时机已改到 damageAfter，本次伤害早已结算完，
++			//   这张跳过标记其实用不上了；留着是为了万一将来有人把时机改回 damageBegin3 ——
++			//   那种情况下 buff 会连「触发它的那张杀」一起 +1（原来的 bug），
++			//   buff 的 filter 靠这个对象身份比对就能挡住。
++			target.storage.yomi_ba_jiangfang_skip = trigger;
+ 			await target.addSkill("yomi_ba_jiangfang_buff");
+ 			if (!player.storage.yomi_ba_jiangfang_list) player.storage.yomi_ba_jiangfang_list = [];
+ 			player.storage.yomi_ba_jiangfang_list.push(target);
+@@ -334,7 +344,10 @@ const skills = {
+ 		},
+ 		trigger: { player: "damageBegin3" },
+ 		filter(event, player) {
+-			return !!event.card && get.name(event.card) === "sha";
++			if (!event.card || get.name(event.card) !== "sha") return false;
++			// 2026-10-31：跳过「触发降防的那张杀」——只对**此后**的杀生效
++			if (player.storage.yomi_ba_jiangfang_skip === event) return false;
++			return true;
+ 		},
+ 		async content(event, trigger, player) {
+ 			trigger.num++;
+@@ -351,7 +364,10 @@ const skills = {
+ 			return (player.storage.yomi_ba_jiangfang_list || []).length > 0;
+ 		},
+ 		async content(event, trigger, player) {
+-			for (const target of player.storage.yomi_ba_jiangfang_list) target.removeSkill("yomi_ba_jiangfang_buff");
++			for (const target of player.storage.yomi_ba_jiangfang_list) {
++				target.removeSkill("yomi_ba_jiangfang_buff");
++				delete target.storage.yomi_ba_jiangfang_skip; // 顺带清掉跳过标记
++			}
+ 			player.storage.yomi_ba_jiangfang_list = [];
+ 		},
+ 	},

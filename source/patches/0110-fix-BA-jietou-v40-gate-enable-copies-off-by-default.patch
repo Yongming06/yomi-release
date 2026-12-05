@@ -1,7 +1,7 @@
 From c93994ff69f045a681afa78acd16d2df91d4e69c Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:13:52 +0800
-Subject: [PATCH 110/150] fix(BA): jietou v40 - gate enable copies off by
+Subject: [PATCH 110/350] fix(BA): jietou v40 - gate enable copies off by
  default
 
 ---

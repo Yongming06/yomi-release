@@ -1,0 +1,66 @@
+From 4c9c540dfe40af79245182df829178469b619b6f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 15:22:27 +0800
+Subject: [PATCH 157/350] =?UTF-8?q?fix(cards):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=20filter=20=E9=87=8C=E8=A2=AB=E9=81=AE?=
+ =?UTF-8?q?=E8=94=BD=E7=9A=84=E9=87=8D=E5=A4=8D=20case=20=E5=AF=BC?=
+ =?UTF-8?q?=E8=87=B4=E3=80=90=E9=85=92=E3=80=91=E3=80=90=E6=A1=83=E3=80=91?=
+ =?UTF-8?q?=E4=BB=8D=E8=B5=B0=20After=EF=BC=88=E5=9B=9E=E5=AE=8C=E8=A1=80?=
+ =?UTF-8?q?=E6=89=8D=E5=BC=B9=E7=AA=97=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实机现象：求桃窗口用【酒】自救，先回复体力，之后才弹「事不过三」询问。
+
+根因（两层）：
+1) filter 里存在**两个 `case "useCard1"`**：旧的「只认【无懈可击】」排在前面，
+   把新写的「响应目的 / 响应窗口内用牌」整条遮蔽（JS switch 命中第一个即返回）
+   ⇒ 【酒】【桃】根本进不了 content，仍落到窗口 After 才询问。
+2) 上一轮只改了 content 没改 filter，所以 ②「响应窗口内使用」这条判据从未生效。
+
+修法：
+- 删除被遮蔽的旧 case；
+- filter 判据改为 `event._yomi_sgb_respond === true || !!yomiSgbWindowOfUse(event)`，
+  即「响应型技能打了标记」或「这张牌是在响应窗口内被使用（dying/respondShan/respondSha/wuxie/respondTo）」。
+
+校验：test_yomi_cards 202 通过 / 0 失败
+（新增 filter 断言：求桃窗口用【酒】放行、出牌阶段自用【桃】不放行、带标记牌放行；
+ 并把【无懈可击】的断言改成带 respondTo 的真实事件形态）
+---
+ apps/core/card/yomi_pack_sanguo.js | 22 ++++++++++++----------
+ 1 file changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 74c55262a..9a9539eed 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1240,16 +1240,18 @@ export default {
+ 					case "recoverBegin":
+ 						return true;
+ 
+-					case "useCard1":
+-						// 「使用响应牌」只认【无懈可击】；【杀】【闪】等的「打出」走 respond
+-						return !!(event.card && event.card.name === "wuxie");
+-					case "useCard1":
+-						// ★ 判据 = **「那一刻的目的是响应」**（创作者 2026-10-30 定义）：
+-						//   不走标准响应窗口、但由响应型技能在反应时机打出的牌，
+-						//   在它们的 `useCard` 事件上打 `_yomi_sgb_respond` 标记。
+-						//   为什么不用牌名白名单：限一锁鸟 / 给主公道喜 的 `enable` 也为 true，
+-						//   按名字计会把「平时主动使用」也误算成响应。
+-						return event._yomi_sgb_respond === true;
++					case "useCard1": {
++						// ★ 判据 = **「那一刻的目的是响应」**（创作者 2026-10-30 定义），两条来源：
++						//   ① `_yomi_sgb_respond` 标记：不走标准窗口、由响应型技能在反应时机打出的牌
++						//      （灰流丽之笑 / 接着奏乐接着舞 / 限一锁鸟 / 死亡是凉爽的夏夜 / 给主公道喜）；
++						//      为什么不用牌名白名单：锁鸟、给主公道喜的 `enable` 也为 true，
++						//      按名字计会把「平时主动使用」误算成响应。
++						//   ② 这张牌是在**响应窗口内**被使用的（求桃 dying / 杀要闪 / 决斗要杀 / 无懈）
++						//      ——【桃】【酒】【闪】【杀】【无懈可击】以及转化牌都走这条。
++						//   ⚠️ 2026-10-30 踩坑：只改 content 不改 filter ⇒ ②永远进不来，
++						//      于是仍然落到窗口 After 才询问（实机：酒回完血才弹事不过三）。
++						return event._yomi_sgb_respond === true || !!yomiSgbWindowOfUse(event);
++					}
+ 					case "chooseToRespondBegin":
+ 					case "chooseToUseBegin": {
+ 						const st0 = player.storage["yomi_caoshibingfa_shibuguosan_skill"] || {};

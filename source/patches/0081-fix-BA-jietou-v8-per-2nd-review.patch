@@ -1,7 +1,7 @@
 From 5742fe3eab506537a1ff8cc99c08cff066f68a69 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 02:31:26 +0800
-Subject: [PATCH 081/150] fix(BA): jietou v8 per 2nd review
+Subject: [PATCH 081/350] fix(BA): jietou v8 per 2nd review
 
 ---
  apps/core/_yomi_damage_log.txt            | 203 ++++++++++++++++++++++

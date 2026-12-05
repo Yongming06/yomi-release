@@ -1,0 +1,31 @@
+From 120457566559d864ac826437aa11e1372c54e867 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 18 Nov 2026 04:51:18 +0800
+Subject: [PATCH 342/350] =?UTF-8?q?ai:=20alice=5Fmaid=20yomi=5Fba=5Fguangp?=
+ =?UTF-8?q?ao=20order=203=E2=86=925=20(pipeline=20keep)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+dE=0.147321 pairs=79 verdict=reject
+plan=ab_plan_alice_maid_order3to5.json seed=202611174
+guidsA=8cc01ebc31cc,8c8626c1a5c0,d5a5da8c6937,6d60b2519e4c,887eb557f799,bf5af741f884,50cc3719da59
+guidsB=b9c71465c468,2882d4ec8453,c49205f82f77,086dc845156c,b57651cb6565
+keptBy=_coord/tools/pipeline.mjs (auto-commit，创作者 2026-11-17 授权)
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 9b2b10443..ab00d1fa0 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2016,7 +2016,7 @@ const skillsBatch02 = {
+ 				delete player.storage.yomi_ba_guangpao_active;
+ 			}
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 5, result: { player: 1 } },
+ 		group: ["yomi_ba_guangpao_watch"],
+ 	},
+ 	yomi_ba_guangpao_watch: {

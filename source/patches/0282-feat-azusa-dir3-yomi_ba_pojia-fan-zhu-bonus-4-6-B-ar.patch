@@ -1,0 +1,23 @@
+From 8b8c38a83dbb7139e5b15b0d3dfbb4f4067fb138 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 04:34:17 +0800
+Subject: [PATCH 282/350] feat(azusa-dir3): yomi_ba_pojia fan->zhu bonus 4 -> 6
+ (B arm, single line)
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b7dadd383..bd109e85d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -392,7 +392,7 @@ const skills = {
+ 						const base = 1 - get.attitude(player, target); // 越敌对越高
+ 						// ★ 反贼视角（2026-10-05 用户指定）：优先把"下一次伤害+1"给主公（加速击杀）；
+ 						//   但主公**太健康**（比血最少的忠臣还高出 2 点以上）时，改给忠臣削主公羽翼。
+-						if (player.identity === "fan" && target.identity === "zhu") return base + 4;
++						if (player.identity === "fan" && target.identity === "zhu") return base + 6;
+ 						if (player.identity === "fan" && target.identity === "zhong") {
+ 							const zhu = game.findPlayer(p => p.identity === "zhu");
+ 							const zhong = game.filterPlayer(p => p.identity === "zhong");

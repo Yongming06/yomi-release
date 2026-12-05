@@ -1,0 +1,24 @@
+From c0fa2284ff43d34d054c5b52b30b4e2cfd95ee29 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 17:38:25 +0800
+Subject: [PATCH 302/350] Revert "feat(rio_battle-dir3): yomi_ba_caokong
+ ai.order 3 -> 1 (B arm, single line)"
+
+This reverts commit 5b2a99f32188f160596628cc19dbdea9e8eb6d4f.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index b2e4682f4..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -6203,7 +6203,7 @@ const skillsBatch03 = {
+ 		//   ⇒ AI 永不主动选择它。同包兄弟 yomi_ba_diansha(:6107) / yomi_ba_guangpao 均有 ai，唯本技漏。
+ 		//   只补 order / result，不动 filter / chooseButton / backup / content / enable。
+ 		//   注：chooseToRespond（如出【闪】）走另一条路径，不受 order 影响。
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 3, result: { player: 1 } },
+ 		group: ["yomi_ba_caokong_reset"],
+ 	},
+ 	yomi_ba_caokong_reset: {

@@ -1,0 +1,106 @@
+From f583565a3a675c8a6c3aca1ff1492c26295d4624 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 4 Nov 2026 12:08:38 +0800
+Subject: [PATCH 209/350] =?UTF-8?q?G20=20=E6=94=B6=E5=AE=98=EF=BC=9A?=
+ =?UTF-8?q?=E5=9B=9B=E5=8D=A1=20chooseToRespond=20=E5=93=8D=E5=BA=94?=
+ =?UTF-8?q?=E9=93=BE=E4=B8=89=E4=BB=B6=E5=A5=97=EF=BC=88respondTo=20/=20?=
+ =?UTF-8?q?=3F.bool=20/=20gangzhi=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+现象：2026-11-04 10:19 跑批 PROPOSAL 报 yomi_pack_rock_kingdom_world.js:501
+  TypeError: Cannot read properties of undefined (reading 'bool')
+  事件链 yomi_huoyunche:0 <- useCard:12 <- chooseToUse:4 <- phaseUse:3
+影响：蝙蝠 / 火云车 / 鸣沙陷阱 / 魔能爆 四张，被【无懈可击】取消或 respond 被无效化时
+  forResult() 返回 undefined ⇒ 解构崩、结算帧残留，连锁出后续 undefined 报错。
+
+根因（三层）：
+  ① 引擎侧 content.ts:5716-5718 —— chooseToRespond 只在 event.parent.card 存在时
+     才给 respond() 补 respondTo；本牌响应窗口挂在 useCard 的逐目标结算事件下（父事件无 card）。
+  ② 官方对照 standard.js:1372(杀)/:1751(闪) 都显式 next.set("respondTo", [player, event.card])。
+  ③ 实测 _yomi_event_log.txt 里另一次火云车整链无【已结算】/【未生效】= 被 eventNeutralized 截断。
+
+修法（+21/−8）：
+  1) 四处补 next.set("respondTo", [player, event.card])；
+  2) forResult() 判空统一 ?.bool（undefined = 响应失败/被打断）；
+  3) 致死/护甲判据补 || target.hasSkill("gangzhi")（官方 :1346/:1725 同为「无甲」，原写法漏判【刚直】）。
+
+复验：一次性 10 局 yomiForceAll，done 10/10 FINISHED；reading 'bool' = 0（修前必现）；
+  四卡效果日志 火云车 10 / 蝙蝠 7 / 鸣沙 9 / 魔能爆 25；
+  关键取证【被取消】魔能爆·蝙蝠（被无懈）、【被取消】火云车（被无效）—— 修前必崩路径被真实走到且无崩。
+门禁：test_yomi_cards 新增 L 组 17 条断言（214 → 231），伪证测试 3/3 命中；九件套 9/9 全绿。
+---
+ .../core/card/yomi_pack_rock_kingdom_world.js | 29 ++++++++++++++-----
+ 1 file changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index e5ee6ce0d..4be01927c 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -86,13 +86,20 @@ export default {
+ 					return;
+ 				}
+ 				// 目标可打出一张【闪】抵消
++				// 【G20 · 2026-11-04】chooseToRespond 的 respondTo 不能漏（与官方【杀】【闪】同口径）：
++				//   content.ts:5716-5718 只有 event.parent.card 存在时才给 respond() 事件补 respondTo；
++				//   本牌响应窗口挂在 useCard 的逐目标结算事件下，父事件没有 card，被【无懈可击】等取消
++				//   respond 时链路会断，且 forResult() 可能返回 undefined。官方写法 standard.js:1372(杀)/1751(闪)。
++				//   三件事一起补：① respondTo；② 统一 ?.bool 判空（undefined = 响应失败/被打断）；
++				//   ③ 致死/护甲判据补 || target.hasSkill("gangzhi")（官方 :1346 / :1725 同为「无甲」）。
+ 				const next = target.chooseToRespond();
+ 				next.set("filterCard", (card, target2) => get.name(card) === "shan" && lib.filter.cardRespondable(card, target2));
+ 				next.set("prompt", "蝙蝠：请打出一张【闪】，否则受到1点伤害");
+ 				next.set("ai", card => (get.event().toRespond ? get.order(card) : -1));
+-				next.set("toRespond", 1 >= target.hp + (player.hasSkillTag("jueqing", false, target) ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++				next.set("toRespond", 1 >= target.hp + (player.hasSkillTag("jueqing", false, target) || target.hasSkill("gangzhi") ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++				next.set("respondTo", [player, event.card]);
+ 				const result = await next.forResult();
+-				if (!result.bool) {
++				if (!result?.bool) {
+ 					// 吸血（本项目自定义关键词）：造成伤害后为你回复**等量**体力 ——
+ 					// 伤害因其他效果增减时，回复量随之变化（见《卡牌作业手册》「吸血」条）。
+ 					const damageEvent = target.damage(1, player);
+@@ -507,10 +514,12 @@ export default {
+ 				next.set("filterCard", (card, target2) => get.name(card) === "shan" && lib.filter.cardRespondable(card, target2));
+ 				next.set("prompt", "火云车：请打出一张【闪】，否则受到2点火焰伤害");
+ 				next.set("ai", card => (get.event().toRespond ? get.order(card) : -1));
+-				const toRespond = 2 >= target.hp + (player.hasSkillTag("jueqing", false, target) ? 0 : target.hujia) || get.damageEffect(target, player, target, "fire") < 0;
++				const toRespond = 2 >= target.hp + (player.hasSkillTag("jueqing", false, target) || target.hasSkill("gangzhi") ? 0 : target.hujia) || get.damageEffect(target, player, target, "fire") < 0;
+ 				next.set("toRespond", toRespond);
++				// 【G20】同蝙蝠：补 respondTo + ?.bool 判空（官方 standard.js:1751 / :1346 口径）
++				next.set("respondTo", [player, event.card]);
+ 				const result = await next.forResult();
+-				if (!result.bool) {
++				if (!result?.bool) {
+ 					await target.damage(2, player, "fire");
+ 					game.log(player, "【已生效】火云车 →", target, "未打出【闪】，受到 2 点火焰伤害");
+ 				} else {
+@@ -574,9 +583,11 @@ export default {
+ 					});
+ 					next.set("prompt", `鸣沙陷阱：请打出一张【杀】或【闪】抵消1点伤害（剩余${num}点，可随时停止）`);
+ 					next.set("ai", card => (get.event().toRespond ? get.order(card) : -1));
+-					next.set("toRespond", num >= target.hp + (player.hasSkillTag("jueqing", false, target) ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++					next.set("toRespond", num >= target.hp + (player.hasSkillTag("jueqing", false, target) || target.hasSkill("gangzhi") ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++					// 【G20】同蝙蝠：补 respondTo + ?.bool 判空（官方 standard.js:1751 / :1346 口径）
++					next.set("respondTo", [player, event.card]);
+ 					const result = await next.forResult();
+-					if (!result.bool) {
++					if (!result?.bool) {
+ 						break;
+ 					}
+ 					msBlocked++;
+@@ -618,9 +629,11 @@ export default {
+ 					next.set("filterCard", (card, target2) => lib.filter.cardRespondable(card, target2));
+ 					next.set("prompt", `魔能爆：请打出一张牌抵消1点伤害（剩余${num}点，可随时停止）`);
+ 					next.set("ai", card => (get.event().toRespond ? get.order(card) : -1));
+-					next.set("toRespond", num >= target.hp + (player.hasSkillTag("jueqing", false, target) ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++					next.set("toRespond", num >= target.hp + (player.hasSkillTag("jueqing", false, target) || target.hasSkill("gangzhi") ? 0 : target.hujia) || get.damageEffect(target, player, target) < 0);
++					// 【G20】同蝙蝠：补 respondTo + ?.bool 判空（官方 standard.js:1751 / :1346 口径）
++					next.set("respondTo", [player, event.card]);
+ 					const result = await next.forResult();
+-					if (!result.bool) {
++					if (!result?.bool) {
+ 						break;
+ 					}
+ 					num--;

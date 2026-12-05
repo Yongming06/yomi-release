@@ -1,0 +1,104 @@
+From 702ea8fa0a01fd3441b072f368b57e4cde96f4c4 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 15:32:32 +0800
+Subject: [PATCH 158/350] =?UTF-8?q?fix(cards):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=E6=94=B9=E7=94=A8=E3=80=8C=E7=AA=97=E5=8F=A3?=
+ =?UTF-8?q?=20Begin=20=E8=AE=B0=E5=BD=95=20+=20useCard1=20=E5=88=A4?=
+ =?UTF-8?q?=E5=AE=9A=E3=80=8D=EF=BC=8C=E4=B8=8D=E5=86=8D=E4=BE=9D=E8=B5=96?=
+ =?UTF-8?q?=E4=BA=8B=E4=BB=B6=E6=A0=91=20parent?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+前情：把询问前移到 useCard1 后，实机【酒】仍在回血之后才弹窗 ⇒ useCard1 分支没进来。
+`game.createEvent` 的 parent 是靠 `parent.next` Proxy 赋值的，不同路径下不一定已挂上，
+`yomiSgbWindowOfUse()` 顺着 parent 爬可能拿不到响应窗口 ⇒ filter 恒假。
+
+改法（双保险）：
+1) `chooseToUseBegin` / `chooseToRespondBegin` 的 filter 从「仅封锁期」改为
+   「只要是响应窗口就进」（`yomiSgbIsRespondWindow(event)`），content 里把窗口记进
+   `st.window`（封锁期同时把 filterCard 封死，弹窗不出现）；
+2) `useCard1` 判定窗口 = `yomiSgbWindowOfUse(trigger)` **或** 记录下来的 `st.window`（未 finished）；
+   filter 与 content 两处同步；
+3) 窗口 After 结束时清掉 `st.window`，`phaseBegin` 重置时也会清空。
+
+校验：test_yomi_cards 206 通过 / 0 失败
+（新增：窗口 Begin 记录、无 parent 链时靠记录仍能在 useCard1 计数、取消后 targets 清空、封锁期求桃窗口 filterCard 封死）
+---
+ apps/core/card/yomi_pack_sanguo.js | 33 ++++++++++++++++++++++--------
+ 1 file changed, 25 insertions(+), 8 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 9a9539eed..654e156af 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -120,6 +120,8 @@ function yomiSgbWindowOfUse(ev) {
+ 		if (yomiSgbIsRespondWindow(cur)) {
+ 			return cur;
+ 		}
++		// `game.createEvent` 是通过 `parent.next` 的 Proxy 设 parent 的；
++		// 两条都试，避免某些路径上 parent 还没挂上
+ 		cur = cur.parent || (typeof cur.getParent === "function" ? cur.getParent() : null);
+ 	}
+ 	return null;
+@@ -1250,13 +1252,18 @@ export default {
+ 						//      ——【桃】【酒】【闪】【杀】【无懈可击】以及转化牌都走这条。
+ 						//   ⚠️ 2026-10-30 踩坑：只改 content 不改 filter ⇒ ②永远进不来，
+ 						//      于是仍然落到窗口 After 才询问（实机：酒回完血才弹事不过三）。
+-						return event._yomi_sgb_respond === true || !!yomiSgbWindowOfUse(event);
+-					}
+-					case "chooseToRespondBegin":
+-					case "chooseToUseBegin": {
+ 						const st0 = player.storage["yomi_caoshibingfa_shibuguosan_skill"] || {};
+-						return !!(st0.lock && st0.lock.respond);
++						return (
++							event._yomi_sgb_respond === true ||
++							!!yomiSgbWindowOfUse(event) ||
++							!!(st0.window && !st0.window.finished)
++						);
+ 					}
++					case "chooseToRespondBegin":
++					case "chooseToUseBegin":
++						// 只要是**响应窗口**就进 content：①记录窗口（供 useCard1 判定"为响应而用"）
++						// ②封锁期把 filterCard 封死。⚠️ 不能只在封锁期进，否则记不到窗口。
++						return yomiSgbIsRespondWindow(event);
+ 					case "chooseToRespondAfter":
+ 					case "chooseToUseAfter":
+ 						// ★ 判据：`event.result.bool`（本体 clan/skill.js:349、mobile/skill.js:3268 同款）。
+@@ -1350,7 +1357,8 @@ export default {
+ 				// —— 响应型牌（灰流丽之笑 / 接着奏乐接着舞）：在使用时计数，第 4 次可取消 ——
+ 				if (tname === "useCard1") {
+ 					// 本牌是否「为响应而使用」：①响应型技能打的标记 ②所属窗口是响应窗口（含求桃）
+-					const win = yomiSgbWindowOfUse(trigger);
++					// ① 事件树往上找（首选）② 窗口 Begin 时记下的 `st.window`（兜底）
++					const win = yomiSgbWindowOfUse(trigger) || (st.window && !st.window.finished ? st.window : null);
+ 					if (!trigger._yomi_sgb_respond && !win) {
+ 						return;
+ 					}
+@@ -1393,8 +1401,14 @@ export default {
+ 				if (tname === "chooseToRespond" || tname === "chooseToUse") {
+ 					// ⓿ 封锁期：窗口**还没结束**（Begin 阶段）→ 直接把 filterCard 封死
+ 					//   ⇒ 没有任何合法牌 ⇒ 引擎自动跳过，**弹窗根本不出现**（创作者 2026-10-30 要求）
+-					if (st.lock.respond && !trigger.result && yomiSgbIsRespondWindow(trigger)) {
+-						trigger.filterCard = () => false;
++					if (!trigger.result && yomiSgbIsRespondWindow(trigger)) {
++						// ① 记录窗口：`useCard1` 里靠它判断「这张牌是为响应而用」
++						//   （不依赖事件树的 parent 链，2026-10-30 实测 parent 判定不可靠）
++						st.window = trigger;
++						// ② 封锁期：把窗口的 filterCard 封死 ⇒ 没有任何合法牌 ⇒ 弹窗根本不出现
++						if (st.lock.respond) {
++							trigger.filterCard = () => false;
++						}
+ 						return;
+ 					}
+ 					// ★ 创作者 2026-10-30 口径（时点：对方**确认响应之后、那张牌生效之前**）
+@@ -1405,6 +1419,9 @@ export default {
+ 					if (!yomiSgbIsRespondWindow(trigger)) {
+ 						return;
+ 					}
++					if (st.window === trigger) {
++						delete st.window; // 窗口结束，清掉记录
++					}
+ 					// 对方选择「无响应」→ 不询问、不计数
+ 					if (!(trigger.result && trigger.result.bool)) {
+ 						return;

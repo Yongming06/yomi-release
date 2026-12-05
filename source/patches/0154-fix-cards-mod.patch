@@ -1,0 +1,162 @@
+From 8c271fc9ab0dd129930be68cbe0c45c0e4cca297 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 13:23:13 +0800
+Subject: [PATCH 154/350] =?UTF-8?q?fix(cards):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=E5=B0=81=E9=94=81=E6=9C=9F=E3=80=8C=E8=BF=9E?=
+ =?UTF-8?q?=E7=AA=97=E5=8F=A3=E9=83=BD=E4=B8=8D=E5=87=BA=E3=80=8D=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20mod=20=E5=BF=85=E9=A1=BB=E6=8C=82=E5=9C=A8=E5=85=A8?=
+ =?UTF-8?q?=E5=B1=80=E6=8A=80=E8=83=BD=E4=B8=8A?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+症状（创作者实机）：封锁期对手照样打出【闪】（日志「本回合响应已被封锁，该响应牌白出」+「使用了闪」）。
+
+根因：`lib.filter.cardEnabled/cardRespondable` 内部是
+`game.checkMod(card, player, …, "cardEnabled", player)` —— **只遍历「牌使用者自己」的技能**。
+所以写在装备技能上的 mod 只对持有者自己有效，对别人打【闪】完全不生效。
+
+修法（两层）：
+1) 新增全局注册的内部载体 `yomi_caoshibingfa_shibuguosan_global`
+   （charlotte/silent/forced/popup:false/nopop/sub），由它提供
+   `mod.cardEnabled`（禁【闪】【无懈可击】）与 `mod.cardRespondable`（禁一切响应窗口），
+   并加入 registerSanguoGlobalSkills 名单 ⇒ 对全场生效。
+2) 装备技能补挂 `chooseToRespondBegin` / `chooseToUseBegin`：封锁期把该窗口 filterCard 直接封死
+   ⇒ 无合法牌 ⇒ 引擎自动跳过，弹窗根本不出现（不依赖 mod 的兜底）。
+
+校验：selfcheck 六件套全过（自测 191/0）；probe_skills 真实引擎 357 个 yomi 技能、0 pageerror、
+全局载体已注册且两个 mod 钩子齐备。
+---
+ apps/core/card/yomi_pack_sanguo.js | 74 ++++++++++++++++++++----------
+ 1 file changed, 51 insertions(+), 23 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index e8a6d020c..5b92b5a2c 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1129,6 +1129,38 @@ export default {
+ 		//
+ 		// ★ 三类计数各自独立；全场任何角色（含装备者）的行为都计数；封锁对全场生效。
+ 		//   第 4 次询问；拒绝后计数保持 ≥4，之后每再发动一次都再问一次（创作者 2026-10-29 口径）。
++		// ──────────────────────────────────────────────────────────────────────
++		// 事不过三 · 封锁载体（**必须全局注册**，见 registerSanguoGlobalSkills）
++		//   为什么不能写在装备技能里：`lib.filter.cardEnabled/cardRespondable` 走
++		//   `game.checkMod(card, player, …, "cardEnabled", player)`，它只遍历**牌使用者自己**
++		//   的技能 —— 装备者的 mod 对「别人打【闪】」完全不生效（2026-10-30 实机踩过：
++		//   封锁期对手照样打出【闪】）。全局技能对所有人可见，才能拦住全场。
++		yomi_caoshibingfa_shibuguosan_global: {
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			sub: true,
++			mod: {
++				// 封锁期：全场不能用【闪】【无懈可击】
++				cardEnabled(card, player) {
++					if (!yomiSgbLocked("respond")) {
++						return;
++					}
++					const name = card && card.name;
++					if (name === "shan" || name === "wuxie") {
++						return false;
++					}
++				},
++				// 封锁期：所有「打出响应牌」窗口的牌一律不可选
++				cardRespondable(card, player) {
++					if (yomiSgbLocked("respond")) {
++						return false;
++					}
++				},
++			},
++		},
+ 		yomi_caoshibingfa_shibuguosan_skill: {
+ 			// 本体装备技能（八卦阵等）都不写 charlotte —— 写了技能名不显示在卡牌信息里
+ 			equipSkill: true,
+@@ -1150,14 +1182,13 @@ export default {
+ 					"damageBegin3",
+ 					"damageBegin4",
+ 					"recoverBegin",
+-					// ★ 2026-10-30 实测：【杀】要【闪】走的是 `chooseToUse`（card/standard.js:165
+-					//   `target.chooseToUse("请使用一张闪响应杀")`），不是 chooseToRespond；
+-					//   而决斗要【杀】走 chooseToRespond。所以两类窗口都要挂，
+ 					//   计数统一用「窗口结束 + event.responded」，不再用 respond 事件（会漏且会双计）。
++					"phaseBegin",
++					// Begin 只用于「封锁期否决窗口」；After 用于计数/询问
++					"chooseToRespondBegin",
+ 					"chooseToRespondAfter",
+-					"chooseToUseAfter",
+ 					"chooseToUseBegin",
+-					"phaseBegin",
++					"chooseToUseAfter",
+ 				],
+ 			},
+ 			filter(event, player, triggername) {
+@@ -1175,6 +1206,11 @@ export default {
+ 					case "useCard1":
+ 						// 「使用响应牌」只认【无懈可击】；【杀】【闪】等的「打出」走 respond
+ 						return !!(event.card && event.card.name === "wuxie");
++					case "chooseToRespondBegin":
++					case "chooseToUseBegin": {
++						const st0 = player.storage["yomi_caoshibingfa_shibuguosan_skill"] || {};
++						return !!(st0.lock && st0.lock.respond);
++					}
+ 					case "chooseToRespondAfter":
+ 					case "chooseToUseAfter":
+ 						// ★ 判据：`event.result.bool`（本体 clan/skill.js:349、mobile/skill.js:3268 同款）。
+@@ -1186,24 +1222,6 @@ export default {
+ 						return false;
+ 				}
+ 			},
+-			mod: {
+-				// 封锁期：全场不能用【闪】【无懈可击】（【杀】要【闪】的窗口因无合法牌而直接不出现）
+-				cardEnabled(card, player) {
+-					if (!yomiSgbLocked("respond")) {
+-						return;
+-					}
+-					const name = card && card.name;
+-					if (name === "shan" || name === "wuxie") {
+-						return false;
+-					}
+-				},
+-				// 封锁期：所有「打出响应牌」窗口的牌一律不可选 → 窗口不会出现
+-				cardRespondable(card, player) {
+-					if (yomiSgbLocked("respond")) {
+-						return false;
+-					}
+-				},
+-			},
+ 			async content(event, trigger, player) {
+ 				const SKILL = "yomi_caoshibingfa_shibuguosan_skill";
+ 				const NAMES = { damage: "造成伤害", respond: "使用或打出响应牌", recover: "回复体力" };
+@@ -1284,6 +1302,12 @@ export default {
+ 				}
+ 
+ 				if (tname === "chooseToRespond" || tname === "chooseToUse") {
++					// ⓿ 封锁期：窗口**还没结束**（Begin 阶段）→ 直接把 filterCard 封死
++					//   ⇒ 没有任何合法牌 ⇒ 引擎自动跳过，**弹窗根本不出现**（创作者 2026-10-30 要求）
++					if (st.lock.respond && !trigger.result && yomiSgbIsRespondWindow(trigger)) {
++						trigger.filterCard = () => false;
++						return;
++					}
+ 					// ★ 创作者 2026-10-30 口径（时点：对方**确认响应之后、那张牌生效之前**）
+ 					//   引擎依据：chooseToUse/chooseToRespond 的 `forResult()` 是
+ 					//   `await this; return this.result`（gameEvent.ts:131），即 After 之后才取值；
+@@ -1343,6 +1367,8 @@ export default {
+ 
+ 		/* 【测试废稿卡牌系列 - 永久封印，永不开启】曹氏兵法：事不过三（2026-10-16 封印，详见 _yomi_seal_archive.md） */
+ 		yomi_caoshibingfa_shibuguosan_bg: "三",
++		yomi_caoshibingfa_shibuguosan_global: "事不过三（封锁载体）",
++		yomi_caoshibingfa_shibuguosan_global_info: "（内部载体：封锁期让全场无法使用/打出响应牌，不单独显示说明）",
+ 		yomi_caoshibingfa_shibuguosan_skill: "曹氏兵法：事不过三",
+ 		yomi_caoshibingfa_shibuguosan_skill_info: "锁定：记录本回合三类效果的发动次数；每类第 4 次时你可取消之，并令本回合该类效果全部失效。",
+ 
+@@ -1404,6 +1430,8 @@ function registerSanguoGlobalSkills() {
+ 		// 【v11】战无不胜的「每局清场」：必须真·全局注册，否则 `global:"gameStart"` 永不触发
+ 		//   （`lib.skill.global` 不会自动收录，见本函数上方说明）。
+ 		"yomi_caoshibingfa_zhanwubusheng_reset",
++		// 【2026-10-30】事不过三的封锁载体：mod 只有**全局技能**才能作用到「别人」身上
++		"yomi_caoshibingfa_shibuguosan_global",
+ 		// ⚠️ 「事不过三」的装备技能**不进本名单**（2026-10-29 v12）：它是装备技能，
+ 		//   由卡定义 `skills` 声明式挂载；addGlobalSkill 会按座位重入 → 计数错乱（v9 根因）。
+ 	];

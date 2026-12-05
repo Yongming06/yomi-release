@@ -1,0 +1,86 @@
+From 7638b7dbeda4c0b04899f320515543aebd252ec5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 30 Oct 2026 16:13:11 +0800
+Subject: [PATCH 161/350] =?UTF-8?q?fix(cards):=20=E4=BA=8B=E4=B8=8D?=
+ =?UTF-8?q?=E8=BF=87=E4=B8=89=20useCard1=20=E5=88=86=E6=94=AF=E6=98=AF?=
+ =?UTF-8?q?=E6=AD=BB=E4=BB=A3=E7=A0=81=20=E2=80=94=E2=80=94=20=E6=94=B9?=
+ =?UTF-8?q?=E7=94=A8=20event.triggername=20=E5=88=A4=E6=96=AD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+控制台证据（创作者实机）：
+  [SGB-filter] useCard1 jiu mark= false tree= true st.window= true => true
+  （filter 已放行，但完全没有 content 的 useCard1 日志）
+
+根因：`useCard1` 触发时，**源事件名仍是 "useCard"**，完整子时机名只在 `event.triggername`。
+代码里 `const tname = trigger.name` 然后 `if (tname === "useCard1")` ⇒ 永远不成立
+⇒ 该分支是死代码 ⇒ 【桃】【酒】只能落到窗口 After 才询问（回完血才弹窗）。
+（damage/recover/phase 分支用的是源事件名 "damage"/"recover"/"phase"，所以它们一直是好的，
+  这也解释了为什么只有响应类出问题。）
+
+修法：新增 `const triggername = event.triggername || ""`，useCard1 分支改用 triggername 判断；
+并加回归断言（skill 源码必须含 event.triggername 与 triggername === "useCard1"）。
+
+校验：test_yomi_cards 207 通过 / 0 失败；selfcheck 六件套全过。
+---
+ apps/core/card/yomi_pack_sanguo.js | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 6591f7b3f..8ebdfc92b 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1257,8 +1257,6 @@ export default {
+ 							event._yomi_sgb_respond === true ||
+ 							!!yomiSgbWindowOfUse(event) ||
+ 							!!(st0.window && !st0.window.finished);
+-						// 【临时诊断】控制台可见（F12），排查 useCard1 是否进来
+-						console.log("[SGB-filter] useCard1", event.card && event.card.name, "mark=", !!event._yomi_sgb_respond, "tree=", !!yomiSgbWindowOfUse(event), "st.window=", !!(st0.window && !st0.window.finished), "=>", r);
+ 						return r;
+ 					}
+ 					case "chooseToRespondBegin":
+@@ -1283,7 +1281,13 @@ export default {
+ 				const st = (player.storage[SKILL] = player.storage[SKILL] || {});
+ 				st.count = st.count || { damage: 0, respond: 0, recover: 0 };
+ 				st.lock = st.lock || { damage: false, respond: false, recover: false };
++				// `trigger.name` 是**源事件名**（damage / recover / phase / useCard / chooseToUse…），
++				// 而 `useCard1`、`damageBegin1` 这类**子时机名**只在 `event.triggername` 里。
++				// ⚠️ 2026-10-30 实机踩坑：用 trigger.name 去比 "useCard1" 永远不成立
++				//   （useCard1 触发时源事件名是 "useCard"）⇒ 该分支成了死代码，
++				//   于是【桃】【酒】只能落到窗口 After 才询问（回完血才弹窗）。
+ 				const tname = (trigger && trigger.name) || "";
++				const triggername = (event && event.triggername) || "";
+ 
+ 				// —— 每回合重置（phaseBegin 的源事件名是 "phase"）——
+ 				if (tname === "phase") {
+@@ -1341,7 +1345,7 @@ export default {
+ 				//   chooseToRespond → 所有响应牌都不可选（= 这次响应不成立）
+ 				//   chooseToUse     → 只否掉【无懈可击】，其余牌照常
+ 				if (tname === "damage") {
+-					// damageBegin1 先到、damageBegin4 后到；用事件旗标区分，Begin4 负责「防加成加回」的兜底
++					// damageBegin1 先到、damageBegin4 后到（triggername 区分）；用事件旗标保证只计一次
+ 					if (!trigger.__yomiSgbDamageCounted) {
+ 						trigger.__yomiSgbDamageCounted = true;
+ 						await run("damage", () => (trigger.num = 0), false);
+@@ -1357,11 +1361,10 @@ export default {
+ 				}
+ 
+ 				// —— 响应型牌（灰流丽之笑 / 接着奏乐接着舞）：在使用时计数，第 4 次可取消 ——
+-				if (tname === "useCard1") {
++				if (triggername === "useCard1") {
+ 					// 本牌是否「为响应而使用」：①响应型技能打的标记 ②所属窗口是响应窗口（含求桃）
+ 					// ① 事件树往上找（首选）② 窗口 Begin 时记下的 `st.window`（兜底）
+ 					const win = yomiSgbWindowOfUse(trigger) || (st.window && !st.window.finished ? st.window : null);
+-					console.log("[SGB-content] useCard1 进入", trigger.card && trigger.card.name, "win=", win && win.name, "count=", st.count.respond, "lock=", st.lock.respond);
+ 					if (!trigger._yomi_sgb_respond && !win) {
+ 						return;
+ 					}
+@@ -1408,7 +1411,6 @@ export default {
+ 						// ① 记录窗口：`useCard1` 里靠它判断「这张牌是为响应而用」
+ 						//   （不依赖事件树的 parent 链，2026-10-30 实测 parent 判定不可靠）
+ 						st.window = trigger;
+-						console.log("[SGB-content] 记录响应窗口", trigger.name, trigger.type || "(no type)", "respondTo=", !!trigger.respondTo);
+ 						// ② 封锁期：把窗口的 filterCard 封死 ⇒ 没有任何合法牌 ⇒ 弹窗根本不出现
+ 						if (st.lock.respond) {
+ 							trigger.filterCard = () => false;

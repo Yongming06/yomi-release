@@ -1,0 +1,107 @@
+From 1afabecb4de384ba83d027ecaa136058a8400b38 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 00:17:02 +0800
+Subject: [PATCH 238/350] =?UTF-8?q?Patch4:=20damageBegin4=20=E5=86=85?=
+ =?UTF-8?q?=E6=8E=92=E6=88=90=E3=80=8C=E4=B9=98=E9=99=A4=20=E2=86=92=20?=
+ =?UTF-8?q?=E7=BB=9D=E5=AF=B9=E8=A6=86=E5=86=99=20=E2=86=92=20=E5=BD=92?=
+ =?UTF-8?q?=E4=B8=80=E5=8C=96=E3=80=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+先订正一条方向性错误（本次审计最重要的发现）：
+- 交接文档 §2.2 写「按 skill.priority 排序（值小者先）」，与源码相反。
+  证据：gameEvent.ts:424/426/573 全是 sort((a, b) => b.priority - a.priority)（降序），
+  arrangeTrigger（content.ts:4031 / 4041）取 usableSkills[0] ⇒ **priority 越大越先跑**。
+  旁证：官方 library/skill.js:1499 给「必须先手」的鏖战写 priority: Infinity；1578-1583 同理给 100。
+- 因此 Patch1 给 yomi_damage_normalize 写的 priority: 100 实际让它**第一个**跑；
+  yomi_pack_sanguo.js:1251 的注释「priority 最大 ⇒ 排在…之后」也是同一个误解。
+
+本批 4 处：
+1. yomi_damage_normalize（sanguo.js:1253）：priority 100 → -100（归一化最后跑）+ 订正注释
+2. yomi_respond_damage（reactive.js:925）：「令此伤害减半」= 乘除 ⇒ priority -1（原来无 priority = 0）
+3. yomi_ba_zhoubei（skill.js:534）：火伤 ×2 ⇒ priority -1（先加减后乘）
+4. yomi_ba_zhoubei_lock（skill.js:548）：与主技能同 tier -1（幂等函数只翻一次）
+
+最终 damageBegin4 的 tier 表（降序 = 先跑）：
+  乘除      -1   （洪刻×2 / 燕体÷2 / 无虚 / 热身? 否 / 应对减半 / 周备×2 / 新星锁值回写）
+  绝对覆写  -2   （暂缺独立技能：见遗留）
+  归一化    -100 （yomi_damage_normalize）
+
+遗留（未在本次改动范围内，需创作者定夺）：
+- 「锁定值」载体 makeDamageLock（skill.js:1758，供 yomi_ba_renu 用）与周备的两段式
+  「Begin3 记 locked / Begin4 拉回」是**同一个技能**，单一 priority 无法同时表达
+  「早记录、晚还原」，故未强行搬 tier。今天的行为与改前一致，只是不保证「还原」晚于其它乘区。
+- 数值判据（§6：1 点伤害被吓退减半 = 0 点 / 2 点 = 1 点）仍需实机验证；20 局跑批只能证明无回归。
+---
+ apps/core/card/yomi_pack_reactive.js      | 3 +++
+ apps/core/card/yomi_pack_sanguo.js        | 8 ++++++--
+ apps/core/character/yomi_char_ba/skill.js | 9 +++++++--
+ 3 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index f5ac9b420..9d69fb25d 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -931,6 +931,9 @@ export default {
+ 			popup: false,
+ 			// 【2026-11-01】「（向下取整）」按创作者口径作用于**最终伤害**：
+ 			//   旧写在 damageBegin2（会被后续乘区再次放大或归零）⇒ 改到伤害计算的最后一步 damageBegin4。
++			// 【Patch4 · 乘除区】减半 = 乘除 ⇒ priority -1（排在 priority 0 的加减之后）。
++			//   它与 yomi_damage_normalize(-100) / 绝对覆写 的关系：乘除先、归一化最后。
++			priority: -1,
+ 			trigger: { player: ["damageBegin4"], global: ["useCardAfter"] },
+ 			filter(event, player) {
+ 				const mods = player.storage.yomi_respond_mods;
+diff --git a/apps/core/card/yomi_pack_sanguo.js b/apps/core/card/yomi_pack_sanguo.js
+index 0290ad57f..79da707fa 100644
+--- a/apps/core/card/yomi_pack_sanguo.js
++++ b/apps/core/card/yomi_pack_sanguo.js
+@@ -1248,14 +1248,18 @@ export default {
+ 		},
+ 
+ 		// 伤害归一化（2026-11-12 创作者口径：「伤害不得为负」）
+-		//   位置：damageBegin4 + priority 最大 ⇒ 排在所有加减 / 乘除 / 绝对覆写之后。
++		//   位置：damageBegin4 + priority **最小** ⇒ 排在所有加减 / 乘除 / 绝对覆写之后。
++		//   ⚠ 2026-11-13 订正：原注释写「priority 最大」并写 `priority: 100` —— 方向说反了。
++		//   证据：gameEvent.ts:424/426/573 均为 `sort((a, b) => b.priority - a.priority)`（降序），
++		//   arrangeTrigger（content.ts:4031/4041）取 usableSkills[0] ⇒ **值大者先跑**。
++		//   所以「最后跑」必须用最小值；原值 100 实际让它第一个跑。
+ 		//   只兜底「负数 → 0」，**不改任何取整行为**（未写取整的效果走引擎原做法）。
+ 		yomi_damage_normalize: {
+ 			forced: true,
+ 			charlotte: true,
+ 			silent: true,
+ 			popup: false,
+-			priority: 100,
++			priority: -100,
+ 			trigger: { global: "damageBegin4" },
+ 			filter(event) {
+ 				return typeof event.num === "number" && event.num < 0 && !event.__yomiNormalized;
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 7c958f1bd..6684d7211 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -536,7 +536,10 @@ const skills = {
+ 		locked: true,
+ 		// 载体（本包同款写法）：与主技能一起挂 damageBegin3/4，幂等函数保证只翻一次
+ 		group: ["yomi_ba_zhoubei_lock"],
+-		trigger: { source: ["damageBegin3", "damageBegin4"] },
++			// 【Patch4 · 乘除区】×2 用 priority -1：加减类全在 priority 0，降序排序（gameEvent.ts:424/426/573）
++			//   ⇒ 值大先跑，故乘区用负值才能「先加后乘」。
++			priority: -1,
++			trigger: { source: ["damageBegin3", "damageBegin4"] },
+ 		filter(event, player) {
+ 			return event.nature === "fire" && !isChainedDamage(event);
+ 		},
+@@ -551,7 +554,9 @@ const skills = {
+ 		silent: true,
+ 		forced: true,
+ 		popup: false,
+-		trigger: { source: ["damageBegin3", "damageBegin4"] },
++			// 【Patch4 · 乘除区】同主技能：与 yomi_ba_zhoubei 保持在同一个 tier（幂等函数只翻一次）
++			priority: -1,
++			trigger: { source: ["damageBegin3", "damageBegin4"] },
+ 		filter(event, player) {
+ 			return event.nature === "fire";
+ 		},

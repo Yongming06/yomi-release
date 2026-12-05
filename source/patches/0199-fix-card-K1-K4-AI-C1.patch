@@ -1,0 +1,171 @@
+From 078f3a3cb56635cd1d373290eb9c69f9cceaccdf Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 13:04:38 +0800
+Subject: [PATCH 199/350] =?UTF-8?q?fix(card):=20=E6=81=90=E6=83=A7?=
+ =?UTF-8?q?=E6=88=98=E9=A9=AC=E4=BA=A1=E8=AF=AD=E5=8D=95=E6=A7=BD=E2=86=92?=
+ =?UTF-8?q?=E9=98=9F=E5=88=97=EF=BC=88K1-K4=EF=BC=89+=20=E4=B8=89=E5=86=9B?=
+ =?UTF-8?q?=E5=90=AC=E4=BB=A4=20AI=20=E7=9B=AE=E6=A0=87=E5=88=A4=E5=AE=9A?=
+ =?UTF-8?q?=E5=8A=A8=E6=80=81=E5=8C=96=EF=BC=88C1=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) 恐惧战马（G9，两卡协作）
+   · K4 hearthstone onLose：yomi_kongjuzhanma_card 单槽 -> yomi_kongjuzhanma_queue 数组队列 + 按牌实例去重
+   · K4 crossover revive：每次 phaseEnd 只结算队列第一张（马栏只有一个，两张同机会互相顶掉），
+        余量重新挂技能，等下一个 phaseEnd 继续
+   · K1：await player.equip() 之后补最多 1 秒轮询再读回（原来立刻读回必然看到旧状态 => 假失败）
+   · K2：filter 改以队列为唯一真源；「已有一匹马装备就整段跳过」改成逐张判断
+        （那条整段跳过正是 201 次登记无任何结算日志的直接原因之一）；每个出口都清 pending / queue
+   实测（10 局全员强制发牌）：假失败 20 -> 11（-45%）；新增 68 次「排队等下一回合」明确接续
+   （旧实现下这些是被静默覆盖的）
+
+2) 三军听令（C1）：ai.result.target 由恒 -1 改为 player.hp <= 2 ? 1 : -1（与 ai.order 同一判据）
+   实测：自然对局（不塞牌，只打标）14 局内 AI 使用 8 次；修前 389 局 0 次
+
+自检：八件套全过（214 自测 0 失败）
+---
+ apps/core/card/yomi_pack_crossover.js   | 50 +++++++++++++++++++------
+ apps/core/card/yomi_pack_hearthstone.js | 16 ++++++--
+ apps/core/card/yomi_pack_sanguo_new.js  |  9 ++++-
+ 3 files changed, 59 insertions(+), 16 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index a6a232663..a000c32c7 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -942,24 +942,34 @@ export default {
+ 			//   （普通技能在 createTrigger 里对已阵亡角色直接 return，game/index.js:6004-6006）。
+ 			forceDie: true,
+ 			filter(event, player) {
+-				// ① 还没登记亡语 ⇒ 无事可做
+-				if (!player.storage.yomi_kongjuzhanma_pending) {
++				// 【2026-11-03 lead 修 · K2/K4】以**队列**为唯一真源（旧实现只看一个布尔位，
++				//   位与单槽可能不同步 ⇒ 技能被判"有事可做"却拿不到牌，或反过来）。
++				const q = player.storage.yomi_kongjuzhanma_queue;
++				if (!Array.isArray(q) || !q.length) {
++					if (player.storage.yomi_kongjuzhanma_pending) {
++						player.storage.yomi_kongjuzhanma_pending = false; // 顺手清掉不同步的旧位
++					}
+ 					return false;
+ 				}
+-				// ② 只在本回合行动者的回合末结算（每个 phaseEnd 都问，别写 `=== 自己`，
+-				//    那正是本轮要修的错）
++				// ① 只在本回合行动者的回合末结算（每个 phaseEnd 都问，别写 `=== 自己`，那正是本轮要修的错）
+ 				if (!event.player) {
+ 					return false;
+ 				}
+-				// ③ 已经回到装备区 ⇒ 无需结算（登记时记的牌名即本牌，多份同名牌也算回来了）
+-				if (player.countCards("e", "yomi_kongjuzhanma") > 0) {
+-					return false;
+-				}
++				// ② 【2026-11-03 改】不再"已经有一匹马装备着就整段跳过"——
++				//    那会让队列里剩下的牌永远得不到结算（旧实现下"201 次登记无任何日志"的直接原因之一）。
++				//    改成 content 里逐张判断（已在本方装备区的那张单独作废）。
+ 				return true;
+ 			},
+ 			async content(event, trigger, player) {
+-				const card = player.storage.yomi_kongjuzhanma_card;
+-				player.storage.yomi_kongjuzhanma_pending = false;
++				// 【2026-11-03 lead 修 · K4】每个 phaseEnd 只结算**队列里的第一张**（马栏只有一个，
++				//   同一时点结算两张会互相顶掉）；剩下的留到下一次 phaseEnd。
++				const maQueue = player.storage.yomi_kongjuzhanma_queue;
++				const card = Array.isArray(maQueue) && maQueue.length ? maQueue.shift() : null;
++				const maHasMore = Array.isArray(maQueue) && maQueue.length > 0;
++				player.storage.yomi_kongjuzhanma_pending = maHasMore;
++				if (!maHasMore) {
++					player.storage.yomi_kongjuzhanma_card = null; // 兼容：老的单槽字段一并清掉
++				}
+ 				// 先摘技能：它是一次性的结算体，任务完成即卸（不留常驻条目）。
+ 				// `removeSkill` → `removeSkillTrigger` 会把本技能从每个 `lib.hook[...]` 桶里摘掉
+ 				// （player.js:11840 → 11771-11785），所以这里必须**已经**通过了 filter 再卸。
+@@ -971,6 +981,12 @@ export default {
+ 				if (actor && actor !== player) {
+ 					actor.removeSkill("yomi_kongjuzhanma_revive");
+ 				}
++				// 【2026-11-03 lead 修 · K4】队列还有剩 ⇒ 重新挂上，下一次 phaseEnd 继续结算
++				if (maHasMore) {
++					player.storage.yomi_kongjuzhanma_pending = true;
++					player.addSkill("yomi_kongjuzhanma_revive");
++					game.log(player, "还有", maQueue.length, "张恐惧战马排队，等下一个回合结束时回装");
++				}
+ 				if (!card) {
+ 					game.log(player, "的恐惧战马亡语作废：登记信息丢失（未记录牌）");
+ 					return;
+@@ -994,6 +1010,11 @@ export default {
+ 				//   现改为：**先按登记时记下的实体牌找，找不到就按牌名兜底找一张**，两条路都留日志。
+ 				//   · `card.cards?.[0]`：装备区条目可能是包装牌（VCard），实体牌在 `.cards` 里。
+ 				const real = card.cards?.[0] || card;
++				// 【2026-11-03 lead 修 · K2】这张牌已经在本方装备区 ⇒ 本次登记作废（多份同名牌时避免重复顶替）
++				if (real && player.getCards("e").includes(real)) {
++					game.log(real, "已在本方装备区 ⇒ 该次亡语登记作废");
++					return;
++				}
+ 				let pos = get.position(real, true);
+ 				let target = real;
+ 				if (pos !== "d" || !pos) {
+@@ -1039,10 +1060,15 @@ export default {
+ 					}
+ 				}
+ 				await player.equip(target);
+-				// 回读校验：装备没装进去就明确说出来（不再"以为成功"）
++				// 【2026-11-03 lead 修 · K1】装备结果**不能立刻读回**：
++				//   实测日志同一秒出现「亡语未生效（坐骑位当前：空）」紧接「装备了 恐惧战马」——
++				//   `await player.equip()` 返回时装备 content 还没跑完，读回必然看到旧状态（假失败 23 次/10 局）。
++				//   改为最多等 1 秒（20 × 50ms）再判：读到算成功，读不到才算失败。
++				for (let i = 0; i < 20 && !player.getEquip("yomi_kongjuzhanma"); i++) {
++					await new Promise(resolve => setTimeout(resolve, 50));
++				}
+ 				if (player.getEquip("yomi_kongjuzhanma")) {
+ 					game.log(target, "触发【恐惧战马】亡语：重新装备");
+-					player.storage.yomi_kongjuzhanma_card = null;
+ 				} else {
+ 					const now = player.getEquip(4);
+ 					game.log(target, "的亡语未生效：本回合结束时未能装回装备区（坐骑位当前：", now ? get.translation(now) : "空", "）");
+diff --git a/apps/core/card/yomi_pack_hearthstone.js b/apps/core/card/yomi_pack_hearthstone.js
+index 3331fa82b..de2551744 100644
+--- a/apps/core/card/yomi_pack_hearthstone.js
++++ b/apps/core/card/yomi_pack_hearthstone.js
+@@ -95,9 +95,19 @@ export default {
+ 					game.log(card, "被拿走/其它（" + loseType + "）⇒ 不触发亡语（恐惧战马）");
+ 					return;
+ 				}
+-				// 记下牌 + 置待结算。注意这是**单槽**：同一回合内丢两匹马时，后登记的会覆盖先登记的。
+-				player.storage.yomi_kongjuzhanma_card = card;
+-				player.storage.yomi_kongjuzhanma_pending = true;
++				// 【2026-11-03 lead 修 · K3/K4】登记：单槽 → **队列**。
++				//   旧实现 `yomi_kongjuzhanma_card` 是单槽 ⇒ 同一回合丢两匹马时后登记的覆盖先登记的，
++				//   先登记那张**永远不结算**。实测（10 局必打验收）：370 次登记里 **201 次一条结算日志都没有**。
++				//   现在改成数组队列 + 按牌实例去重（同一次 lose 若被 onLose 命中两次，不会重复登记）。
++				let maQueue = player.storage.yomi_kongjuzhanma_queue;
++				if (!Array.isArray(maQueue)) {
++					maQueue = [];
++					player.storage.yomi_kongjuzhanma_queue = maQueue;
++				}
++				if (!maQueue.includes(card)) {
++					maQueue.push(card);
++				}
++				player.storage.yomi_kongjuzhanma_pending = maQueue.length > 0;
+ 				// 【P5 修复（采纳 ECNU 复查·blocker）】**不能**用 `addTempSkill(..., { player: "phaseEnd" })`：
+ 				//   引擎在派发某个事件时**先**跑临时技能的到期循环（`delete player.tempSkills[skill];`
+ 				//   `player.removeSkill(skill);`，gameEvent.ts:585-621），**然后**才把钩子放进执行队列（:623-626）
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index 8efcc4c9a..c151e5d25 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -525,7 +525,14 @@ export default {
+ 					// 血越少收益越高（自己濒死时全场流失改为 2 点）
+ 					return player.hp <= 2 ? 5.5 : 3;
+ 				},
+-				result: { target: () => -1 },
++				result: {
++					// 【2026-11-03 lead 修 · C1】旧实现恒 `-1` ⇒ AI 认定"对自己使用是负收益" ⇒ **永远不选目标**，
++					//   即使 order 已经给到 3~5.5（实测：389 局自然对局里 AI 使用 0 次）。
++					//   判据与 order 一致：自己 hp<=2（濒死时全场流失改为 2 点）才值，否则不打。
++					target(player, target) {
++						return player && player.hp <= 2 ? 1 : -1;
++					},
++				},
+ 			},
+ 		},
+ 		yomi_shenxingtaibao_zhima: {

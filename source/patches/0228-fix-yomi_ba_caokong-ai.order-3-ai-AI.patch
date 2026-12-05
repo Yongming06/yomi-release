@@ -1,0 +1,56 @@
+From ce43c02888e6aa795cd0b96159f8e9b35ea7034c Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 12:09:18 +0800
+Subject: [PATCH 228/350] =?UTF-8?q?fix(yomi=5Fba=5Fcaokong):=20=E8=A1=A5?=
+ =?UTF-8?q?=20ai.order=3D3=20=E2=80=94=E2=80=94=20=E6=93=8D=E6=8E=A7?=
+ =?UTF-8?q?=E5=8E=9F=E5=85=88=E6=97=A0=E9=A1=B6=E5=B1=82=20ai=EF=BC=8CAI?=
+ =?UTF-8?q?=20=E6=B0=B8=E4=B8=8D=E4=BC=9A=E4=B8=BB=E5=8A=A8=E7=94=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+问题：yomi_ba_caokong（操控）enable=['chooseToUse','chooseToRespond']
+      却没有顶层 ai 字段。同包兄弟 yomi_ba_diansha(:6107)/yomi_ba_guangpao 均有。
+
+引擎链路（逐行求证，不是推测）：
+  library/element/player.js:5873-5874
+    响应类 chooseToUse 未指定 ai1 时默认 ai1 = get.cacheOrder
+  get/index.js:6797 order()
+    取 info.ai.order，否则 info.ai.basic.order
+  get/index.js:6810-6812
+    两者都没有 => return -1
+  => 本技 get.order 恒为 -1 => AI 永不主动选择
+
+修复：只补 ai: { order: 3, result: { player: 1 } }（与 yomi_ba_diansha 同值）。
+  不动 enable / filter / chooseButton.check / backup / content / group / 数值 / 文案。
+  注：chooseToRespond 走另一条路径，不受 order 影响；
+      yomiCaokongUsed 每回合每牌名限一次，天然封顶无刷屏风险。
+
+验证：
+  node --check skill.js 通过
+  node _Scripts/ai_optimize/ai_opt_slice.mjs --hero yomi_ba_rio_battle
+    => 当前 ai[yomi_ba_caokong]: { order: 3, result: { player: 1 } }（不再是「无 ai 字段」）
+  门禁：quick_gates 通过 + selfcheck 十一件套 11/11 全绿（各自单独跑）
+备份：apps/core/character/yomi_char_ba/skill.js.bak-ai-20261112120700
+---
+ apps/core/character/yomi_char_ba/skill.js | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index dd7a6e3de..752319788 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -6165,6 +6165,13 @@ const skillsBatch03 = {
+ 				};
+ 			},
+ 		},
++		// ★ 2026-11-12 补 ai（AI 切片首秀发现）：本技能原先没有顶层 `ai`。
++		//   引擎铁证：player.js:5873-5874 响应类 chooseToUse 未指定 ai1 时默认 get.cacheOrder
++		//   → get/index.js:6797 order() → 无 ai.order 且无 ai.basic.order 时 **return -1**（:6810-6812）
++		//   ⇒ AI 永不主动选择它。同包兄弟 yomi_ba_diansha(:6107) / yomi_ba_guangpao 均有 ai，唯本技漏。
++		//   只补 order / result，不动 filter / chooseButton / backup / content / enable。
++		//   注：chooseToRespond（如出【闪】）走另一条路径，不受 order 影响。
++		ai: { order: 3, result: { player: 1 } },
+ 		group: ["yomi_ba_caokong_reset"],
+ 	},
+ 	yomi_ba_caokong_reset: {

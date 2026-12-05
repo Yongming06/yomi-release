@@ -1,0 +1,32 @@
+From d8022e73e119507cd31b95b68a453da0d0435128 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 14:44:10 +0800
+Subject: [PATCH 220/350] =?UTF-8?q?fix(ai):=20=E7=BB=99=E6=9C=A8=EF=BC=88y?=
+ =?UTF-8?q?omi=5Fba=5Fgeimu=EF=BC=89ai.order=203=E2=86=925=20=E2=80=94?=
+ =?UTF-8?q?=E2=80=94=20=E5=A6=AE=E9=9C=B2=E5=94=AF=E4=B8=80=E4=B8=BB?=
+ =?UTF-8?q?=E5=8A=A8=E6=8A=80=EF=BC=8C=E6=AF=8F=E5=9B=9E=E5=90=88=201=20?=
+ =?UTF-8?q?=E6=AC=A1=E6=91=B8=202=20=E5=BC=95=E6=93=8E=E8=A2=AB=E6=8E=92?=
+ =?UTF-8?q?=E5=9C=A8=E5=87=BA=E7=89=8C=E4=B9=8B=E5=90=8E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+依据（批 5bc7431a 有效 20 局）：yomi_ba_neru 胜率 0.286、伤害 0.57/局（组 A 最低）；
+给木 usable:1 封顶，调高不会滥用。单行 diff，.bak-ai- 已备份。
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index fa032ddbf..27fb1f63d 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5572,7 +5572,7 @@ const skillsBatch03 = {
+ 				game.log(player, "的【给木】拼点获胜，摸两张牌");
+ 			}
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 5, result: { player: 1 } },
+ 	},
+ 	// 突袭：锁定技，若你于本回合中未造成伤害也未受到过伤害，你使用的伤害牌具有伤害+1。
+ 	yomi_ba_tuxi: {

@@ -1,0 +1,24 @@
+From e5a60665152c2e503e6381de9d40d6df963b883b Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 17:15:29 +0800
+Subject: [PATCH 300/350] Revert "feat(rio_battle-dir2): yomi_ba_diansha
+ ai.result.player 1 -> 2 (B arm, single line)"
+
+This reverts commit 864e25f2617c599825c322476ddc9c14eb8a0952.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index c11a7ea15..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -6137,7 +6137,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, "发动【电杀】对", target, "使用了一张伤害+1的雷【杀】");
+ 		},
+-		ai: { order: 3, result: { player: 2 } },
++		ai: { order: 3, result: { player: 1 } },
+ 		group: ["yomi_ba_diansha_power"],
+ 	},
+ 	yomi_ba_diansha_power: {

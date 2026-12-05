@@ -1,0 +1,102 @@
+From b8602337608e4b223311e497561771295a0c48a9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 02:24:00 +0800
+Subject: [PATCH 186/350] =?UTF-8?q?feat(card):=20=E3=80=90=E4=B8=8D?=
+ =?UTF-8?q?=E6=98=AF=E6=88=91=E5=AE=B3=E4=BA=86=E4=BD=A0=E2=80=A6=E3=80=91?=
+ =?UTF-8?q?=E6=8C=89=20P1=20=E5=88=A0=E9=99=A4=E5=90=8E=E5=8D=8A=E5=8F=A5?=
+ =?UTF-8?q?=EF=BC=88=E5=8F=AF=E8=A7=86=E4=B8=BA=E4=BB=96=E4=BA=BA=E6=8C=87?=
+ =?UTF-8?q?=E5=AE=9A=EF=BC=89=E2=80=94=E2=80=94=E6=96=87=E6=A1=88=E4=B8=8E?=
+ =?UTF-8?q?=E5=AE=9E=E7=8E=B0=E4=B8=80=E5=B9=B6=E5=8E=BB=E6=8E=89=EF=BC=8C?=
+ =?UTF-8?q?=E4=BB=85=E4=BF=9D=E7=95=99=E3=80=8E=E4=BC=A4=E5=AE=B3=E8=A7=86?=
+ =?UTF-8?q?=E4=B8=BA=E6=97=A0=E6=9D=A5=E6=BA=90=E3=80=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js       | 54 ++------------------------
+ apps/core/card/yomi_pack_sanguo_new.js |  2 +-
+ 2 files changed, 5 insertions(+), 51 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 50e381a0e..ce2dc56d3 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -247,60 +247,14 @@ export default {
+ 			charlotte: true,
+ 			popup: false,
+ 			// 你造成的伤害 → 用 source 时点（先例 skill.js:376 同）
+-			// 【2026-11-02 · 方案 A】补上卡面后半句「你使用牌指定目标时可视为是一名其它角色指定的」：
+-			//   useCard 阶段允许把**本次用牌的『指定者』换成另一名角色**（牌仍出自你手、伤害仍无来源）。
+-			//   触发面收窄：只对「伤害牌」与「普通锦囊」询问，避免每张牌都弹。
+-			trigger: { source: "damageBegin1", player: "useCard" },
++			// 【2026-11-02 · 创作者裁定 P1】卡面后半句「可视为他人指定」**已删除**：
++			//   引擎里"指定者"只有 useCard.player 一个字段，中途改写会重入爆栈（实测），
++			//   重建事件又与"结算按你正常结算"冲突 ⇒ 文案与实现一并去掉，只保留前半句。
++			trigger: { source: "damageBegin1" },
+ 			async content(event, trigger, player) {
+ 				const source = trigger.source || trigger.player;
+-				// ── 后半句：伪装「指定者」──
+-				if (event.triggername === "useCard") {
+-					const card = trigger.card;
+-					if (!card || !(trigger.targets || []).length) return;
+-					if (get.name(card) === "yomi_luanshi_haileni") return;
+-					if (!get.tag(card, "damage") && get.type(card) !== "trick") return;
+-					const pool = game.filterPlayer(cur => cur !== player && cur.isAlive());
+-					if (!pool.length) return;
+-					const ok = await player
+-						.chooseBool("【不是我害了你…】：是否将本次指定「视为」由一名其他角色作出？")
+-						.set("ai", () => true)
+-						.forResult();
+-					if (!ok || !ok.bool) return;
+-					const pick = await player
+-						.chooseTarget({
+-							prompt: "选择伪装为「指定者」的角色（结算仍按你正常结算）",
+-							filterTarget: (c, self, target) => target !== self && target.isAlive(),
+-							selectTarget: 1,
+-							forced: true,
+-						})
+-						.set("ai", target => -get.attitude(player, target))
+-						.forResult();
+-					const fake = pick && pick.targets && pick.targets[0];
+-					if (!fake) return;
+-					// 真·换指定者：牌仍出自你的手牌与区域，伤害来源由下面的 damageBegin1 分支置空
+-					trigger._yomiFakeDesignator = fake;
+-					trigger._yomiRealPlayer = player;
+-					// 【2026-11-02 回滚·重要】这里原本直接 `trigger.player = fake`（方案 A 的真换人）。
+-					//   实机 40 局跑批出现 `Maximum call stack size exceeded`（player.js 内、反复重入），
+-					//   高度怀疑是"在 useCard 事件进行中改写 player"导致引擎重入。
+-					//   ⇒ 暂时只保留标记与日志（后半句退化为展示层），待做「延迟换人」方案后再开启：
+-					//     在 useCard 结算**之前**（useCardToPlayered/Before 阶段）先决定并替换，避免中途改写。
+-					// trigger.player = fake;
+-					game.log(player, "使用的", card, "视为由", fake, "指定", "（结算仍按", player, "正常结算）");
+-					return;
+-				}
+ 				// ── 前半句：你造成的伤害视为无来源 ──
+ 				// 只为「你造成」的伤害动手；已经是无来源的伤害不重复处理。
+-				const useEvt = trigger.getParent && trigger.getParent("useCard");
+-				if (useEvt && useEvt._yomiFakeDesignator) {
+-					// 伪装后来源变成别人：仍按卡面置为无来源伤害
+-					if (!trigger.nosource) {
+-						trigger.nosource = true;
+-						trigger.source = null;
+-						game.log(useEvt._yomiRealPlayer || player, "造成的伤害", "#y视为无来源伤害");
+-					}
+-					return;
+-				}
+ 				if (source !== player || trigger.nosource) return;
+ 				trigger.nosource = true; // 消费点：player.js:8909-8912
+ 				trigger.source = null; // 双保险：清掉来源，避免来源类技能继续生效
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index 718189bc4..a150ab74d 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -586,7 +586,7 @@ export default {
+ 			"任意角色的回合中，当你成为其它角色牌的唯一目标时，你可以使用本牌：那张牌不产生任何效果，直接进入你的判定区，并视为一张【乐不思蜀】（可与你判定区内的其它【乐不思蜀】叠加）。由本牌转化而来的【乐不思蜀】判定生效时（即不为红桃），你可以摸五张牌并跳过本个弃牌阶段。",
+ 		yomi_luanshi_haileni: "不是我害了你，是这个乱世害了你呀!",
+ 		yomi_luanshi_haileni_info:
+-			"你造成的伤害均视为无来源伤害。你使用牌指定目标时可视为是一名其它角色指定的。（结算按你正常结算）",
++			"你造成的伤害均视为无来源伤害。",
+ 		yomi_mingku: "命苦啊",
+ 		yomi_mingku_info: "奥秘：当你连续两个回合体力减少过时，强制发动，使你回复2点体力。",
+ 		yomi_sanjun_tingling: "三军听令，自刎归天!",

@@ -1,7 +1,7 @@
 From 6904e92fafaf642dafeba6bc4d3879efc1e655c2 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 15:45:58 +0800
-Subject: [PATCH 117/150] fix(BA): jietou v47
+Subject: [PATCH 117/350] fix(BA): jietou v47
 
 ---
  apps/core/character/yomi_char_ba/skill.js | 9 +++++++--

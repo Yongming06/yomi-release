@@ -1,0 +1,96 @@
+From 678c17b2879a882d6f52de307ea77da5938667db Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 19 Nov 2026 13:41:59 +0800
+Subject: [PATCH 349/350] =?UTF-8?q?fix(yomi):=20entry.ts=20=E9=97=A82=20?=
+ =?UTF-8?q?=E6=94=B9=E8=AF=BB=20sessionStorage=20+=20=E5=8F=96=E8=AF=81?=
+ =?UTF-8?q?=E9=92=A9=E5=86=85=E5=AD=98=E9=98=9F=E5=88=97=EF=BC=88=E9=98=B2?=
+ =?UTF-8?q?=E8=AF=81=E6=8D=AE=E8=A2=AB=E5=86=B2=E6=8E=89=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) entry.ts yomiAutoBatchActive()：门2 原读 localStorage._yomi_auto_batch，而批次状态实际存
+   sessionStorage（_yomi_devtools.js:509 loadState / :516 saveState）⇒ 门2 恒 false。已改。
+   注：门1（URL ?yomiAuto=，runner:963 + location.reload() 保留 query）本就恒真，故本修面上层
+   兜底，覆盖「URL 无参数」的手动场景。另把取证日志 console.log→console.error（日志钩子只捕后者）。
+2) _yomi_devtools.js:258 取证钩：原每事件「读全量→拼→写全量」，并发互相覆盖且读失败 old=''
+   会把既有证据整份冲掉（实测 103 行→6 行）。改为内存队列+串行 drain，读失败绝不写。
+---
+ apps/core/_yomi_devtools.js | 34 ++++++++++++++++++++++++++--------
+ apps/core/noname/entry.ts   | 11 ++++++-----
+ 2 files changed, 32 insertions(+), 13 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 334f0f9a5..a0297c8df 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -271,14 +271,32 @@ try {
+ 							" msg=" + String((ev && ev.message) || "(无)").slice(0, 200) +
+ 							" | chain=" + (function () { try { return evtChain(); } catch (e) { return "?"; } })() +
+ 							" | state=" + st + "\n";
+-						const name = "_yomi_loadfail.txt";
+-						fetch("/readFileAsText?fileName=" + name)
+-							.then(r => r.json())
+-							.then(j => {
+-								const old = j && j.success && typeof j.data === "string" ? j.data : "";
+-								return fetch("/writeFile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(old + line)) }) });
+-							})
+-							.catch(() => {});
++						// ★ 2026-11-19 修：原实现「每事件一次 读全量→拼→写全量」，
++						//   ① 并发错误事件互相覆盖；② 读失败时 old="" 会把既有证据整份冲掉
++						//   （实测：103 行证据被一次 reload 后的新页覆盖成 6 行）。
++						//   改为**内存队列 + 串行 drain**：只在队列非空时读一次，写回后继续；
++						//   读失败绝不写（宁漏不覆盖）。
++						if (!window.__yomiLfQueue) { window.__yomiLfQueue = []; window.__yomiLfBusy = false; }
++						window.__yomiLfQueue.push(line);
++						if (!window.__yomiLfBusy) {
++							window.__yomiLfBusy = true;
++							const name = "_yomi_loadfail.txt";
++							const drain = () => {
++								if (!window.__yomiLfQueue.length) { window.__yomiLfBusy = false; return; }
++								const batch = window.__yomiLfQueue.join("");
++								window.__yomiLfQueue = [];
++								fetch("/readFileAsText?fileName=" + name)
++									.then(r => r.json())
++									.then(j => {
++										// 只有服务端明确成功才写回，否则丢弃本批（绝不覆盖既有内容）
++										if (!(j && j.success && typeof j.data === "string")) return;
++										return fetch("/writeFile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(j.data + batch)) }) });
++									})
++									.catch(() => {})
++									.then(() => setTimeout(drain, 30));
++							};
++							drain();
++						}
+ 					} catch (e) {}
+ 				},
+ 				true,
+diff --git a/apps/core/noname/entry.ts b/apps/core/noname/entry.ts
+index 19a4f3da1..5ea4a9776 100644
+--- a/apps/core/noname/entry.ts
++++ b/apps/core/noname/entry.ts
+@@ -42,10 +42,11 @@ function yomiAutoBatchActive() {
+ 		if (/[?&]yomiAuto=/.test(location.search)) return true;
+ 	} catch (e) {}
+ 	try {
+-		for (let i = 0; i < localStorage.length; i++) {
+-			const k = localStorage.key(i);
+-			if (!k || !/_yomi_auto_batch$/.test(k)) continue;
+-			const st = JSON.parse(localStorage.getItem(k) || "null");
++		// 批次状态存在 **sessionStorage**（_yomi_devtools.js:509 loadState / :516 saveState），不是 localStorage；
++		// 早期写法误读 localStorage ⇒ 恒 false ⇒ 自动化场景永不重载（2026-11-19 实测 6 分钟零增长的真因）
++		const raw = sessionStorage.getItem("_yomi_auto_batch");
++		if (raw) {
++			const st = JSON.parse(raw);
+ 			if (st && typeof st.total === "number" && typeof st.done === "number" && st.done < st.total) return true;
+ 		}
+ 	} catch (e) {}
+@@ -126,7 +127,7 @@ ${e instanceof Error ? e.stack : String(e)}
+ 			const triedKey = "_yomi_boot_retries";
+ 			const tries = parseInt(sessionStorage.getItem(triedKey) || "0", 10) || 0;
+ 			// 上限 3 次：既避免「reload 本身诱发失败」时无限重载，又不会因一次偶发失败就永久放弃恢复
+-			console.log("[yomi] 加载失败 auto=" + auto + " 已重试=" + tries + "/3 原因=" + yomiDescribeError(e));
++			console.error("[yomi] 加载失败 auto=" + auto + " 已重试=" + tries + "/3 原因=" + yomiDescribeError(e));
+ 			if (auto && tries < 3) {
+ 				sessionStorage.setItem(triedKey, String(tries + 1));
+ 				setTimeout(() => location.reload(), 1500);

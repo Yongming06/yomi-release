@@ -1,0 +1,36 @@
+From 42d11e0a89a6b845baba8a9e6bb4bc95bfdc030c Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 17:00:48 +0800
+Subject: [PATCH 223/350] =?UTF-8?q?fix(ai):=20=E5=9B=9E=E6=BB=9A=E6=98=9F?=
+ =?UTF-8?q?=E5=9D=A0=20ai.order=206=E2=86=924=20=E2=80=94=E2=80=94=2020=20?=
+ =?UTF-8?q?=E5=B1=80=E5=AE=9E=E6=B5=8B=E4=BC=A4=E5=AE=B3=E6=8E=89=E5=87=BA?=
+ =?UTF-8?q?=E5=8E=86=E5=8F=B2=E4=B8=8B=E7=95=8C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+判定依据（星坠批 faf00e87c794，pass=True 20/20 有效局）：
+  yomi_ba_mika 本批 6 局 · avg_damage_dealt = 2.83
+  改动前历史（11 批，局数≥3）：min 3.50 / max 4.35 / mean 4.01 / sd 0.25
+  ⇒ 掉出历史区间下界（3.50），按创作者 2026-11-10 指令「显著下降即回滚」执行。
+
+回滚方式：copy skill.js.bak-ai-20261110073941 → skill.js
+  diff 实测恰好 1 行（order 6 → 4），未触及其他 ai 改动（给木 / 万盾保留）。
+门禁：node --check + 十一件套 11/11 全绿。
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 936bd0092..83f95722f 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5159,7 +5159,7 @@ const skillsBatch03 = {
+ 			}
+ 			game.log(player, `发动【星坠】对`, target, `使用了 ${num} 张无次数距离限制的【杀】`);
+ 		},
+-		ai: { order: 6, result: { player: 1 } },
++		ai: { order: 4, result: { player: 1 } },
+ 		group: ["yomi_ba_nohujia_watch"],
+ 	},
+ 	// 「无视护甲值」的载体：本次【杀】造成的伤害跳过护甲吸收（content.ts changeHp 判 event.nohujia）

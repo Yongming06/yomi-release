@@ -1,7 +1,7 @@
 From ea5b192e6409a0d2139aa3896a159e653ab1e512 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 02:16:35 +0800
-Subject: [PATCH 079/150] feat(BA): jietou enable skills use dual-shell (owner
+Subject: [PATCH 079/350] feat(BA): jietou enable skills use dual-shell (owner
  natively) + _trueMe operator control
 
 ---

@@ -1,7 +1,7 @@
 From 4ca64b9f6e32a156a5d8a7a4cddc097896978c24 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Fri, 9 Oct 2026 19:48:15 +0800
-Subject: [PATCH 054/150] =?UTF-8?q?fix(config):=20=E6=8A=8A=E8=BA=AB?=
+Subject: [PATCH 054/350] =?UTF-8?q?fix(config):=20=E6=8A=8A=E8=BA=AB?=
  =?UTF-8?q?=E4=BB=BD=E5=9C=BA=E5=80=99=E9=80=89=E6=95=B0/=E7=B2=BE?=
  =?UTF-8?q?=E7=AE=80=E5=8C=85=E5=88=97=E8=A1=A8=E8=A1=A5=E4=B8=81=E6=90=AC?=
  =?UTF-8?q?=E8=BF=9B=E6=BA=90=E7=A0=81=E2=80=94=E2=80=94init/index.ts=20?=

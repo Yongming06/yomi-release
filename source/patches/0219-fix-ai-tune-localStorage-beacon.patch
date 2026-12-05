@@ -1,0 +1,157 @@
+From 6df97ae4d55e2d21ae113668aeb4186e03ae16e9 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 12:49:02 +0800
+Subject: [PATCH 219/350] =?UTF-8?q?fix(ai-tune):=20=E6=8E=A2=E9=92=88?=
+ =?UTF-8?q?=E5=8D=B8=E8=BD=BD=E5=85=9C=E5=BA=95=E6=94=B9=20localStorage=20?=
+ =?UTF-8?q?=E6=9A=82=E5=AD=98=EF=BC=88beacon=20=E8=BD=BD=E4=B8=8D=E5=8A=A8?=
+ =?UTF-8?q?=E6=95=B4=E6=96=87=E4=BB=B6=E8=A6=86=E7=9B=96=E8=B4=9F=E8=BD=BD?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实测根因：endgame.jsonl 已 109KB，而 navigator.sendBeacon 上限约 64KB，
+且 /writeFile 是整文件覆盖（payload=整份文件）⇒ beacon 必失败；
+回落 fetch 在卸载瞬间必被取消 ⇒ 超时局的 aborted 记录静默丢失。
+冒烟批实证：第 1 局超时 242s，本批只有 matchIndex=2 一条记录，第 1 局缺失。
+
+改法：卸载时同步写 localStorage（无大小限制、跨 reload 存活），
+下次页面加载（boot + gameStart）按 t0:matchIndex 去重补写，读失败原样放回下局再试。
+冒烟批第 3/4 局超时后实测：pending 补写 1 条（第 3 局）/ 1 条（第 4 局），记录不再丢。
+---
+ apps/core/_yomi_endgame_probe.js | 95 ++++++++++++++++++++++++++------
+ 1 file changed, 77 insertions(+), 18 deletions(-)
+
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+index 805b4d0f4..169b76d51 100644
+--- a/apps/core/_yomi_endgame_probe.js
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -120,6 +120,73 @@ import { lib, game, get, ui, _status } from "noname";
+ 		if (ok) outCache = payload;
+ 		return ok;
+ 	}
++	/* ---------- 卸载暂存（localStorage）----------
++	 * 为什么不用 sendBeacon：/writeFile 是**整文件覆盖**，本文件已 100KB+，
++	 * 而 beacon 负载上限约 64KB ⇒ 载不动；回落 fetch 在卸载瞬间必被取消。
++	 * 所以卸载时**同步**写 localStorage（无大小限制、跨 reload 存活），
++	 * 下次页面加载（gameStart / boot）时按 t0:matchIndex 去重补写。 */
++	const KEY_PENDING = "_yomi_endgame_pending";
++	function pushPending(rec) {
++		try {
++			const arr = JSON.parse(localStorage.getItem(KEY_PENDING) || "[]");
++			arr.push(rec);
++			localStorage.setItem(KEY_PENDING, JSON.stringify(arr.slice(-20)));
++			return true;
++		} catch (e) {
++			return false;
++		}
++	}
++	function takePending() {
++		try {
++			const s = localStorage.getItem(KEY_PENDING);
++			if (!s) return [];
++			localStorage.removeItem(KEY_PENDING);
++			const arr = JSON.parse(s);
++			return Array.isArray(arr) ? arr : [];
++		} catch (e) {
++			return [];
++		}
++	}
++	function restorePending(arr) {
++		try {
++			const cur = JSON.parse(localStorage.getItem(KEY_PENDING) || "[]");
++			localStorage.setItem(KEY_PENDING, JSON.stringify(arr.concat(cur).slice(-20)));
++		} catch (e) {}
++	}
++	/** 补写暂存记录：按 t0:matchIndex 去重（幂等）；读失败原样放回，下局再试 */
++	async function flushPending() {
++		const arr = takePending();
++		if (!arr.length) return;
++		const old = await readText(OUT);
++		if (old === null) {
++			restorePending(arr);
++			void opLog("pending 补写中止：读 endgame.jsonl 失败，保留 " + arr.length + " 条待下局");
++			return;
++		}
++		const have = new Set();
++		for (const line of old.split("\n")) {
++			if (!line.trim()) continue;
++			try {
++				const o = JSON.parse(line);
++				have.add(String(o.t0) + ":" + String(o.matchIndex));
++			} catch (e) {}
++		}
++		const add = arr.filter(r => r && !have.has(String(r.t0) + ":" + String(r.matchIndex)));
++		if (!add.length) {
++			outCache = old;
++			void opLog("pending 全部已在文件内，跳过 " + arr.length + " 条");
++			return;
++		}
++		const payload = old + add.map(r => JSON.stringify(r)).join("\n") + "\n";
++		const ok = await putText(OUT, payload);
++		if (ok) {
++			outCache = payload;
++			void opLog("pending 补写 " + add.length + " 条（第 " + add.map(r => r.matchIndex).join(",") + " 局）");
++		} else {
++			restorePending(add);
++			void opLog("pending 补写失败，保留 " + add.length + " 条待下局");
++		}
++	}
+ 
+ 	function matchKey(c) {
+ 		return String(c.t0) + ":" + String(c.matchIndex);
+@@ -166,8 +233,7 @@ import { lib, game, get, ui, _status } from "noname";
+ 			} catch (e) {}
+ 		}, 300);
+ 
+-		// 页面收尾：over 已置但还没写成 → 立刻补写，防丢末局
+-		// 页面收尾：over 已置但还没写成 → 立刻补写，防丢末局
++		// 页面收尾：over 已置但还没写成 → 立刻暂存，防丢末局
+ 		// 未 over 就被卸载（超时/僵持/手动关页）→ 记一条 aborted，绝不静默丢局
+ 		const flushAll = allowAborted => {
+ 			try {
+@@ -178,26 +244,19 @@ import { lib, game, get, ui, _status } from "noname";
+ 				if (!over && !allowAborted) return;
+ 				const rec = buildRecord({ aborted: !over });
+ 				if (!rec) return;
+-				// 卸载时 fetch 会被取消 ⇒ 先尝试 sendBeacon（同步投递，最可靠）
+-				if (typeof navigator !== "undefined" && navigator.sendBeacon && outCache !== null) {
+-					const payload = outCache + JSON.stringify(rec) + "\n";
+-					const body = JSON.stringify({ path: OUT, data: Array.from(new TextEncoder().encode(payload)) });
+-					try {
+-						const ok = navigator.sendBeacon("/writeFile", new Blob([body], { type: "application/json" }));
+-						if (ok) {
+-							writtenKeys = writtenKeys || new Set();
+-							writtenKeys.add(key);
+-							outCache = payload;
+-							return;
+-						}
+-					} catch (e) {}
++				// 卸载时 fetch 必被取消；beacon 又载不动整文件覆盖负载 ⇒ 同步写 localStorage，下次加载补写
++				if (pushPending(rec)) {
++					void opLog("pending 暂存 第" + rec.matchIndex + "局 aborted=" + rec.aborted + "（卸载兜底，下次加载补写）");
++					return;
+ 				}
+-				void finalize(rec);
++				void finalize(rec); // localStorage 不可用时的最后兜底
+ 			} catch (e) {}
+ 		};
+ 		// pagehide 不可取消 ⇒ 允许 aborted；beforeunload 可被用户取消 ⇒ 只救 over 局
+ 		window.addEventListener("pagehide", () => flushAll(true));
+ 		window.addEventListener("beforeunload", () => flushAll(false));
++		// 上一局卸载时暂存的记录：本页一挂上就补写（幂等去重）
++		if (enabled()) void flushPending();
+ 		return true;
+ 	}
+ 
+@@ -219,8 +278,8 @@ import { lib, game, get, ui, _status } from "noname";
+ 			// 开局完整 roster：终局时 game.players 已移除阵亡者，行数据从这份快照合并补齐
+ 			roster: (game.players || []).map(p => ({ p: p })),
+ 		};
+-		// 预读 endgame.jsonl：over 时只需一次写（重载窗口里少一段 await 就少一次丢局）
+-		void preloadEndgame();
++		// 先补写上一局卸载时暂存的记录，再预读 endgame.jsonl（预读让 over 时只需一次写）
++		void flushPending().then(() => preloadEndgame());
+ 		if (!cur.roster.length) cur.nulls.add("roster_empty_at_start");
+ 		void opLog(
+ 			"gameStart 第" + cur.matchIndex + "局 人数=" + cur.roster.length + " t0=" + cur.t0 + " guid=" + (cur.guid || "-")

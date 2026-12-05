@@ -1,0 +1,31 @@
+From e988da67f7d9d8b8c30ea15990b93cbcd34f51cb Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 18 Nov 2026 17:29:01 +0800
+Subject: [PATCH 345/350] =?UTF-8?q?ai:=20key=20yomi=5Fba=5Fzengfu=20order?=
+ =?UTF-8?q?=202=E2=86=924=20(pipeline=20keep)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+dE=0.049107 pairs=109 verdict=reject
+plan=ab_plan_key_order2to4.json seed=202611183
+guidsA=3f88cc4b0739,31e5ed11ff08,882f0381b558,369f7b7dcfc0,60ff50330b3f,107edc8f4027,6c11be55ec3c
+guidsB=183f1063f608,e25f69e11014,8f1ba02989d8,ce2361b97838,89a723b697ca,c5733eb25c2e,e41f58ebafb1
+keptBy=_coord/tools/pipeline.mjs (auto-commit，创作者 2026-11-17 授权)
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 1535f12fd..a01071003 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2380,7 +2380,7 @@ const skillsBatch02 = {
+ 			player.addSkill("yomi_ba_zengfu_expire");
+ 			game.log(player, "对", targets, "发动了【增幅】");
+ 		},
+-		ai: { order: 2, result: { player: 1 } },
++		ai: { order: 4, result: { player: 1 } },
+ 	},
+ 	yomi_ba_zengfu_buff: {
+ 		sub: true,

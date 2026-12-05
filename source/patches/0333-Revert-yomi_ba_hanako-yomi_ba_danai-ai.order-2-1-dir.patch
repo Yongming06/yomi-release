@@ -1,0 +1,29 @@
+From 94c9140c641a889dbcaa9911eb44ab5b8b39350d Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 11:51:31 +0800
+Subject: [PATCH 333/350] =?UTF-8?q?Revert=20"=E8=8A=B1=E5=AD=90=EF=BC=88?=
+ =?UTF-8?q?=E6=9C=AC=E4=BD=93=EF=BC=89yomi=5Fba=5Fhanako=20=C2=B7=20?=
+ =?UTF-8?q?=E5=A4=A7=E5=A5=B6=20yomi=5Fba=5Fdanai=20ai.order=202=20->=201?=
+ =?UTF-8?q?=EF=BC=88dir1=EF=BC=89"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 1fbdba6127ec0586040a1821be1d9c66b4101cc2.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 1a0cf5485..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -3051,7 +3051,7 @@ const skillsBatch02 = {
+ 			}
+ 			game.log(player, "对", targets, "发动了【大奶】");
+ 		},
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 2, result: { player: 1 } },
+ 	},
+ 	yomi_ba_danai_buff: {
+ 		sub: true,

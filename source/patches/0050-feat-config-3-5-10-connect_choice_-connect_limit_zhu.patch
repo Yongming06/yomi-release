@@ -1,7 +1,7 @@
 From 21010175dd0aa3549aa5fb1f7d6c6a36133b7e2f Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Fri, 9 Oct 2026 17:16:09 +0800
-Subject: [PATCH 050/150] =?UTF-8?q?feat(config):=20=E8=BA=AB=E4=BB=BD?=
+Subject: [PATCH 050/350] =?UTF-8?q?feat(config):=20=E8=BA=AB=E4=BB=BD?=
  =?UTF-8?q?=E5=9C=BA=E5=80=99=E9=80=89=E6=AD=A6=E5=B0=86=E6=95=B0=203~5=20?=
  =?UTF-8?q?=E2=86=92=2010=EF=BC=88=E5=B9=B6=E5=86=99=E5=85=A8=20connect=5F?=
  =?UTF-8?q?choice=5F*=20/=20connect=5Flimit=5Fzhu=3Doff=EF=BC=89=EF=BC=8C?=

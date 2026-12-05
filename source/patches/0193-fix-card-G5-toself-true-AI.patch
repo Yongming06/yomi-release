@@ -1,0 +1,89 @@
+From 4b0593b3c0f594836d0b003a45bb5afdab56444a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 21:50:01 +0800
+Subject: [PATCH 193/350] =?UTF-8?q?fix(card):=20G5=20=E7=9C=9F=E5=9B=A0=20?=
+ =?UTF-8?q?=E2=80=94=E2=80=94=20=E3=80=8C=E5=8F=AA=E5=AF=B9=E8=87=AA?=
+ =?UTF-8?q?=E5=B7=B1=E4=BD=BF=E7=94=A8=E3=80=8D=E7=BC=BA=20toself:true?=
+ =?UTF-8?q?=EF=BC=8CAI=20=E6=89=8B=E9=87=8C=E6=9C=89=E7=89=8C=E6=B0=B8?=
+ =?UTF-8?q?=E8=BF=9C=E4=B8=8D=E7=94=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+证据（创作者 21:30 截图）：AI 手里攥着【三军听令】直到弃牌阶段弃掉，从不使用。
+按项目规范（game-card-development §二）：只对自己使用的牌必须写 `toself: true` + `selectTarget: 1` + `filterTarget === player`；
+本卡缺 `toself` ⇒ 引擎/AI 找不到合法目标 ⇒ 永远打不出去。此前我一直在"响应窗口/出闪"上找原因，方向错了。
+
+修复后实测：3 局内 AI 使用本卡 5 次（张松 / 星野 ×2 / 诸葛瞻 / 界廖化），探针命中 15 次。
+
+另新增 dev 参数 `?yomiForcePlay=1`（单卡必打）：
+在本地玩家出牌阶段直接 `player.useCard(card, player)` 驱动强制入场的牌打出。
+⚠️ 触发条件仍在校准（两版条件都未命中），当前不满足条件时为空操作，不会误伤对局。
+---
+ apps/core/_yomi_devtools.js            | 37 ++++++++++++++++++++++++++
+ apps/core/card/yomi_pack_sanguo_new.js |  4 +++
+ 2 files changed, 41 insertions(+)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index cdc29c2c7..af1f39137 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -763,6 +763,43 @@ try {
+ 		}
+ 		await appendText(REPORT, "  [强制入场] " + (tag || "") + " " + outs.join(" ｜ ") + "\n");
+ 	}
++	/* ---------- 强制打出（2026-11-02）：?yomiForcePlay=1 ----------
++	 * 单卡验收的最后一环：`yomiForceCard` 只保证"牌到手 + AI 优先级高"，
++	 *   但 AI 仍可能因为早死/没轮到/目标判定失败而不用（实测：手里有牌宁可弃掉）。
++	 * 本开关在**本地玩家的出牌阶段、且当前事件就是 phaseUse（没有别的结算在进行）**时，
++	 *   直接 `player.useCard(card, player)` 驱动这张牌打出 ⇒ 跑 1 局必命中。
++	 * 只在 dev 页签 + 传参时生效，不改游戏规则、不写配置。
++	 */
++	const FORCE_PLAY = /[?&]yomiForcePlay=1/.test(location.search);
++	window.__yomiForcePlay = FORCE_PLAY;
++	let forcePlayBusy = false;
++	if (FORCE_PLAY && FORCED_CARDS.length) {
++		setInterval(async () => {
++			if (forcePlayBusy || !forceArmed) return;
++			const me = game && game.me;
++			if (!me || (typeof me.isDead === "function" && me.isDead())) return;
++			const ev = _status && _status.event;
++			// 只在自己出牌阶段驱动（引擎里 `_status.event.name` 在出牌阶段可能不是 "phaseUse"，
++			//   实测严格相等时永不触发 ⇒ 放宽为：名字以 phaseUse 开头，或 isPhaseUsing() 为真）
++			const using = typeof me.isPhaseUsing === "function" ? me.isPhaseUsing() : false;
++			const inPhase = !!ev && typeof ev.name === "string" && ev.name.indexOf("phaseUse") === 0;
++			if (!using && !inPhase) return;
++			const card = me.getCards("h", c => c && FORCED_CARDS.includes(get.name(c)))[0];
++			if (!card) return;
++			forcePlayBusy = true;
++			try {
++				const nm = get.name(card);
++				await appendText(REPORT, "  [强制打出] 直接驱动 " + get.translation(nm) + "（" + nm + "）\n");
++				const ue = me.useCard(card, me);
++				await ue;
++			} catch (e) {
++				await appendText(REPORT, "  [强制打出] 失败：" + e + "\n");
++			}
++			forcePlayBusy = false;
++		}, 1200);
++	}
++
++
+ 
+ 
+ 	async function batchMain(verbose) {
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index d6e17a56b..8efcc4c9a 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -465,6 +465,10 @@ export default {
+ 			type: "trick",
+ 			enable: true,
+ 			selectTarget: 1,
++			// 【2026-11-02 · G5 三修】「只对自己使用」必须写 `toself: true`（规范见 game-card-development §二）。
++			//   缺它时引擎/AI 找不到合法目标 ⇒ AI 手里有牌也**永远不打**（创作者 21:30 截图：宁可弃掉）。
++			//   之前我一直在"响应窗口"上找原因，真因是**这张牌在 AI 手里根本用不出去**。
++			toself: true,
+ 			filterTarget: (card, player, target) => target === player, // 只对自己使用
+ 			async content(event, trigger, player) {
+ 				// 视为对自己使用一张【杀】，忽略距离与次数限制。

@@ -1,0 +1,315 @@
+From 9807ad4d703e5d7387c2b65086cf1cc21faf9f6f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 18:31:41 +0800
+Subject: [PATCH 205/350] =?UTF-8?q?G14=20=E4=BF=AE=E5=A4=8D=EF=BC=9A?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=E8=AF=BB-=E6=94=B9-=E5=86=99=E7=BB=9D?=
+ =?UTF-8?q?=E4=B8=8D=E7=94=A8=E7=A9=BA=E6=95=B0=E6=8D=AE=E8=A6=86=E7=9B=96?=
+ =?UTF-8?q?=E5=8E=9F=E6=96=87=E4=BB=B6=20+=20=E5=A4=A7=E5=B0=8F=E8=BD=AE?=
+ =?UTF-8?q?=E8=BD=AC=EF=BC=9BG9=20=E6=88=98=E9=A9=AC=E9=98=9F=E5=88=97?=
+ =?UTF-8?q?=E6=8C=89=E5=AE=9E=E4=BD=93=E7=89=8C=E5=8E=BB=E9=87=8D=20+=20?=
+ =?UTF-8?q?=E5=9B=9E=E8=A3=85=E5=A4=B1=E8=B4=A5=E8=AF=8A=E6=96=AD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+G14（_yomi_devtools.js，实测事故 4858→3861→37 行）：
+- 根因：append = readText()（失败兜底空串）→ /writeFile 整文件覆盖；文件涨到 600 KB 后读一次超 6s ⇒ old="" ⇒ 整文件被新 chunk 覆盖
+- readTextOrNull：读失败返回 null（只有服务端明确 ENOENT 才当空串，否则新文件永远建不起来），内部重试 2 次
+- appendTextSafe：读不到 ⇒ **一个字都不写**，返回 ok:false；超过 256 KB 先归档到 _yomi_test_logs/ 再续写（归档成功才清空）
+- 三处 append 全改：appendText（报告，保序队列 + 15s 兜底重试）、flushEventLog、flushDamageLog（都加重入锁 + 缓冲区保留 + 内存上限）
+- 轮转顺带解决「原始行不可复跑」：每阶段留一份永久证据
+
+G9 恐惧战马：
+- 入队去重改按实体牌（card.cards?.[0] || card）：同一张牌会以 VCard 包装/实体牌两个对象进 onLose，旧的 includes 按对象身份判必然失效（实测 09:47:34 同一秒两行「亡语登记」）
+- 回装读回：记录实际等待轮数（成功日志带「等待 N×50ms」），失败分支补诊断行（target===real / 位置 / 在手牌 / 已进装备区 / 坐骑位 / 存活 / 等待轮数）
+- 判据与 1 秒上限一律不动（先拿数据再对症）
+
+复验：selfcheck 八件套全过（214 自测 0 失败）
+---
+ apps/core/_yomi_devtools.js             | 180 ++++++++++++++++++++----
+ apps/core/card/yomi_pack_crossover.js   |  26 +++-
+ apps/core/card/yomi_pack_hearthstone.js |  11 +-
+ 3 files changed, 182 insertions(+), 35 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index cddd4f72c..ccbeb1705 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -106,24 +106,125 @@ try {
+ 			clearTimeout(timer);
+ 		}
+ 	}
+-	async function readText(name) {
+-		try {
+-			const j = await (await fetchT("/readFileAsText?fileName=" + name)).json();
+-			return j && j.success && typeof j.data === "string" ? j.data : "";
+-		} catch (e) {
+-			return "";
++	/* ────────────────────────────────────────────────────────────────────────
++	 * 【2026-11-03 G14】日志「读-改-写」的三条铁律
++	 *
++	 * 事故：`_yomi_event_log.txt` 4858 行 → 3861 行 → **37 行**（整段窗口消失三次）。
++	 * 根因：append = `readText()` → `/writeFile` **整文件覆盖**；而旧 `readText` 的兜底是
++	 *   `catch ⇒ ""`。文件涨到 600 KB 后读一次超过 IO_TIMEOUT_MS(6s) ⇒ old="" ⇒ 整个文件
++	 *   被新 chunk 覆盖。`/writeFile` 只有覆盖语义（packages/fs/src/index.ts:122-133，无 append 端点）。
++	 *
++	 * ⇒ ① **读失败 ≠ 内容为空**：失败返回 `null`，调用方一个字都不写；
++	 *     只有服务端**明确**说「文件不存在」（ENOENT）才当空串（否则新文件永远建不起来）。
++	 *   ② 失败时把内容留在缓冲区**保序**重试，绝不丢弃、绝不覆盖。
++	 *   ③ 超过 256 KB 先**归档**到 `_yomi_test_logs/` 再续写 ⇒ 读一次回到毫秒级（从源头不再超时），
++	 *     顺带每阶段留一份永久原始证据。
++	 * ──────────────────────────────────────────────────────────────────────── */
++	async function readTextOrNull(name, ms, tries) {
++		const n = tries || 3;
++		for (let i = 0; i < n; i++) {
++			try {
++				const j = await (await fetchT("/readFileAsText?fileName=" + name, {}, ms || IO_TIMEOUT_MS)).json();
++				if (j && j.success && typeof j.data === "string") {
++					return j.data;
++				}
++				if (j && j.success === false) {
++					const msg = String(j.errorMsg || "");
++					// 文件还没建过 ⇒ 视为空（可以安全创建）；其它服务端错误 ⇒ null（不许写）
++					if (/ENOENT|no such file|不存在/i.test(msg)) {
++						return "";
++					}
++					return null;
++				}
++			} catch (e) {
++				// 超时 / 网络错误 ⇒ 重试
++			}
++			if (i < n - 1) {
++				await new Promise(r => setTimeout(r, 400 * (i + 1)));
++			}
+ 		}
++		return null;
+ 	}
+-	async function appendText(name, text) {
+-		const old = await readText(name);
++	/** 只读用途的旧接口（errLines / 噪声白名单 / 命令文件等）：读不到就当空，**不写**任何文件。 */
++	async function readText(name) {
++		const t = await readTextOrNull(name);
++		return t === null ? "" : t;
++	}
++	async function writeTextSafe(name, text, ms) {
+ 		try {
+ 			await fetchT("/writeFile", {
+ 				method: "POST",
+ 				headers: { "Content-Type": "application/json" },
+-				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(old + text)) }),
+-			});
+-		} catch (e) {}
++				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(text)) }),
++			}, ms || 30000);
++			return true;
++		} catch (e) {
++			return false;
++		}
++	}
++	const LOG_ROTATE_BYTES = 256 * 1024; // 超过就轮转（读一次保持在毫秒级）
++	const LOG_BUF_MAX = 512 * 1024; // 长时间读失败时的内存上限（只保留尾部）
++	function logStamp() {
++		try {
++			const d = new Date();
++			const p = n => String(n).padStart(2, "0");
++			return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
++		} catch (e) {
++			return String(Date.now());
++		}
+ 	}
++	/** 安全追加：**任何一步失败都不破坏原文件**。返回 { ok, archived }。 */
++	async function appendTextSafe(name, text, readMs) {
++		const old = await readTextOrNull(name, readMs || IO_TIMEOUT_MS);
++		if (old === null) {
++			return { ok: false, archived: null }; // ★ 读不到 ⇒ 绝不写
++		}
++		let base = old;
++		let archived = null;
++		if (base.length > LOG_ROTATE_BYTES) {
++			const arch = "_yomi_test_logs/" + name.replace(/^.*[\\/]/, "").replace(/\.txt$/i, "") + "." + logStamp() + ".txt";
++			// 归档**成功**才清空；失败就继续往原文件追加（宁可文件大，也不能丢）
++			if (await writeTextSafe(arch, base)) {
++				archived = arch;
++				base = "";
++			}
++		}
++		const ok = await writeTextSafe(name, base + text);
++		return { ok, archived };
++	}
++	/* 报告类追加：失败时**保序**留在队列里重试（丢一行是小事，毁掉整份报告是大事） */
++	const pendAppend = [];
++	let appendDraining = false;
++	async function drainPendingAppend() {
++		if (appendDraining || !pendAppend.length) {
++			return;
++		}
++		appendDraining = true;
++		try {
++			while (pendAppend.length) {
++				const item = pendAppend[0];
++				const r = await appendTextSafe(item.name, item.text);
++				if (!r.ok) {
++					break; // 失败：留在队首，下次再试（**不写空**）
++				}
++				pendAppend.shift();
++			}
++		} finally {
++			appendDraining = false;
++		}
++	}
++	async function appendText(name, text) {
++		// 防御：历史遗留的 `appendText("")`（命令通道回执处）不是有效写入，直接忽略
++		if (!name || typeof text !== "string" || !text) {
++			return;
++		}
++		pendAppend.push({ name, text });
++		if (pendAppend.length > 2000) {
++			pendAppend.splice(0, pendAppend.length - 2000);
++		}
++		await drainPendingAppend();
++	}
++	setInterval(drainPendingAppend, 15000); // 兜底重试：读/写恢复后自动补齐
+ 	const errLines = async () => (await readText(ERRLOG)).split("\n").length;
+ 	/** 已知的**本体噪音**：出现这些字样的报错不算「我们的 bug」，也不该让本局被跳过 ✓ */
+ 	const KNOWN_NOISE = ["when parsing die audio", "Cannot find lidian"];
+@@ -1038,18 +1139,24 @@ try {
+ 	const DMGLOG = "_yomi_damage_log.txt";
+ 	let dmgBuf = [];
+ 	let dmgTimer = null;
++	let dmgFlushing = false;
+ 	async function flushDamageLog() {
+-		if (!dmgBuf.length) return;
+-		const chunk = dmgBuf.join("");
+-		dmgBuf = [];
++		if (dmgFlushing || !dmgBuf.length) return;
++		dmgFlushing = true;
+ 		try {
+-			const old = await readText(DMGLOG);
+-			await fetch("/writeFile", {
+-				method: "POST",
+-				headers: { "Content-Type": "application/json" },
+-				body: JSON.stringify({ path: DMGLOG, data: Array.from(new TextEncoder().encode(old + chunk)) }),
+-			});
+-		} catch (e) {}
++			const chunk = dmgBuf.join("");
++			const r = await appendTextSafe(DMGLOG, chunk, 30000); // 【G14】读失败绝不写
++			if (r.ok) {
++				dmgBuf = [];
++			} else {
++				const joined = dmgBuf.join("");
++				if (joined.length > LOG_BUF_MAX) {
++					dmgBuf = [joined.slice(-LOG_BUF_MAX / 2)];
++				}
++			}
++		} finally {
++			dmgFlushing = false;
++		}
+ 	}
+ 	function logDamage(line) {
+ 		dmgBuf.push(line);
+@@ -1200,18 +1307,29 @@ try {
+ 	};
+ 	let evtBuf = [];
+ 	let evtTimer = null;
++	let evtFlushing = false;
+ 	async function flushEventLog() {
+-		if (!evtBuf.length) return;
+-		const chunk = evtBuf.join("");
+-		evtBuf = [];
++		if (evtFlushing || !evtBuf.length) return;
++		evtFlushing = true;
+ 		try {
+-			const old = await readText(EVTLOG);
+-			await fetch("/writeFile", {
+-				method: "POST",
+-				headers: { "Content-Type": "application/json" },
+-				body: JSON.stringify({ path: EVTLOG, data: Array.from(new TextEncoder().encode(old + chunk)) }),
+-			});
+-		} catch (e) {}
++			const chunk = evtBuf.join("");
++			// 【G14】读失败 ⇒ appendTextSafe 返回 ok:false 且**一个字都没写** ⇒ 缓冲区原样保留重试；
++			//        读/写成功才清空（旧实现在 await 之前就 `evtBuf = []`，失败即丢且已覆盖文件）。
++			const r = await appendTextSafe(EVTLOG, chunk, 30000);
++			if (r.ok) {
++				evtBuf = [];
++				if (r.archived) {
++					game.print("【日志轮转】" + EVTLOG + " 已归档到 " + r.archived);
++				}
++			} else {
++				const joined = evtBuf.join("");
++				if (joined.length > LOG_BUF_MAX) {
++					evtBuf = [joined.slice(-LOG_BUF_MAX / 2)]; // 极端情况只留尾部，避免吃爆内存
++				}
++			}
++		} finally {
++			evtFlushing = false;
++		}
+ 	}
+ 	function logEvent(line) {
+ 		evtBuf.push(line);
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 3316d7284..04a21f118 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -1064,15 +1064,37 @@ export default {
+ 				//   实测日志同一秒出现「亡语未生效（坐骑位当前：空）」紧接「装备了 恐惧战马」——
+ 				//   `await player.equip()` 返回时装备 content 还没跑完，读回必然看到旧状态（假失败 23 次/10 局）。
+ 				//   改为最多等 1 秒（20 × 50ms）再判：读到算成功，读不到才算失败。
+-				for (let i = 0; i < 20 && !player.getEquip("yomi_kongjuzhanma"); i++) {
++				// 【2026-11-03 G9 诊断】把实际等待轮数记下来：成功要等几轮 = 这 1 秒上限够不够的直接证据
++				let waited = 0;
++				for (; waited < 20 && !player.getEquip("yomi_kongjuzhanma"); waited++) {
+ 					await new Promise(resolve => setTimeout(resolve, 50));
+ 				}
+ 				if (player.getEquip("yomi_kongjuzhanma")) {
+ 					// 【2026-11-03 G1】结算类日志统一前缀：【已结算】= 这张牌的效果确实落地
+-					game.log(target, "【已结算】恐惧战马·亡语回装成功（队列剩", Array.isArray(maQueue) ? maQueue.length : 0, "张）");
++					game.log(target, "【已结算】恐惧战马·亡语回装成功（队列剩", Array.isArray(maQueue) ? maQueue.length : 0, "张；等待", waited, "×50ms）");
+ 				} else {
+ 					const now = player.getEquip(4);
+ 					game.log(target, "【未生效】恐惧战马·亡语未能装回装备区（坐骑位当前：", now ? get.translation(now) : "空", "）");
++					// 【2026-11-03 G9 · 只加诊断，不改行为】分清「真失败」与「假失败（equip 动画 >1s）」：
++					//   上一轮 G9 第一版就是被同一个坑骗过（读回时机太早 ⇒ 假失败 23 次/10 局）。
++					//   下一次再出现这条，直接看：target 是不是实体牌 / 现在在哪 / 是否还在手里 / 坐骑位被谁占 / 等了多久。
++					game.log(
++						"【诊断·恐惧战马】target===real?",
++						target === real,
++						"｜target位置=",
++						get.position(target, true) || "未知",
++						"｜还在手牌?",
++						player.getCards("h").includes(target),
++						"｜已进装备区?",
++						player.getCards("e").includes(target),
++						"｜坐骑位(equip4)=",
++						now ? now.name : "空",
++						"｜玩家存活?",
++						!!player.isAlive(),
++						"｜已等待=",
++						waited,
++						"×50ms"
++					);
+ 				}
+ 			},
+ 		},
+diff --git a/apps/core/card/yomi_pack_hearthstone.js b/apps/core/card/yomi_pack_hearthstone.js
+index ec6773771..a1979351f 100644
+--- a/apps/core/card/yomi_pack_hearthstone.js
++++ b/apps/core/card/yomi_pack_hearthstone.js
+@@ -104,8 +104,15 @@ export default {
+ 					maQueue = [];
+ 					player.storage.yomi_kongjuzhanma_queue = maQueue;
+ 				}
+-				if (!maQueue.includes(card)) {
+-					maQueue.push(card);
++				// 【2026-11-03 G9 · 去重失效修复】必须按**实体牌**比对，不能按对象身份：
++				//   同一张牌会以**两个不同对象**进 onLose —— 装备区条目可能是 VCard 包装，
++				//   实体牌在 `.cards[0]`（本包 revive 里早就有 `card.cards?.[0] || card` 的先例）。
++				//   旧写法 `maQueue.includes(card)` 按对象身份判 ⇒ 同一张牌被登记两次
++				//   （实测 09:47:34 同一秒两行「亡语登记（队列 1 张）」，紧接着就被换马风波重铸掉）。
++				//   ⇒ 队列里**存实体牌**，并按实体牌去重（顺带让 revive 的 `real` 解析天然一致）。
++				const maReal = card.cards?.[0] || card;
++				if (!maQueue.some(c => (c.cards?.[0] || c) === maReal)) {
++					maQueue.push(maReal);
+ 				}
+ 				player.storage.yomi_kongjuzhanma_pending = maQueue.length > 0;
+ 				// 【P5 修复（采纳 ECNU 复查·blocker）】**不能**用 `addTempSkill(..., { player: "phaseEnd" })`：

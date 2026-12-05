@@ -1,0 +1,38 @@
+From 8ce758ae2394587bce9b4873a4c9f8b71795c943 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 06:57:10 +0800
+Subject: [PATCH 196/350] =?UTF-8?q?chore(gitignore):=20apps/core/=5Fyomi?=
+ =?UTF-8?q?=5Fhero.txt=20=E4=B8=8D=E5=86=8D=E5=85=A5=E5=BA=93=EF=BC=88?=
+ =?UTF-8?q?=E8=B7=91=E6=89=B9=E8=BF=90=E8=A1=8C=E6=97=B6=E7=8A=B6=E6=80=81?=
+ =?UTF-8?q?=E6=96=87=E4=BB=B6=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+· 该文件由跑批循环每阶段 Set-Content 写入（固定武将 / 置空），值一直在变，属运行时状态
+· devtools 侧只读且用 try/catch 包住，文件缺失不影响功能
+· 同步 `git rm --cached`，工作区文件保留（仍在用）
+---
+ .gitignore               | 3 +++
+ apps/core/_yomi_hero.txt | 1 -
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+ delete mode 100644 apps/core/_yomi_hero.txt
+
+diff --git a/.gitignore b/.gitignore
+index 38a497c83..c8778ef6f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -52,3 +52,6 @@ apps/core/_yomi_probe_selfheal.log
+ apps/core/_yomi_noise.txt
+ apps/core/_yomi_auto_report.txt
+ apps/core/_yomi_errors.log
++
++# 跑批固定武将（循环每阶段用 Set-Content 写，运行时状态，不入库；devtools 的 readText 有 try/catch 兜底）
++apps/core/_yomi_hero.txt
+diff --git a/apps/core/_yomi_hero.txt b/apps/core/_yomi_hero.txt
+deleted file mode 100644
+index 824cb043c..000000000
+--- a/apps/core/_yomi_hero.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-yomi_ba_hoshino

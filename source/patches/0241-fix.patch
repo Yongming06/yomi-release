@@ -1,0 +1,113 @@
+From bc58ce9d6735de6d208d7d815c8a1026226dcca3 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 01:45:38 +0800
+Subject: [PATCH 241/350] =?UTF-8?q?fix(=E5=BA=94=E5=AF=B9):=20=E6=B4=BE?=
+ =?UTF-8?q?=E7=94=9F=E7=94=A8=E7=89=8C=E7=9A=84=E5=87=8F=E5=8D=8A=E5=AF=B9?=
+ =?UTF-8?q?=E4=B8=8D=E4=B8=8A=E7=89=8C=E8=BA=AB=E4=BB=BD=20=E2=87=92=20?=
+ =?UTF-8?q?=E5=90=93=E9=80=80/=E7=AD=89=E4=BB=B7=E4=BA=A4=E6=8D=A2/?=
+ =?UTF-8?q?=E6=B3=A1=E6=B2=AB=E5=B9=BB=E5=BD=B1=20=E9=9D=99=E9=BB=98?=
+ =?UTF-8?q?=E5=A4=B1=E6=95=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实机（2026-11-13 01:36）：爱丽丝（临战）用【当头棒喝】♥9 打界魏延，界魏延的【吓退】♦9 应对了它，
+伤害 6 点（(1+1)×3）却没被减半成 3 点；日志里既没有减半效果，也没有【未匹配】护标。
+
+根因（三处，全部 file:line）：
+1. card/yomi_pack_reactive.js:261 respondModifyDamage 记的是 `useEvent.card`（被应对的那张牌）；
+2. 同文件 filter/content 的判据是 `mod.card === (event.card || event.yomi_orig_card)` —— 严格牌身份相等；
+3. card/yomi_pack_rock_kingdom_world.js:249 【当头棒喝】在 content 里
+   `player.useCard({ name: "sha" }, target)` 造了一张**虚拟杀**，伤害事件的 card 是那张虚拟杀。
+   ⇒ 被应对的牌（实体当头棒喝）与伤害事件的牌（虚拟杀）不是同一对象 ⇒ filter 直接 false，
+   content 根本没跑，所以连【未匹配】都不会打。
+
+修法：新增模块级 yomiRespondModHit(mod, event) —— 牌身份相等（含解放的 yomi_orig_card）
+**或**该 mod 的 useCard 是本次伤害的祖先事件（= 这次伤害确实是应对的那张牌引起的，含其衍生用牌）。
+依据：event.parent 由 next 的 Proxy set 钩子写入（gameEvent.ts:180-184），getParent 也走它（:152-177）。
+filter 与 content 两处判据统一走该函数；衍生用牌命中时补一条玩家可见日志。
+
+【等价交换】【泡沫幻影】用同一个 respondModifyDamage，一并修好。
+
+验证：node --check ✓、quick_gates ✓、十一件套 11/11 ✓。
+待实机：同一场景重放，期望 6 → 3，且日志出现
+「【已生效】应对减伤按衍生用牌命中（ 当头棒喝 → 杀 ）」。
+---
+ apps/core/card/yomi_pack_reactive.js | 48 +++++++++++++++++++++++++---
+ 1 file changed, 44 insertions(+), 4 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 9d69fb25d..87449499e 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -274,6 +274,33 @@ export function respondModifyDamage(player, useEvent, fn) {
+ 	}
+ }
+ 
++/**
++ * 【2026-11-13 · 修】应对伤害修正是否命中本次伤害。
++ *
++ *   旧判据 `mod.card === (event.card || event.yomi_orig_card)` 只认「被应对的那张牌自它就是
++ *   伤害事件的牌」。但「视为使用 / 嵌套用牌」的牌做不到：
++ *   实机案（2026-11-13）——爱丽丝（临战）用【当头棒喝】♥9，它的 content 里
++ *   `player.useCard({ name: "sha" }, target)`（yomi_pack_rock_kingdom_world.js:249）造了一张
++ *   **虚拟【杀】**，伤害事件的 card 是那张虚拟杀；而 `respondModifyDamage` 记的 `mod.card`
++ *   是实体【当头棒喝】（:261 useEvent.card）⇒ 身份恒不相等 ⇒【吓退】既不减半、也不打「未匹配」
++ *   （filter 就已 false，content 根本没跑）。【等价交换】【泡沫幻影】同源。
++ *
++ *   收口：牌身份相等（含解放留下的 `yomi_orig_card`）**或**该 mod 的 useCard 是本次伤害的祖先事件
++ *   （即「这次伤害确实是我应对的那张牌引起的，含其衍生用牌」）。
++ *   ⚠ `event.parent` 是引擎真实字段（`getParent` 内部就这么走，gameEvent.ts:152-177）。
++ */
++function yomiRespondModHit(mod, event) {
++	if (!mod) return false;
++	const card = event.card || event.yomi_orig_card;
++	if (mod.card && card && mod.card === card && mod.source === event.source) return true;
++	let evt = event;
++	for (let i = 0; evt && i < 40; i++) {
++		if (evt.name === "useCard" && evt.id === mod.useId) return true;
++		evt = evt.parent;
++	}
++	return false;
++}
++
+ /**
+  * 【方案 E · 只影响 AI】本次伤害减半后必为 0 时，拦住 **AI** 的【闪】。
+  * 人类玩家（本地/托管给我/在线）一律放行 —— 硬红线：不得影响玩家操作。
+@@ -947,8 +974,8 @@ export default {
+ 				//   临战爱丽丝的【解放】在 damageBegin1 把 `event.card` 删掉（视为技能伤害），
+ 				//   本判据若只看 `event.card` 则恒为 false ⇒ 减半静默失效（实机：2 点应为 1 点）。
+ 				//   解放现已把原牌存进 `yomi_orig_card`，这里优先识破它。
+-				const cardOf = evt => evt.card || evt.yomi_orig_card;
+-				return mods.some(mod => mod.card === cardOf(event) && mod.source === event.source);
++				//   （具体判据见模块级 yomiRespondModHit）
++				return mods.some(mod => yomiRespondModHit(mod, event));
+ 			},
+ 			async content(event, trigger, player) {
+ 				let mods = player.storage.yomi_respond_mods || [];
+@@ -963,10 +990,23 @@ export default {
+ 				} else {
+ 					// 【2026-11-12 · 方案 A】消费侧同样要识破 `yomi_orig_card`：
+ 					//   filter 放行后若这里仍只认 `trigger.card`，findIndex 依旧 -1 ⇒ 减半照样不执行。
++					// 【2026-11-13 · 修】判据收口到 yomiRespondModHit（兼容 yomi_orig_card / 嵌套用牌）
+ 					const dmgCard = trigger.card || trigger.yomi_orig_card;
+-					const idx = mods.findIndex(mod => mod.card === dmgCard && mod.source === trigger.source);
++					const idx = mods.findIndex(mod => yomiRespondModHit(mod, trigger));
+ 					if (idx >= 0) {
+-						mods.splice(idx, 1)[0].fn(trigger);
++						const hit = mods.splice(idx, 1)[0];
++						// 衍生用牌命中（被应对的牌 ≠ 伤害事件的牌）→ 给玩家一条可见凭据
++						if (hit.card && dmgCard && hit.card !== dmgCard) {
++							game.log(
++								player,
++								"【已生效】应对减伤按衍生用牌命中（",
++								get.translation(hit.card),
++								"→",
++								get.translation(dmgCard),
++								"）"
++							);
++						}
++						hit.fn(trigger);
+ 					} else {
+ 						// 静默失效护标（铁律：关键路径失败必须玩家可见）
+ 						game.log(player, "【未匹配】应对减伤没找到对应的牌，本次修正未生效");

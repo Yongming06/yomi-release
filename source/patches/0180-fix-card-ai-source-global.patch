@@ -1,0 +1,62 @@
+From 8e449626998d7d6b6e0f471d2a22ed3d34593c10 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 2 Nov 2026 00:11:23 +0800
+Subject: [PATCH 180/350] =?UTF-8?q?fix(card-ai):=20=E7=83=AD=E8=BA=AB/?=
+ =?UTF-8?q?=E6=AC=A2=E6=84=89=E5=A2=9E=E4=BC=A4=E5=9C=A8=E3=80=8C=E6=97=A0?=
+ =?UTF-8?q?=E6=9D=A5=E6=BA=90=E4=BC=A4=E5=AE=B3=E3=80=8D=E4=B8=8B=E5=A4=B1?=
+ =?UTF-8?q?=E6=95=88=E2=80=94=E2=80=94source=20=E8=A7=92=E8=89=B2=E8=A7=A6?=
+ =?UTF-8?q?=E5=8F=91=E6=94=B9=E4=B8=BA=20global+=E7=88=B6=E9=93=BE?=
+ =?UTF-8?q?=E8=AE=A4=E4=BA=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_meme.js     | 12 ++++++++++--
+ apps/core/card/yomi_pack_reactive.js |  6 +++++-
+ 2 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 28e0065f6..950709e99 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -555,10 +555,18 @@ export default {
+ 			forced: true,
+ 			charlotte: true,
+ 			popup: false,
+-			trigger: { source: "damageBegin1" },
++			// 【2026-11-02 修】原来是 `source: "damageBegin1"`：一旦伤害"无来源"（如装备【不是我害了你…】
++			//   把造成的伤害改为无来源），source 角色根本匹配不上 ⇒ 热身的翻倍彻底失效（实机）。
++			//   改为 global 触发，并用"沿父链找回本次用牌者"认定归属，无来源也照样生效。
++			trigger: { global: "damageBegin1" },
++			filter(event, player) {
++				const use = event.getParent("useCard");
++				// 不要求 event.source 存在（无来源伤害时必须照样生效）；来源若存在则由 content 再判一次
++				return !!(use && use.player === player);
++			},
+ 			async content(event, trigger, player) {
+ 				const source = trigger.source || trigger.player;
+-				if (source !== player) return;
++				if (source && source !== player) return;
+ 				const ratio = player.storage.yomi_reshen_buff || 2;
+ 				trigger.num = (trigger.num || 1) * ratio;
+ 				game.log(player, "的伤害因", "#y热身", "变为", trigger.num, "点");
+diff --git a/apps/core/card/yomi_pack_reactive.js b/apps/core/card/yomi_pack_reactive.js
+index 7524b37c1..ef9da221c 100644
+--- a/apps/core/card/yomi_pack_reactive.js
++++ b/apps/core/card/yomi_pack_reactive.js
+@@ -1258,9 +1258,13 @@ export default {
+ 					return order;
+ 				},
+ 			},
+-			trigger: { player: "useCard", source: "damageBegin2" },
++			// 【2026-11-02 修】`source: "damageBegin2"` 在"无来源伤害"（【不是我害了你…】等）下匹配不上 ⇒ 乘区白算。
++			//   改为 global 触发 + 沿父链认定用牌者（原本就靠"牌A"身份判定，与来源无关）。
++			trigger: { player: "useCard", global: "damageBegin2" },
+ 			filter(event, player) {
+ 				if (event.name === "damageBegin2") {
++					const use = event.getParent("useCard");
++					if (!use || use.player !== player) return false;
+ 					// 只修正「被记录的那张牌A」造成的伤害
+ 					return !!player.storage.yomi_huanyu_card && event.card === player.storage.yomi_huanyu_card;
+ 				}

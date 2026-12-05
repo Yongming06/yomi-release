@@ -1,7 +1,7 @@
 From 5bb032baf5582a2360ce30bc22fe97c8608efdcd Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 01:22:17 +0800
-Subject: [PATCH 075/150] feat(BA): jietou runs copied skill as its original
+Subject: [PATCH 075/350] feat(BA): jietou runs copied skill as its original
  owner while letting the operator choose (proxy player + runtime shim)
 
 ---

@@ -1,7 +1,7 @@
 From e4a94d6060aba45d3cda5f3c12ae322a8832d100 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Wed, 7 Oct 2026 15:33:19 +0800
-Subject: [PATCH 007/150] =?UTF-8?q?feat(connect):=20=E8=87=AA=E5=88=B6?=
+Subject: [PATCH 007/350] =?UTF-8?q?feat(connect):=20=E8=87=AA=E5=88=B6?=
  =?UTF-8?q?=E5=8C=85=E6=94=AF=E6=8C=81=E8=81=94=E6=9C=BA=EF=BC=88connect:?=
  =?UTF-8?q?=20true=EF=BC=89+=20=E8=81=94=E6=9C=BA=E8=87=AA=E5=BB=BA?=
  =?UTF-8?q?=E6=9C=8D=E5=8A=A1=E7=AB=AF=20Docker=20=E5=8C=96=EF=BC=88deploy?=

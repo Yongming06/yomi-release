@@ -1,0 +1,31 @@
+From 52e506e88eeef64f3caa2991ce6eaefe8a3e1ec5 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Wed, 18 Nov 2026 12:58:39 +0800
+Subject: [PATCH 344/350] =?UTF-8?q?ai:=20mika=5Fswim=20yomi=5Fba=5Fhuanxin?=
+ =?UTF-8?q?g2=20result=201=E2=86=920=20(pipeline=20keep)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+dE=0.091518 pairs=96 verdict=reject
+plan=ab_plan_mika_swim_result1to0.json seed=202611182
+guidsA=01029f11eb82,17a5aff39b9f,68e363202217,9bb265290648,8f90bfdc9558,390f2a21aae1
+guidsB=0a05791a488d,ff39aa02c0d2,35e0792484e9,961387028f55,9035f2f8d767,357efde173d5,ce5f4d79b7d6
+keptBy=_coord/tools/pipeline.mjs (auto-commit，创作者 2026-11-17 授权)
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 22e4f100b..1535f12fd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -5248,7 +5248,7 @@ const skillsBatch03 = {
+ 			order(item, player) {
+ 				return Math.min(6, Math.floor(player.countCards("he") / 2));
+ 			},
+-			result: { player: 1 },
++			result: { player: 0 },
+ 		},
+ 	},
+ 	// 星坠：出牌阶段限一次，你可以弃X张牌，以视为对一名其它角色使用一张无距离次数限制、伤害+1的普通【杀】。

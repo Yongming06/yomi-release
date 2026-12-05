@@ -1,0 +1,231 @@
+From b18b207c3738fac2a237e66ad28646d8a87c17fb Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 5 Nov 2026 03:43:28 +0800
+Subject: [PATCH 211/350] =?UTF-8?q?feat(dev):=20=5Fyomi=5Fhangtrace=20?=
+ =?UTF-8?q?=E6=8A=93=E5=86=BB=E8=84=9A=E6=89=8B=E6=9E=B6=EF=BC=88=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5=E5=86=99=20localStorage=EF=BC=8C=E5=86=BB=E7=BB=93?=
+ =?UTF-8?q?=E5=90=8E=E5=8F=AF=E5=8F=96=E8=AF=81=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+为什么需要它：_yomi_probe.js 落盘走 fs 后端（读改写 + 异步缓冲），
+同步死循环期间**一行都写不出去**（实测冻结现场的 probe 日志为空）。
+本模块把标记同步写进 localStorage（setItem 是同步 API），
+所以页面被卡死后仍可取回「卡死前最后 100 条轨迹」；同时节流落盘到
+_yomi_test_logs/hang-trace-<tab>.txt（契约 data:number[]，见 packages/fs/src/index.ts:127-129）。
+
+挂点：GameEvent.trigger / game.createTrigger / Player.useSkill / draw / gain
+证据：blocked-gap（主线程被同步阻塞多少 ms，实测 6s 阻塞 → 6199ms）
+      burst-*（同一标记 1s >400 次，带 Error().stack 前三帧）
+      tail 末尾停在哪个 trig/sk ⇒ 卡死点
+
+设计修正（同日）：① 单 localStorage key 会被新开页面覆盖（实测把领导页轨迹踩掉）⇒ 按标签页分区，最多留 6 格；
+                  ② 落盘第一版传字符串数组 ⇒ 1 字节空文件 ⇒ 改 UTF-8 字节数组。
+
+⚠️ 诊断脚手架，用完即拆：删除本文件 + index.html 里引入它的那一行。
+---
+ apps/core/_yomi_hangtrace.js | 183 +++++++++++++++++++++++++++++++++++
+ apps/core/index.html         |   1 +
+ 2 files changed, 184 insertions(+)
+ create mode 100644 apps/core/_yomi_hangtrace.js
+
+diff --git a/apps/core/_yomi_hangtrace.js b/apps/core/_yomi_hangtrace.js
+new file mode 100644
+index 000000000..ee9f6e7ee
+--- /dev/null
++++ b/apps/core/_yomi_hangtrace.js
+@@ -0,0 +1,183 @@
++/* ============================================================================
++ * 一次性诊断脚手架（2026-11-05 lead）——抓「页面被同步阻塞」前的最后执行轨迹
++ * ============================================================================
++ * 为什么不用现成的 _yomi_probe.js：它落盘走 fs 后端（读改写 + 异步缓冲），
++ *   同步死循环期间**一行都写不出去**（实测：冻结现场的 probe 日志是空的）。
++ * 本模块把标记**同步写进 localStorage**（setItem 是同步 API），
++ *   因此页面被卡死后，仍可从**同源的新页面**把最后一段轨迹读回来。
++ *
++ * 产物：localStorage["_yomi_hang_trace"] = {at, seq, round, guid, tail:[{s,t,k,n,x}]}
++ *   读法（在 8081 页面控制台或本工具里）：
++ *     JSON.parse(localStorage.getItem("_yomi_hang_trace"))
++ *
++ * 判读：
++ *   · tail 末尾停在某个 `trig-in` / `sk` ⇒ 那一拍进去就再没出来 = 卡死点
++ *   · `burst-*` = 同一标记 1 秒内 >BURST 次，`x` 里带 `Error().stack` 前三帧（死循环/递归的直接证据）
++ *   · `blocked-gap` = 主线程被同步阻塞的**事后**证据（恢复后才写得出来；彻底卡死时不会有这条）
++ *
++ * ⚠️ 用完即拆：删本文件 + index.html 里引入它的那一行（脚手架不留在仓库里）。
++ * ========================================================================== */
++import { lib, game } from "noname";
++
++const KEY = "_yomi_hang_trace";
++const MAX = 400;
++const FLUSH_MS = 200;
++const BURST = 400;
++// 【2026-11-05 修】单 key 会被后开的页面覆盖（实测：从页把领导页的冻结轨迹踩掉了）。
++//   改为按标签页分区：每个页只写自己那一格，最多留 6 格，旧格自动淘汰。
++const TABID = (() => {
++	try {
++		const k = "sessionStorage" in window ? sessionStorage.getItem("_yomi_hang_tab") : null;
++		if (k) return k;
++		const v = "t" + Math.random().toString(36).slice(2, 8);
++		sessionStorage.setItem("_yomi_hang_tab", v);
++		return v;
++	} catch (e) {
++		return "t" + Math.random().toString(36).slice(2, 8);
++	}
++})();
++
++const ring = [];
++const bursts = new Map();
++const installed = new Set();
++let seq = 0;
++let lastFlush = 0;
++let lastFileWrite = 0;
++
++function stack3() {
++	try {
++		return String(new Error().stack || "").split("\n").slice(2, 5).join(" | ").slice(0, 160);
++	} catch (e) {
++		return "";
++	}
++}
++
++function flush(force) {
++	const now = Date.now();
++	if (!force && now - lastFlush < FLUSH_MS) return;
++	lastFlush = now;
++	try {
++		let all = {};
++		try {
++			all = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
++		} catch (e) {
++			all = {};
++		}
++		all[TABID] = {
++				at: now,
++				seq: seq,
++				round: game && typeof game.round === "number" ? game.round : -1,
++				guid: (() => {
++					try {
++						return (window.__yomiProbeState && window.__yomiProbeState()) || "";
++					} catch (e) {
++						return "";
++					}
++				})(),
++			tail: ring.slice(-100),
++		};
++		const keys = Object.keys(all);
++		if (keys.length > 6) {
++			keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0));
++			for (const k of keys.slice(0, keys.length - 6)) delete all[k];
++		}
++		localStorage.setItem(KEY, JSON.stringify(all));
++	} catch (e) {}
++	// 【2026-11-05 追加】同时落一份到文件：冻结可能发生在**创作者自己的 Edge**（我读不到那边 localStorage），
++	//   所以轨迹必须能落盘。写盘走 fs 后端（异步），节流 1s —— 冻结时最后成功的写入最多旧 1s，够定位。
++	const now2 = Date.now();
++	if (now2 - lastFileWrite >= 1000) {
++		lastFileWrite = now2;
++		try {
++			fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: "_yomi_test_logs/hang-trace-" + TABID + ".txt", data: Array.from(new TextEncoder().encode(JSON.stringify({ at: now2, seq: seq, tab: TABID, tail: ring.slice(-60) }))) }),
++			}).catch(() => {});
++		} catch (e) {}
++	}
++}
++
++function mark(kind, name, extra, force) {
++	seq++;
++	ring.push({ s: seq, t: Date.now(), k: kind, n: String(name == null ? "" : name).slice(0, 48), x: String(extra == null ? "" : extra).slice(0, 170) });
++	if (ring.length > MAX) ring.splice(0, MAX >> 1);
++	flush(!!force);
++}
++
++// 爆发（疑似死循环）检测：同一 kind+name 在 1s 窗口内超过 BURST 次 ⇒ 记一次带栈的标记
++const win = new Map();
++function burstCheck(kind, name) {
++	const key = kind + "|" + name;
++	const now = Date.now();
++	let s = win.get(key);
++	if (!s || now - s.t > 1000) {
++		s = { t: now, n: 0 };
++		win.set(key, s);
++	}
++	s.n++;
++	if (s.n === BURST) {
++		mark("burst-" + kind, name, "n=" + s.n + "/s | " + stack3(), true);
++		if (s.n === BURST) bursts.set(key, s.n);
++	}
++}
++
++// 主线程阻塞的「事后」证据：正常每 1s 一拍，间隔被拉长说明上一拍期间主线程被同步占死
++let lastTick = Date.now();
++setInterval(() => {
++	const now = Date.now();
++	const gap = now - lastTick;
++	lastTick = now;
++	if (gap > 4000) mark("blocked-gap", gap + "ms", "上一拍期间主线程被同步阻塞", true);
++	flush(true);
++}, 1000);
++
++function wrap(obj, key, id, kind, nameOf) {
++	if (!obj || typeof obj[key] !== "function") return false;
++	if (installed.has(id)) return true;
++	const orig = obj[key];
++	obj[key] = function () {
++		let nm = "";
++		try {
++			nm = nameOf ? nameOf.apply(this, arguments) : "";
++			mark(kind, nm, "", false);
++			burstCheck(kind, nm);
++		} catch (e) {}
++		return orig.apply(this, arguments);
++	};
++	installed.add(id);
++	return true;
++}
++
++function hookAll() {
++	try {
++		if (!lib || !lib.element || !game) return;
++		// ① 事件链入口（谁在被处理）
++		const GE = lib.element.GameEvent && lib.element.GameEvent.prototype;
++		wrap(GE, "trigger", "GE.trigger", "trig", function () {
++			return (this && this.name) || "?";
++		});
++		// ② 真触发（skill × event）——「谁注册了触发器」
++		wrap(game, "createTrigger", "game.createTrigger", "sk", function (name, skill, player, evt) {
++			return String(skill || "?") + "@" + String((evt && evt.name) || "?");
++		});
++		// ③ 主动/视为使用
++		const PP = lib.element.Player && lib.element.Player.prototype;
++		wrap(PP, "useSkill", "PP.useSkill", "use", function (params) {
++			const sk = (params && (params.skill || (params[0] && params[0].skill))) || "";
++			return String(sk || "?");
++		});
++		// ④ 摸牌 / 得牌（冻结链的顶端常是 gain<-draw）
++		wrap(PP, "draw", "PP.draw", "draw", function () {
++			return String(this && this.name);
++		});
++		wrap(PP, "gain", "PP.gain", "gain", function () {
++			return String(this && this.name);
++		});
++	} catch (e) {}
++}
++
++setInterval(hookAll, 1500);
++hookAll();
++mark("boot", location.search ? location.search.slice(0, 40) : "(no-query)", "页面加载，脚手架已挂", true);
++console.log("[hangtrace] 已挂：localStorage['" + KEY + "']");
+diff --git a/apps/core/index.html b/apps/core/index.html
+index bdebceaf6..431c63efc 100644
+--- a/apps/core/index.html
++++ b/apps/core/index.html
+@@ -185,4 +185,5 @@
+ 	<script type="module" src="./_yomi_probe.js"></script>
+ 	<script type="module" src="./_yomi_roster_tuning.js"></script>
+ 	<script type="module" src="./_yomi_selfheal.js"></script>
++	<script type="module" src="./_yomi_hangtrace.js"></script>
+ </head>

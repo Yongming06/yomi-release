@@ -1,0 +1,29 @@
+From b3ad75eac7b70cb037031212d54d0f007e50e33a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 00:58:35 +0800
+Subject: [PATCH 276/350] =?UTF-8?q?Revert=20"feat(ab003-azusa-B1):=20?=
+ =?UTF-8?q?=E3=80=90=E9=92=BB=E5=BC=B9=E3=80=91ai.order=201=20->=203?=
+ =?UTF-8?q?=EF=BC=88=E9=A6=96=E6=96=B9=E5=90=91=20+2=20=E8=B7=B3=EF=BC=9B?=
+ =?UTF-8?q?=E5=8D=95=E8=A1=8C=EF=BC=89"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This reverts commit 79e80c04ff5e7ab6235eb754ba0ba9156e0a41be.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 0469d10a9..b7dadd383 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -454,7 +454,7 @@ const skills = {
+ 			if (!targets || !targets.length) return;
+ 			for (let i = 0; i < 2; i++) await player.useCard({ name: "sha" }, targets[0]).set("addCount", false);
+ 		},
+-		ai: { order: 3, result: { player: 1 } },
++		ai: { order: 1, result: { player: 1 } },
+ 	},
+ 	yomi_ba_zuandan2: {
+ 		enable: "phaseUse",

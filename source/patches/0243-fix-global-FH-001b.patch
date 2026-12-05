@@ -1,0 +1,97 @@
+From 65595d8d000c1cba129858b4d5c8a366a9fe4955 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Fri, 13 Nov 2026 03:13:13 +0800
+Subject: [PATCH 243/350] =?UTF-8?q?fix(=E7=83=AD=E8=BA=AB):=20=E6=97=A0?=
+ =?UTF-8?q?=E6=87=88=E2=86=92=E4=B8=89=E5=80=8D=E7=9B=91=E5=90=AC=E8=A7=92?=
+ =?UTF-8?q?=E8=89=B2=E6=94=B9=20global=20+=20=E6=B2=BF=E7=88=B6=E9=93=BE?=
+ =?UTF-8?q?=E6=89=BE=E5=9B=9E=E7=94=A8=E7=89=8C=EF=BC=88FH-001b=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+上一版（6403771a9）用 player:eventNeutralized 收不到：引擎的无懈 content 是
+event.getParent(2)._trigger.neutralize()（card/standard.js:3131-3136），
+eventNeutralized 在「被无懈的那个事件」自身上触发，其 player 是该牌的用牌者；
+两发无懈对消时被无效的是对方那张无懈 ⇒ player 角色收不到（实机 03:10 仍 2 倍）。
+改为 global:eventNeutralized + 沿 trigger.parent 链找回打过 __yomiReshen 的 useCard，
+命中即 ratio=3；另加一次性版本横幅日志用于区分旧页面。
+---
+ apps/core/card/yomi_pack_meme.js | 44 ++++++++++++++++++++++++--------
+ 1 file changed, 33 insertions(+), 11 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index 6d7636ea1..de08e2c1d 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -485,7 +485,11 @@ export default {
+ 			// 【FH-001 · 2026-11-13】加 `eventNeutralized`（官方先例：character/newjiang/skill.js:4622）：
+ 			//   卡面后半段「若响应牌为[无懈可击]，改为伤害变为三倍」此前**没有任何代码实现**（ratio 恒为 2）。
+ 			//   被【无懈可击】无效的牌不会再产生伤害，只能靠「被无效」这个引擎真实事件补上 3 倍分支。
+-			trigger: { player: ["useCard", "useCardAfter", "eventNeutralized"], source: "damageAfter" },
++			// 【FH-001b · 2026-11-13】监听角色必须是 global：无懈的 content 是
++			//   `event.getParent(2)._trigger.neutralize()`（card/standard.js:3131-3136）⇒ eventNeutralized
++			//   在「被无懈的那个事件」自身上触发。两张无懈对消时，被无效的是**对方那张无懈**（player=对方）
++			//   ⇒ 用 player 角色根本收不到；必须 global + 沿父链找回自己的用牌。
++			trigger: { player: ["useCard", "useCardAfter"], global: ["eventNeutralized"], source: "damageAfter" },
+ 			async content(event, trigger, player) {
+ 				// 【一次性 debug 探针】只统计「本观察者是否真被引擎触发过」，不改任何行为 ✓
+ 				try {
+@@ -508,7 +512,12 @@ export default {
+ 					if (!get.tag(trigger.card, "damage")) {
+ 						return;
+ 					}
+-					// ratio 默认 2；被【无懈可击】无效时在 ③ eventNeutralized 分支改成 3
++					// 版本横幅：用于区分「页面还是旧代码」（FH-001b）
++					if (!game.__yomiReshenVer) {
++						game.__yomiReshenVer = 1;
++						game.log("[热身] FH-001b 已加载（无懈可击 → 三倍）");
++					}
++					// ratio 默认 2；本次结算里出现【无懈可击】时在 ②b 改成 3
+ 					trigger.__yomiReshen = { damaged: false, ratio: 2 };
+ 					return;
+ 				}
+@@ -520,10 +529,28 @@ export default {
+ 					}
+ 					return;
+ 				}
+-				// ③ 结算完毕（或被【无懈可击】无效）⇒ 开窗口
+-				//   FH-001：把 `eventNeutralized` 作为第二个入口 —— 被无懈的牌不会再走 damage / useCardAfter，
+-				//   此前的三倍分支就是因此彻底丢失；两个入口靠 `__yomiReshen` 标记互斥（谁先到谁消费）。
+-				if (tn !== "useCardAfter" && tn !== "eventNeutralized") {
++				// ②b 本次结算里出现了【无懈可击】⇒ 卡面后半段：倍率 3
++				//   被无效的事件可能是我这张牌本身，也可能是「别人那张无懈」（两发无懈对消时）
++				//   ⇒ 一律沿父链找到我打过标的 useCard 事件。
++				if (tn === "eventNeutralized") {
++					let evt = trigger;
++					let marked = null;
++					for (let i = 0; evt && i < 40; i++) {
++						if (evt.__yomiReshen) {
++							marked = evt;
++							break;
++						}
++						evt = evt.parent;
++					}
++					if (!marked) {
++						return;
++					}
++					marked.__yomiReshen.ratio = 3;
++					game.log(player, "【已生效】热身 → 本次结算里出现了【无懈可击】，倍率提升为 3 倍");
++					return;
++				}
++				// ③ 结算完毕：有目标 + 未造成伤害 ⇒ 开窗口
++				if (tn !== "useCardAfter") {
+ 					return;
+ 				}
+ 				const seen = trigger.__yomiReshen;
+@@ -534,11 +561,6 @@ export default {
+ 				if (seen.damaged) {
+ 					return;
+ 				}
+-				// 卡面后半段：响应牌为【无懈可击】⇒ 倍率 3（原实现完全缺失，恒为 2）
+-				if (tn === "eventNeutralized") {
+-					seen.ratio = 3;
+-					game.log(player, "【已生效】热身 → 响应牌为【无懈可击】，倍率提升为 3 倍");
+-				}
+ 				if (trigger.card && get.name(trigger.card) === "yomi_reshen") {
+ 					return;
+ 				}

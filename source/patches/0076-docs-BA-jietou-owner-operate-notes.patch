@@ -1,7 +1,7 @@
 From 1d429ca958eae2f1b67890e97035961aef655841 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 01:27:35 +0800
-Subject: [PATCH 076/150] docs(BA): jietou owner-operate notes
+Subject: [PATCH 076/350] docs(BA): jietou owner-operate notes
 
 ---
  apps/core/_yomi_damage_log.txt | 133 +++++++++++++++++++++++++++++++++

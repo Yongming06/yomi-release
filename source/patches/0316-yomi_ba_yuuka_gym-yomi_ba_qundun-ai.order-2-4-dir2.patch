@@ -1,0 +1,28 @@
+From 6ced43dfc70e61eb8cc5973490c69f4a0a915989 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 03:01:52 +0800
+Subject: [PATCH 316/350] =?UTF-8?q?=E4=BC=98=E9=A6=99=EF=BC=88=E4=BD=93?=
+ =?UTF-8?q?=E6=93=8D=EF=BC=89/=20yomi=5Fba=5Fyuuka=5Fgym=20=C2=B7=20?=
+ =?UTF-8?q?=E7=BE=A4=E7=9B=BE=20yomi=5Fba=5Fqundun=20ai.order=202=20->=204?=
+ =?UTF-8?q?=EF=BC=88dir2=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index acd0f7dcd..499cf3377 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2831,7 +2831,7 @@ const skillsBatch02 = {
+ 				await next.forResult();
+ 			}
+ 		},
+-		ai: { order: 2, result: { player: 1 } },
++		ai: { order: 4, result: { player: 1 } },
+ 	},
+ 	yomi_ba_qundun_expire: {
+ 		sub: true,

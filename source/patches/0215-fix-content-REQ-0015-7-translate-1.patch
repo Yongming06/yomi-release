@@ -1,0 +1,81 @@
+From bc876c10134274e2769775864b2c316808884d02 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 00:45:17 +0800
+Subject: [PATCH 215/350] =?UTF-8?q?fix(content):=20REQ-0015=207=20?=
+ =?UTF-8?q?=E5=BC=A0=E5=8D=A1=20translate=20=E6=8F=8F=E8=BF=B0=E5=AF=B9?=
+ =?UTF-8?q?=E9=BD=90=E6=AF=8D=E6=9C=AC=EF=BC=88=E9=87=8D=E9=93=B8=E5=89=8D?=
+ =?UTF-8?q?=E7=BD=AE=20/=20+1=20/=20=E8=AE=A1=E5=85=A5=E6=AC=A1=E6=95=B0?=
+ =?UTF-8?q?=20/=20=E4=B8=8D=E8=B6=B3=E5=88=99=E5=85=A8=E5=BC=83=20/=20?=
+ =?UTF-8?q?=E5=80=BE=E5=9F=8E=E8=80=8C=E5=87=BA=E5=8E=BB=E9=94=81=E5=AE=9A?=
+ =?UTF-8?q?=E6=8A=80=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/card/yomi_pack_name_imply.js         | 4 ++--
+ apps/core/card/yomi_pack_rock_kingdom_world.js | 8 ++++----
+ apps/core/card/yomi_pack_sanguo_new.js         | 2 +-
+ 3 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/apps/core/card/yomi_pack_name_imply.js b/apps/core/card/yomi_pack_name_imply.js
+index f290f44c0..0896741f2 100644
+--- a/apps/core/card/yomi_pack_name_imply.js
++++ b/apps/core/card/yomi_pack_name_imply.js
+@@ -373,9 +373,9 @@ export default {
+ 	translate: {
+ 		"yomi_pack_name_imply": "顾名思义",
+ 		yomi_huanhunxianyao: "还魂仙药",
+-		yomi_huanhunxianyao_info: "出牌阶段，对自己使用；此牌也可以被重铸。若你的当前体力上限低于武将的初始体力上限，则使其恢复为初始体力上限。",
++		yomi_huanhunxianyao_info: "重铸。出牌阶段，对自己使用。若你的当前体力上限低于武将的初始体力上限，则使其恢复为初始体力上限。",
+ 		yomi_huanma_fengbo: "换马风波",
+-		yomi_huanma_fengbo_info: "出牌阶段，对所有角色使用；此牌也可以被重铸。将场上所有角色的坐骑全部重铸（弃置并各摸一张牌）。",
++		yomi_huanma_fengbo_info: "重铸。出牌阶段，对所有角色使用。将场上所有角色的坐骑全部重铸（弃置并各摸一张牌）。",
+ 		yomi_liema_fengbao: "猎马风暴",
+ 		yomi_liema_fengbao_info: "出牌阶段，对所有角色使用。弃置场上所有的坐骑。",
+ 		yomi_youka_zhima: "游卡之马",
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index 4be01927c..9a25885ec 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -1169,12 +1169,12 @@ export default {
+ 			"应对：当其他角色以你为唯一目标使用牌时翻开。应对非伤害：你弃一张牌，以使之失效。那之后，若本回合是其的回合，令其在本回合内至多再使用一张牌并受到1点伤害。应对伤害：你弃一张牌，以视为你在之后对其使用一张无距离次数限制的普通【杀】。",
+ 		yomi_dangtou_banghe: "当头棒喝",
+ 		yomi_dangtou_banghe_info:
+-			"出牌阶段，对攻击范围内的一名其他角色使用。视为你对其使用一张普通【杀】；若其本回合已使用或打出过两种或以上不同类型的牌（基本、锦囊、装备），此【杀】不计入次数且伤害变为三倍。",
++			"出牌阶段，对攻击范围内的一名其他角色使用。视为你对其使用一张计入次数的普通【杀】；若其本回合已使用或打出过两种或以上不同类型的牌（基本、锦囊、装备），此【杀】不计入次数且伤害变为三倍。",
+ 		yomi_dengjia_jiaohuan: "等价交换",
+ 		yomi_dengjia_jiaohuan_info:
+ 			"应对：当其他角色以你为唯一目标使用牌时翻开。应对伤害：令此伤害减半（向下取整），使你使用的下一张伤害牌具有吸血。应对非伤害：无事发生。",
+ 		yomi_fengyin: "风隐",
+-		yomi_fengyin_info: "出牌阶段，对一名其他角色使用；此牌也可以被重铸。你弃置1张手牌，然后你与该角色跳过各自的下一个回合。",
++		yomi_fengyin_info: "重铸。出牌阶段，对一名其他角色使用。你弃置1张手牌，然后你与该角色跳过各自的下一个回合。",
+ 		yomi_guangren: "光刃",
+ 		yomi_guangren_info: "攻击范围4。每个回合你使用的第一张属性伤害牌伤害+1。",
+ 		yomi_houfa_zhiren: "后发制人",
+@@ -1182,10 +1182,10 @@ export default {
+ 			"奥秘：当你成为其他角色【杀】的目标、且那张【杀】结算完毕后，强制发动。视为你对其使用一张伤害+1、无距离与次数限制、需要连续打出两张【闪】才能抵消的普通【杀】。",
+ 		yomi_huixing: "彗星",
+ 		yomi_huixing_info:
+-			"出牌阶段，对一名其他角色使用。你失去全部体力，然后对其造成等同于失去值加1的伤害（至多5点）；其可以弃置任意张牌，每弃置2张抵消1点伤害。",
++			"出牌阶段，对一名其他角色使用。你失去全部体力，然后对其造成等同于失去值+1的伤害（至多5点）；其可以弃置任意张牌，每弃置2张抵消1点伤害。",
+ 		yomi_huoyunche: "火云车",
+ 		yomi_huoyunche_info:
+-			"出牌阶段，对一名其他角色使用。你弃置至多2张牌（不足2张则全部弃置），对其造成2点火焰伤害；其可以打出一张【闪】抵消此伤害。",
++			"出牌阶段，对一名其他角色使用。你弃置2张牌（不足2张则全部弃置），对其造成2点火焰伤害；其可以打出一张【闪】抵消此伤害。",
+ 
+ 		// 隼鳞记录类型的中文名（game.log 用）
+ 		yomi_mingsha_xianjing: "鸣沙陷阱",
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index ac4f39fb5..7edec4ea3 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -662,7 +662,7 @@ export default {
+ 			"这张牌不可被响应，不会被无效。你可以单独发动本牌：选择一张牌使用（本次无视距离与次数限制），然后本牌与其一起打出。此外，你使用另一张牌时，也可将本牌一起打出，令那张牌获得以下效果之一：②不可被响应；③不会被无效；④额外指定一名目标（合理解释）；⑤造成任意一种属性伤害（你选定）；⑥成为无来源牌（合理解释）。",
+ 		yomi_caoshibingfa_qingchengerchu: "曹氏兵法：倾城而出",
+ 		yomi_caoshibingfa_qingchengerchu_info:
+-			"锁定技，你使用的牌不可被响应、不会被无效。弃牌阶段，你弃置所有手牌。结束阶段，若你有手牌，弃置此牌。",
++			"你使用的牌不可被响应、不会被无效。弃牌阶段，你弃置所有手牌。结束阶段，若你有手牌，弃置本牌。",
+ 		yomi_caoshibingfa_zhanwubusheng: "曹氏兵法：战无不胜",
+ 		yomi_caoshibingfa_zhanwubusheng_info:
+ 			"出牌阶段，你可以将本牌置入任意一名角色的宝物区。只要本牌在任意角色的宝物区存在，本局游戏中首个使用本牌的角色使用的【杀】不可被响应。",

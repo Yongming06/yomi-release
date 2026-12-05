@@ -1,0 +1,831 @@
+From 9c0e601331f756f7c09f28f6cbef6f273d09248f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 10 Nov 2026 10:49:02 +0800
+Subject: [PATCH 218/350] =?UTF-8?q?feat(ai-tune):=20=E5=B9=95=E4=BA=8C=20P?=
+ =?UTF-8?q?1=20=E5=85=88=E5=86=B3=E6=B8=85=E9=9A=9C=20+=20=E7=BB=88?=
+ =?UTF-8?q?=E5=B1=80=E6=8E=A2=E9=92=88=E6=97=B6=E5=BA=8F=E4=BF=AE=E5=A4=8D?=
+ =?UTF-8?q?=EF=BC=8820=20=E5=B1=80=200=20=E4=B8=A2=E8=A1=8C=20/=2020=20?=
+ =?UTF-8?q?=E6=9D=A1=E5=85=A8=E9=BD=90=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 终局探针 _yomi_endgame_probe.js：gameStart 预读缓存 + over 后 300ms 轮询 + 卸载 sendBeacon 兜底；
+  未 over（超时/僵持/关页）记 aborted 且 winnerSide 不认全活；补 _status import
+  （原 isOver 的 _status.over 分支因未 import 恒死，只靠 ui.continue_game 兜底）
+- roster.log 改单写手 append-only（读失败一个字不写 / 超 128K 先归档再清空）
+- 组 A 17 将名单 + 选座配速诊断（离线模拟证零行为变更，仅保留诊断）
+- 狼牙钻 ai.order 1→5（幕一 MVP 已验收的单行改动）
+
+实测批次 a0b00521：done=20/20 · 超时 0 · pass=true；roster 80 席丢行 0；
+endgame 20 条全齐（C1 heroes 去重 / C2 nulls 透明 / C3 guid+batchGuid 全过）
+---
+ apps/core/_yomi_endgame_probe.js          | 378 ++++++++++++++++++++++
+ apps/core/_yomi_party.txt                 |  32 ++
+ apps/core/_yomi_roster_tuning.js          | 259 +++++++++++++--
+ apps/core/character/yomi_char_ba/skill.js |   2 +-
+ apps/core/index.html                      |   2 +
+ 5 files changed, 654 insertions(+), 19 deletions(-)
+ create mode 100644 apps/core/_yomi_endgame_probe.js
+
+diff --git a/apps/core/_yomi_endgame_probe.js b/apps/core/_yomi_endgame_probe.js
+new file mode 100644
+index 000000000..805b4d0f4
+--- /dev/null
++++ b/apps/core/_yomi_endgame_probe.js
+@@ -0,0 +1,378 @@
++/* ============================================================================
++ * 终局探针（MVP 幕一 · 自动博弈 AI-Tune）—— 只读采集，零改动挂具与引擎
++ * ============================================================================
++ * 依据：《_Docs/方案文档/需求确认单-自动博弈MVP.md》§2-C（2026-11-10 创作者已确认）。
++ * 前例：与 _yomi_probe.js / _yomi_roster_tuning.js 同款——独立运行时模块 +
++ *       index.html 一行 <script type="module"> 引入；非跑批态全程 no-op。
++ *
++ * 产出：_yomi_test_logs/endgame.jsonl      每局一条结构化记录（确认单 §2-C 字段）
++ *       _yomi_test_logs/endgame_probe.log  本模块运行流水（启动/挂接/写入证据）
++ *
++ * 采集口径（全部实测核对，不猜）：
++ *   · matchIndex = 挂具批次状态 st.done + 1（devtools 用同一口径写报告，devtools:932）
++ *   · 批次状态来自 sessionStorage["_yomi_auto_batch"]（devtools:1047 写入）；
++ *     done 在**本局结算之后**才自增（devtools:941），故在 gameStart 时读 done+1 无竞态。
++ *   · 轮数用 game.roundNumber：每轮开始（含第 1 轮）先自增再触发 roundStart
++ *     （noname/library/element/content.ts:4694-4706）；死亡时刻取值即为该玩家的"阵亡轮"。
++ *   · 伤害在 damage 事件的 damageEnd 触发点累计（content.ts:12047-12059 派发，数值已定稿），
++ *     source → damage_dealt / player → damage_taken；source 缺失不猜归属，记入 nulls。
++ *
++ * 只读护栏（硬约束）：
++ *   · 不改 _status.* / player.storage / lib.* / trigger.num / hp；
++ *   · 包装一律原样透传返回值；自身异常全部吞掉，绝不影响对局；
++ *   · 非跑批态（无 ?yomiAuto= / 无批次状态）不写任何文件。
++ * ==========================================================================*/
++import { lib, game, get, ui, _status } from "noname";
++
++(function () {
++	"use strict";
++
++	const KEY_BATCH = "_yomi_auto_batch";
++	const TLOG = "_yomi_test_logs/";
++	const OUT = TLOG + "endgame.jsonl";
++	const OPS = TLOG + "endgame_probe.log";
++
++	let booted = false;
++	let lastWhy = "";
++	let written = 0;
++	let nullNoteLogged = 0;
++
++	/* ---------- 开关：与 _yomi_probe.js 同款 ---------- */
++	function batch() {
++		try {
++			const s = sessionStorage.getItem(KEY_BATCH);
++			return s ? JSON.parse(s) : null;
++		} catch (e) {
++			return null;
++		}
++	}
++	function enabled() {
++		try {
++			const q = location.search;
++			if (/[?&]yomiAuto=/.test(q)) return true;
++			if (/[?&]yomiEndgameProbe=1\b/.test(q)) return true;
++			if (sessionStorage.getItem(KEY_BATCH)) return true;
++		} catch (e) {}
++		return false;
++	}
++
++	/* ---------- IO：/writeFile 读改写兜底（_yomi_probe.js 同款先例）---------- */
++	async function readText(name) {
++		try {
++			const res = await fetch("/readFileAsText?fileName=" + name);
++			const j = await res.json();
++			if (!j) return null;
++			if (!j.success) return ""; // 服务端说没有该文件 = 空内容（首写）
++			return typeof j.data === "string" ? j.data : "";
++		} catch (e) {
++			return null;
++		}
++	}
++	async function putText(name, text) {
++		try {
++			await fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(text)) }),
++			});
++			return true;
++		} catch (e) {
++			return false;
++		}
++	}
++	async function appendLine(name, line) {
++		const old = await readText(name);
++		if (old === null) return false; // 读失败绝不覆盖整份文件
++		return putText(name, old + line + "\n");
++	}
++	async function opLog(msg) {
++		const line = new Date().toISOString() + " " + msg;
++		try {
++			if (nullNoteLogged < 100) void appendLine(OPS, line);
++		} catch (e) {}
++	}
++
++	/* ---------- 本局状态 ---------- */
++	let cur = null; // { matchIndex, t0, guid, deaths:Map(player->round), dealt:Map, taken:Map, nulls:Set, startedAt }
++	let writtenKeys = null; // Set("t0:matchIndex")，防重复写
++	let seenDamageEnd = null; // WeakSet(damage 事件实例)，按实例去重
++	let outCache = null; // endgame.jsonl 内容缓存（null = 未加载）；预读后 over 时只需一次 write
++
++	/** 局终判据：`_status.over` 之外还要认 ui.continue_game（超时/僵持局 over 可能从未置真） */
++	function isOver() {
++		try {
++			return !!(_status && _status.over) || !!(ui && ui.continue_game);
++		} catch (e) {
++			return false;
++		}
++	}
++	async function preloadEndgame() {
++		if (outCache !== null) return;
++		const old = await readText(OUT);
++		if (old !== null) outCache = old;
++	}
++	/** 追加一条：走缓存，避免「先读」再「写」的两段 await 在重载窗口里被打断 */
++	async function appendRecord(line) {
++		if (outCache === null) await preloadEndgame();
++		if (outCache === null) return false; // 读失败：一个字都不写
++		const payload = outCache + line + "\n";
++		const ok = await putText(OUT, payload);
++		if (ok) outCache = payload;
++		return ok;
++	}
++
++	function matchKey(c) {
++		return String(c.t0) + ":" + String(c.matchIndex);
++	}
++
++	/* ---------- Hook ---------- */
++	function install() {
++		if (booted) return true;
++		if (!lib || !lib.element || !lib.element.GameEvent || !game) {
++			lastWhy = JSON.stringify({
++				lib: !!lib,
++				GameEvent: !!(lib && lib.element && lib.element.GameEvent),
++				game: !!game,
++			});
++			return false;
++		}
++		booted = true;
++
++		try {
++			const GE = lib.element.GameEvent;
++			if (typeof GE.prototype.trigger === "function" && !GE.prototype.__yomiEndProbeT) {
++				GE.prototype.__yomiEndProbeT = true;
++				const origT = GE.prototype.trigger;
++				GE.prototype.trigger = function (name) {
++					const ret = origT.call(this, name); // 三态原样透传，绝不吞
++					try {
++						if (name === "gameStart") snapStart(this);
++						else if (name === "damageEnd" && cur && this && this.name === "damage") snapDamage(this);
++						else if ((name === "dieAfter" || name === "die") && cur && this && this.player) snapDeath(this.player);
++					} catch (e) {}
++					return ret;
++				};
++			}
++		} catch (e) {
++			lastWhy = "hook-trigger:" + String((e && e.message) || e);
++			booted = false;
++			return false;
++		}
++
++		// 每秒检查终局：_status.over 置真即快照写盘（确认单 §2-C）
++		setInterval(() => {
++			try {
++				if (cur && isOver()) void finalize();
++			} catch (e) {}
++		}, 300);
++
++		// 页面收尾：over 已置但还没写成 → 立刻补写，防丢末局
++		// 页面收尾：over 已置但还没写成 → 立刻补写，防丢末局
++		// 未 over 就被卸载（超时/僵持/手动关页）→ 记一条 aborted，绝不静默丢局
++		const flushAll = allowAborted => {
++			try {
++				if (!cur) return;
++				const key = matchKey(cur);
++				if (writtenKeys && writtenKeys.has(key)) return;
++				const over = isOver();
++				if (!over && !allowAborted) return;
++				const rec = buildRecord({ aborted: !over });
++				if (!rec) return;
++				// 卸载时 fetch 会被取消 ⇒ 先尝试 sendBeacon（同步投递，最可靠）
++				if (typeof navigator !== "undefined" && navigator.sendBeacon && outCache !== null) {
++					const payload = outCache + JSON.stringify(rec) + "\n";
++					const body = JSON.stringify({ path: OUT, data: Array.from(new TextEncoder().encode(payload)) });
++					try {
++						const ok = navigator.sendBeacon("/writeFile", new Blob([body], { type: "application/json" }));
++						if (ok) {
++							writtenKeys = writtenKeys || new Set();
++							writtenKeys.add(key);
++							outCache = payload;
++							return;
++						}
++					} catch (e) {}
++				}
++				void finalize(rec);
++			} catch (e) {}
++		};
++		// pagehide 不可取消 ⇒ 允许 aborted；beforeunload 可被用户取消 ⇒ 只救 over 局
++		window.addEventListener("pagehide", () => flushAll(true));
++		window.addEventListener("beforeunload", () => flushAll(false));
++		return true;
++	}
++
++	/* gameStart：锚定本局 matchIndex（= st.done + 1，done 本局结算后才自增 ⇒ 无竞态） */
++	function snapStart() {
++		if (!enabled()) return;
++		const st = batch();
++		if (!st) return; // 非跑批态：手动对局不采集（确认单：非跑批态全程 no-op）
++		if (!cur) seenDamageEnd = new WeakSet();
++		cur = {
++			matchIndex: (st.done || 0) + 1,
++			t0: st.t0 || null,
++			guid: st.guid || null,
++			deaths: new Map(),
++			dealt: new Map(),
++			taken: new Map(),
++			nulls: new Set(),
++			startedAt: Date.now(),
++			// 开局完整 roster：终局时 game.players 已移除阵亡者，行数据从这份快照合并补齐
++			roster: (game.players || []).map(p => ({ p: p })),
++		};
++		// 预读 endgame.jsonl：over 时只需一次写（重载窗口里少一段 await 就少一次丢局）
++		void preloadEndgame();
++		if (!cur.roster.length) cur.nulls.add("roster_empty_at_start");
++		void opLog(
++			"gameStart 第" + cur.matchIndex + "局 人数=" + cur.roster.length + " t0=" + cur.t0 + " guid=" + (cur.guid || "-")
++		);
++	}
++
++	function snapDamage(evt) {
++		try {
++			if (seenDamageEnd && seenDamageEnd.has(evt)) return; // per-实例去重
++			if (seenDamageEnd) seenDamageEnd.add(evt);
++			const num = typeof evt.num === "number" && isFinite(evt.num) ? Math.max(0, evt.num) : null;
++			if (num == null) cur.nulls.add("damage_num_null");
++			const dst = evt.player && evt.player.name;
++			const srcs = Array.isArray(evt.source) ? evt.source : evt.source ? [evt.source] : [];
++			if (dst) cur.taken.set(dst, (cur.taken.get(dst) || 0) + (num || 0));
++			for (const s of srcs) {
++				if (s && s.name) cur.dealt.set(s.name, (cur.dealt.get(s.name) || 0) + (num || 0));
++			}
++			if (!srcs.length) cur.nulls.add("damage_source_null");
++		} catch (e) {}
++	}
++
++	function snapDeath(p) {
++		try {
++			if (!cur.deaths.has(p)) {
++				const r = typeof game.roundNumber === "number" && game.roundNumber > 0 ? game.roundNumber : null;
++				if (r == null) cur.nulls.add("death_round_unknown");
++				cur.deaths.set(p, r);
++			}
++		} catch (e) {}
++	}
++
++	/* 从 cur 构建终局记录（构建失败返回 null 并在 nulls 标注；不写盘） */
++	function buildRecord(opts) {
++		if (!cur) return null;
++		const aborted = !!(opts && opts.aborted);
++		try {
++			let round = null;
++			try {
++				round = typeof game.roundNumber === "number" && game.roundNumber > 0 ? game.roundNumber : 1;
++			} catch (e) {}
++			const entries = cur.roster && cur.roster.length
++				? cur.roster
++				: (game.players || []).map(p => ({ p: p }));
++			const players = entries.map(e => {
++				const p = e.p;
++				let alive = true;
++				try {
++					alive = typeof p.isDead === "function" ? !p.isDead() : p.hp > 0;
++				} catch (e) {}
++				let aliveRound = null;
++				if (alive) aliveRound = round;
++				else {
++					aliveRound = cur.deaths.has(p) ? cur.deaths.get(p) : null;
++					if (aliveRound == null) cur.nulls.add("alive_round_null");
++				}
++				let dealt = cur.dealt.has(p.name) ? cur.dealt.get(p.name) : 0;
++				let taken = cur.taken.has(p.name) ? cur.taken.get(p.name) : 0;
++				const heroes = [...new Set([p.name1, p.name2, p.name].filter(Boolean))];
++				let identity = null;
++				try {
++					identity = p.identity || null;
++				} catch (e) {}
++				if (!heroes.length) cur.nulls.add("heroes_null");
++				return {
++					id: p.name || null,
++					alive: alive,
++					alive_round: aliveRound,
++					damage_dealt: dealt,
++					damage_taken: taken,
++					heroes: heroes,
++					identity: identity,
++				};
++			});
++			// 未 over 的局（超时/僵持/关页）不认胜方：全活 ≠ 赢，绝不用 alive 冒充 winnerSide
++			const winnerSide = aborted ? [] : players.filter(x => x.alive);
++			if (!winnerSide.length) cur.nulls.add("winner_side_empty");
++			if (aborted) cur.nulls.add("aborted_not_over");
++			const nulls = Array.from(cur.nulls);
++			return {
++				t: Date.now(),
++				t0: cur.t0,
++				matchIndex: cur.matchIndex,
++				guid: cur.guid,
++				// C3（幕二 P1）：「已有 guid 就保持」，另加 batchGuid 别名，便于 runner 按 guid 收批
++				batchGuid: cur.guid,
++				mode: (lib.config && lib.config.mode) || null,
++				round: round,
++				// 未 over 就被卸载（超时/僵持/手动关页）：如实标记，绝不静默丢局
++				aborted: aborted,
++				winnerSide: winnerSide.map(x => ({ id: x.id, identity: x.identity, heroes: x.heroes })),
++				players: players,
++				// C2：拿不到的字段显式 null + 原因清单（nulls 为 MVP 既有字段名；
++				//      battle_stats 的 fieldGap 由 ai_opt_stats.mjs:143 从 nulls 派生，此处不设同义双名）
++				nulls: nulls,
++			};
++		} catch (e) {
++			cur.nulls.add("record_build_failed:" + String((e && e.message) || e));
++			return null;
++		}
++	}
++
++	/* 快照终局记录并追加到 endgame.jsonl（走预读缓存：over 时只需一次写，重载窗口更短） */
++	async function finalize(prebuilt) {
++		if (!cur) return;
++		const key = matchKey(cur);
++		if (writtenKeys && writtenKeys.has(key)) return;
++		writtenKeys = writtenKeys || new Set();
++		const rec = prebuilt || buildRecord();
++		const ok = rec ? await appendRecord(JSON.stringify(rec)) : false;
++		if (rec && ok) {
++			writtenKeys.add(key);
++			written++;
++			void opLog(
++				"endgame 第" + rec.matchIndex + "局 round=" + rec.round + " 胜方存活=" + rec.winnerSide.map(x => x.id).join(",") +
++				" nulls=" + (rec.nulls.length ? rec.nulls.join("|") : "无")
++			);
++		} else if (rec) {
++			// 写失败保留 cur 下轮重试（writtenKeys 未记 ⇒ 不丢）
++			void opLog("endgame 写盘失败，下秒重试 第" + rec.matchIndex + "局");
++		} else {
++			void opLog("endgame 记录构建失败（nulls 已标注）");
++			cur = null; // 构建失败不无限重试
++		}
++	}
++	/* 控制接口 */
++	try {
++		window.__yomiEndgameProbeState = () => ({
++			booted: booted,
++			why: lastWhy,
++			cur: cur
++				? { matchIndex: cur.matchIndex, t0: cur.t0, guid: cur.guid, nulls: Array.from(cur.nulls) }
++				: null,
++			written: written,
++			enabled: enabled(),
++		});
++		window.__yomiEndgameProbeFinalize = finalize;
++	} catch (e) {}
++
++	/* 等引擎就绪再挂（_yomi_probe.js 同款节奏） */
++	let tries = 0;
++	(function boot() {
++		if (install()) {
++			// 挂钩结果必须落文件：否则「没装上 / 没触发 / 没写」三态无法区分
++			if (enabled()) void opLog("probe boot hooked=1 tries=" + tries);
++			return;
++		}
++		if (++tries > 240) {
++			if (enabled()) void opLog("probe boot FAILED tries=" + tries + " why=" + lastWhy);
++			return;
++		}
++		setTimeout(boot, 500);
++	})();
++	console.log("[终局探针] 模块已载入；状态 __yomiEndgameProbeState()");
++})();
+diff --git a/apps/core/_yomi_party.txt b/apps/core/_yomi_party.txt
+index e69de29bb..60eb06675 100644
+--- a/apps/core/_yomi_party.txt
++++ b/apps/core/_yomi_party.txt
+@@ -0,0 +1,32 @@
++# ============================================================================
++# 跑批「待测武将名单」—— 组 A（千禧年 11 + 圣三一 6 = 17 名）
++# ============================================================================
++# 规则（由 _yomi_roster_tuning.js 读取）：
++#   · 一行一个武将 id；# 开头为注释；逗号分隔也认
++#   · 每局按「保底轮转」从中选 4 名上场：第 1 名 = 主视角，其余 3 名强制入座
++#   · 已经出场次数比「倒数第二少的武将」还少 3 局及以上的 → 下一局保底上场；
++#     候补超过 4 人时按批次种子随机取 4，剩下的下一局继续参与判定
++#   · 换组：把 _yomi_party_b.txt 的内容覆盖到本文件即可（或控制台 __yomiPartySwap()）
++#   · 不在名单里的武将不会被强制上场（随机座位仍会从将池里抽，官方包也在其中）
++# ============================================================================
++
++# —— 千禧年（11）——
++yomi_ba_yuuka
++yomi_ba_yuuka_gym
++yomi_ba_yuuka_pajama
++yomi_ba_key
++yomi_ba_neru
++yomi_ba_neru_uniform
++yomi_ba_neru_bunny
++yomi_ba_alice
++yomi_ba_alice_battle
++yomi_ba_alice_maid
++yomi_ba_rio_battle
++
++# —— 圣三一（6）——
++yomi_ba_mika
++yomi_ba_mika_swim
++yomi_ba_azusa
++yomi_ba_azusa_swim
++yomi_ba_hanako
++yomi_ba_hanako_swim
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index a4f387266..85304f330 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -30,7 +30,7 @@
+  *   · 原始 forbidai 先备份，批次一结束就恢复（并且只合并用户期间新增的项，绝不吞掉用户设置）；
+  *   · 任何异常一律吞掉，绝不影响对局；模块自身只写 _yomi_test_logs/ 下的两个文件。
+  * ==========================================================================*/
+-import { lib, game, get } from "noname";
++import { lib, game, get, ui } from "noname";
+ 
+ (function () {
+ 	"use strict";
+@@ -50,13 +50,18 @@ import { lib, game, get } from "noname";
+ 	const PARTY_SEATS = 4; // 每局上场名额（1 主视角 + 3 入座）
+ 	const KEY_OWNER = "_yomi_roster_owner"; // 当前「批次属主」标签页（localStorage，跨标签页可见）
+ 	const PARTY_LAG = 3; // 落后「倒数第二少」几局就保底上场
++	const PARTY_NEED = 3; // P1-B 覆盖硬指标：每名名单武将每批至少出场 N 局（确认单 §1-B：17 将 ×3 = 51 ≤ 80 席）
+ 
+ 	// 【2026-10-27 创作者要求退休】=true ⇒ 本模块整块 no-op（见 boot() 顶部注释）。
+-	const RETIRED = true;
++	// 【2026-11-10 自动博弈 MVP 重启】按《需求确认单-自动博弈MVP.md》恢复三件套：
++	//   B 组官方保留 35%（默认值）+ 主视角 pin + 4+4 保底轮转入座；代码零改动，仅开关回 false。
++	const RETIRED = false;
+ 
+ 	const OUR_PACKS = ["yomi_char_ba", "yomi_char_genshin"]; // 自制包（要抬高的那些）
+ 	const TEST_PACK = "yomi_char_test"; // 人工测试包：不参与、不禁用、不统计
+ 	const HERO_FILE = "_yomi_hero.txt"; // 主视角钉死文件（挂具 :461 同款读法）
++	const STOP_FLAG = "_yomi_stop.flag"; // P1-D：runner 的页面停止旗（fs 服务根 = apps/core 内）
++	const KEY_PARTY_HISTORY = "_yomi_party_history"; // P1-A：本批逐局名单（结算时补记缺失局号用）
+ 	const TLOG = "_yomi_test_logs/";
+ 	const SUMMARY = TLOG + "roster.log"; // 一行式摘要（人看）
+ 	const DEFAULT_P = 0.35;
+@@ -174,15 +179,119 @@ import { lib, game, get } from "noname";
+ 			return "";
+ 		}
+ 	}
+-	async function appendSummary(line) {
++	/* ---------- roster.log：单写手 append-only（幕二 P1-A / 延续 G14） ----------
++	 * 原缺陷：读-改-写 + readText 失败回落 "" ⇒ 并发或读失败时整份历史被新行覆盖（丢行）。
++	 * 修法四件：① 读失败返回 null，**一个字都不写**；② 同页所有写走同一条串行队列（单写手）；
++	 *   ③ 超 128K 字符先归档 `roster-<时间戳>.log`，**归档成功才清空**；④ 幂等（尾部已是该批则不重复写）。
++	 * 仍无 append 端点（packages/fs/src/index.ts:122-129 只有整文件覆盖）⇒ 读改写不可避免，只能收紧并发与失败边界。
++	 */
++	const SUMMARY_ARCHIVE_CHARS = 128 * 1024; // G14 口径：字符不是字节（中文 1 字符≈3 字节）
++	let summaryLock = Promise.resolve();
++	let summaryPending = []; // 写失败/未落盘的待补行（保序）
++	let summarySeq = 0; // 成功落盘次数（诊断用）
++	let summaryDropped = 0; // 极端积压时丢掉的旧行数（绝不静默）
++
++	/** 读文本：**失败返回 null**（区别于「文件本来就是空的 ""」）——G14 教训 */
++	async function readTextOrNull(name, tries) {
++		const n = tries || 3;
++		for (let i = 0; i < n; i++) {
++			try {
++				const res = await fetch("/readFileAsText?fileName=" + name);
++				const j = await res.json(); // 抛错 = 请求层失败（如 HTTP 500 text/plain）
++				if (!j) throw new Error("empty json");
++				if (!j.success) return ""; // 服务端明确 ENOENT = 真的没有这个文件（首次写）
++				const data = typeof j.data === "string" ? j.data : "";
++				if (data !== "") return data;
++				// ★ 2026-11-10 实测事故：覆盖写窗口里 reader 会拿到 success=true + data=""，
++				//   若此时当「空文件」处理，base="" 会把整份历史冲掉（roster.log 88→5 行）。
++				//   ⇒ 空内容一律短睡重读，连续 n 次都空才采信。
++				if (i < n - 1) await sleep(200 * (i + 1));
++			} catch (e) {
++				if (i === n - 1) return null;
++				await sleep(150 * (i + 1));
++			}
++		}
++		return ""; // 重试后仍为空 ⇒ 采信为空文件
++	}
++	async function putText(name, text) {
+ 		try {
+-			const old = await readText(SUMMARY);
+ 			await fetch("/writeFile", {
+ 				method: "POST",
+ 				headers: { "Content-Type": "application/json" },
+-				body: JSON.stringify({ path: SUMMARY, data: Array.from(new TextEncoder().encode(old + line + "\n")) }),
++				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(text)) }),
+ 			});
+-		} catch (e) {}
++			return true;
++		} catch (e) {
++			return false;
++		}
++	}
++	function summaryStamp(ms) {
++		const d = new Date(ms || Date.now());
++		const p = n => String(n).padStart(2, "0");
++		return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
++	}
++	/** 归档成功才允许清空主文件 */
++	async function archiveSummary(text) {
++		return putText(TLOG + "roster-" + summaryStamp() + ".log", text);
++	}
++	/** 单写手 append：调用方全部 await 这条同一串行链 */
++	function appendSummary(line) {
++		summaryPending.push(String(line));
++		if (summaryPending.length > 2000) {
++			// 极端积压（长时间读失败）：丢最老的、**显式记账**，绝不让内存/请求无限涨
++			const drop = summaryPending.length - 1000;
++			summaryPending = summaryPending.slice(-1000);
++			summaryDropped += drop;
++			console.warn("[将池] roster.log 积压丢弃 " + drop + " 行（累计 " + summaryDropped + "）");
++		}
++		summaryLock = summaryLock.then(drainSummary).catch(() => {});
++		return summaryLock;
++	}
++	async function drainSummary() {
++		if (!summaryPending.length) return;
++		const batch = summaryPending.join("\n") + "\n";
++		const old = await readTextOrNull(SUMMARY);
++		if (old === null) {
++			// 读失败：**一个字都不写**，保留 pending 下轮补（G14）
++			console.warn("[将池] roster.log 读取失败，本轮跳过写入（保留 " + summaryPending.length + " 行待补）");
++			setTimeout(() => {
++				summaryLock = summaryLock.then(drainSummary).catch(() => {});
++			}, 5000);
++			return;
++		}
++		if (old.endsWith(batch)) {
++			// 幂等：尾部已经是这一批（上次写成功但回调没跑到）⇒ 不重复写
++			summaryPending = [];
++			return;
++		}
++		let base = old;
++		if (base.length > SUMMARY_ARCHIVE_CHARS) {
++			if (!(await archiveSummary(base))) {
++				// 归档失败：继续追加原文件，**绝不清空**
++				console.warn("[将池] roster.log 归档失败，继续追加原文件（不清空）");
++			} else {
++				base = "";
++			}
++		}
++		const payload = base + batch;
++		let ok = await putText(SUMMARY, payload);
++		if (ok) {
++			// ★ 写后校验：并发写手可能把内容截短（覆盖语义）⇒ 以磁盘现状为 base 补写一次
++			const v = await readTextOrNull(SUMMARY, 1);
++			if (v !== null && v.length < payload.length) {
++				console.warn("[将池] roster.log 写后被截短（" + v.length + " < " + payload.length + "）⇒ 补写一次");
++				ok = await putText(SUMMARY, v + batch);
++			}
++		}
++		if (!ok) {
++			console.warn("[将池] roster.log 写盘失败，保留 " + summaryPending.length + " 行待补");
++			setTimeout(() => {
++				summaryLock = summaryLock.then(drainSummary).catch(() => {});
++			}, 5000);
++			return;
++		}
++		summaryPending = [];
++		summarySeq++;
+ 	}
+ 	async function writePlanFile(plan) {
+ 		try {
+@@ -579,21 +688,46 @@ import { lib, game, get } from "noname";
+ 		}
+ 		return a;
+ 	}
+-	/** 保底轮转选座：
+-	 *  s2 = 「倒数第二少」的**不同**出场次数；count ≤ s2 − PARTY_LAG 的武将 = 保底候补。
+-	 *  候补多于座位数 → 按批次种子随机取（可复盘），其余下一局继续参与判定。
+-	 *  余下座位按 (出场次数升序, 随机) 补齐。 */
+-	function pickSeats(list, counts, seed, k) {
++	/** 保底轮转选座（幕二 P1-B：**行为零变更**，仅新增覆盖诊断）：
++	 *  ① 【原有且保留】s2 = 「倒数第二少」的**不同**出场次数；count ≤ s2 − PARTY_LAG 的武将是保底候补。
++	 *  ② 【原有且保留】余下座位按 `rest.sort(出场次数升序, 随机)` 补齐 —— **真正的保底来自这一步**，
++	 *     它在任何批次长度下都把最少出场的将顶上来；s2 只是加速器（要「倒数第二少 ≥3」才触发）。
++	 *  ③ 【本轮实证】`tools/ai_opt_coverage_sim.mjs` 用与运行时逐字相同的确定性算法离线模拟 20 局 ×200 批：
++	 *     **旧规则已 100% 达标**（每将 4~5 次，最小 4），故按确认单 §1-B「能自然覆盖则不新增逻辑」
++	 *     **不加配速/改 pin**；仅把 pace / coverageGap / feasible 作为**只读诊断**带出去（不参与选人）。
++	 *     MVP 里 azusa_swim 连跑 4 批才中，根因是**每批只有 2 局**（8 席 / 17 将）且 counts 每批重置，
++	 *     不是选座规则坏。
++	 *  ④ feasible=false ⇒ 欠账总数已超剩余席位，本批无法达标（显式告警，不静默）。 */
++	function pickSeats(list, counts, seed, k, opts) {
+ 		const c = id => counts[id] || 0;
++		const need = (opts && opts.need) || 0;
++		const done = (opts && opts.done) || 0;
++		const total = (opts && opts.total) || 0;
++		// 原有 s2 保底（一字未改；种子串必须保持 "|forced" 以维持可复盘性）
+ 		const vals = Array.from(new Set(list.map(c))).sort((a, b) => a - b);
+ 		const s2 = vals.length > 1 ? vals[1] : null;
+-		let forced = s2 === null ? [] : list.filter(id => c(id) <= s2 - PARTY_LAG);
+-		forced = shuffleWith(seed + "|forced", forced);
+-		const picked = forced.slice(0, k);
++		const s2Forced = s2 === null ? [] : list.filter(id => c(id) <= s2 - PARTY_LAG);
++		const forcedOrdered = shuffleWith(seed + "|forced", s2Forced);
++		const picked = forcedOrdered.slice(0, k);
+ 		const rest = shuffleWith(seed + "|rest", list.filter(id => !picked.includes(id)));
+-		rest.sort((a, b) => c(a) - c(b)); // 稳定排序：同次数保持随机序
++		rest.sort((a, b) => c(a) - c(b)); // 稳定排序：同次数保持随机序（真·保底）
+ 		while (picked.length < k && rest.length) picked.push(rest.shift());
+-		return { picked: picked, forced: picked.filter(id => forced.includes(id)), forcedAll: forced, s2: s2, vals: vals };
++		// 只读诊断：不参与选人
++		const pace = need > 0 && total > 0 ? Math.floor((need * (done + 1)) / total) : null;
++		let gap = 0;
++		if (need > 0) for (const id of list) gap += Math.max(0, need - c(id));
++		const remain = total > 0 ? Math.max(0, total - done) : 0;
++		const feasible = need > 0 && total > 0 ? gap <= remain * k : true;
++		return {
++			picked: picked,
++			forced: picked.filter(id => s2Forced.includes(id)),
++			forcedAll: forcedOrdered,
++			s2: s2,
++			vals: vals,
++			pace: pace,
++			coverageGap: gap,
++			feasible: feasible,
++		};
+ 	}
+ 	/** 把主视角钉到本局名单第 1 名（写文件 + continue_name + 兜底 key，三处同步） */
+ 	async function applyPartyPin(id) {
+@@ -638,7 +772,7 @@ import { lib, game, get } from "noname";
+ 		// 名单来自我们自己的文件，不必等库；引擎 init 找不到角色会自己早退。
+ 		const rec = partyCounts(t0, list);
+ 		const seed = seedFrom(String(t0) + "|" + done);
+-		const r = pickSeats(list, rec.counts, seed, PARTY_SEATS);
++		const r = pickSeats(list, rec.counts, seed, PARTY_SEATS, { need: PARTY_NEED, done: done, total: st.total });
+ 		if (!r.picked.length) return null;
+ 		cur = {
+ 			t0: t0,
+@@ -646,6 +780,9 @@ import { lib, game, get } from "noname";
+ 			list: r.picked,
+ 			forced: r.forced,
+ 			s2: r.s2,
++			pace: r.pace, // P1-B：本局配速阈值
++			coverageGap: r.coverageGap, // P1-B：欠账总数（未达 PARTY_NEED 的缺口）
++			feasible: r.feasible, // P1-B：false = 欠账已超剩余席位（本批无法达标）
+ 			seated: [],
+ 			at: new Date().toISOString(),
+ 		};
+@@ -657,13 +794,34 @@ import { lib, game, get } from "noname";
+ 			rec.addedFor = done;
+ 			writeSSJSON(KEY_PARTY_SEEN, rec);
+ 		}
++		// P1-A：把本局名单记进历史（结算时据此补记缺失局号，防重载竞态丢行）
++		try {
++			let h = readSSJSON(KEY_PARTY_HISTORY);
++			if (!h || String(h.t0) !== String(t0)) h = { t0: t0, rounds: [], flushed: false };
++			h.rounds = (h.rounds || []).filter(x => x && x.round !== done + 1);
++			h.rounds.push({ round: done + 1, list: r.picked.slice(0) });
++			h.rounds.sort((a, b) => a.round - b.round);
++			writeSSJSON(KEY_PARTY_HISTORY, h);
++		} catch (e) {}
+ 		partyQueue = r.picked.slice(1);
+ 		await applyPartyPin(r.picked[0]);
+ 		state.partyAt = cur;
+ 		const line =
+ 			"[多将] 第 " + (done + 1) + " 局上场：" + r.picked.join(", ") +
+ 			(r.forced.length ? "（保底：" + r.forced.join(", ") + "）" : "") +
+-			" 累计=" + r.picked.map(id => id.replace("yomi_ba_", "") + ":" + (rec.counts[id] || 0)).join(" ");
++			" 累计=" + r.picked.map(id => id.replace("yomi_ba_", "") + ":" + (rec.counts[id] || 0)).join(" ") +
++			" 配速=" + r.pace + " 欠账=" + r.coverageGap + "/" + ((st.total - done) * PARTY_SEATS) +
++			(r.feasible ? "" : " ⚠️本批覆盖不可达");
++		if (!r.feasible) {
++			// 静默失效最可怕：欠账已超剩余席位 ⇒ 醒目的玩家可见告警 + 落 roster.log
++			const warn =
++				"[多将] ⚠️ 覆盖告警：欠账 " + r.coverageGap + " 次 > 剩余席位 " + ((st.total - done) * PARTY_SEATS) +
++				" 次 ⇒ 本批无法让每将都达 " + PARTY_NEED + " 局（第 " + (done + 1) + " 局）";
++			appendSummary(warn + "  t=" + new Date().toISOString());
++			try {
++				console.error(warn);
++			} catch (e) {}
++		}
+ 		log(line);
+ 		// 同时走 console.error：探针只镜像 console.error ⇒ 上场名单会进 run.log，
+ 		// 判定脚本才能统计「每名武将上场多少局」（roster.log 的读改写并发会丢行）
+@@ -930,6 +1088,65 @@ import { lib, game, get } from "noname";
+ 
+ 	/* --------------------------------------------------------------- 主循环 */
+ 	let ticking = false;
++	/** P1-D 页面侧安全停止：runner 写 `_yomi_stop.flag` ⇒ **只在局间**调 __yomiAutoStop()。
++	 *  — 绝不打断当前局（确认单 §1-D）；必须先见过一局真实对局（stopArmed）才允许停，
++	 *    避免页面重载的瞬间被误判成「局间」而误停。
++	 *  — 读失败（null）一律不动作（G14 教训）。 */
++	let stopFlagAt = 0;
++	let stopArmed = false;
++	async function checkStopFlag() {
++		const now = Date.now();
++		if (now - stopFlagAt < 3000) return; // 已读，3 秒内不重复读
++		stopFlagAt = now;
++		const t = await readTextOrNull(STOP_FLAG, 1);
++		if (t === null) return; // 读失败：不动作
++		if (!String(t).trim()) { stopArmed = false; return; } // 空 = 未请求
++		let over = false;
++		try {
++			over = !!(typeof _status !== "undefined" && _status && _status.over) || !!(ui && ui.continue_game);
++		} catch (e) {}
++		if (!over || !liveGame()) {
++			stopArmed = true; // 对局进行中：记下「曾在对局」，等局间再停
++			return;
++		}
++		if (!stopArmed) return; // 本页还没跑过任何一局 ⇒ 不停
++		try {
++			if (typeof window.__yomiAutoStop === "function") {
++				window.__yomiAutoStop();
++				const msg = "[runner] 已按 _yomi_stop.flag 在局间安全停止批次（未打断对局）";
++				log(msg);
++				console.error(msg); // 镜像进 run.log，判卷可见
++				await appendSummary(msg + "  t=" + new Date().toISOString());
++			}
++		} catch (e) {}
++	}
++	/** P1-A 结算补记：批次结束后（无并发写手）把 roster.log 缺失的局号补上。
++	 *  实时行可能因重载竞态丢失，这一步保证**最终账本完整**；对账按局号去重。 */
++	async function flushLedger() {
++		const h = readSSJSON(KEY_PARTY_HISTORY);
++		if (!h || !Array.isArray(h.rounds) || !h.rounds.length) return;
++		if (h.flushed) return; // 已补记过（幂等）
++		const raw = await readTextOrNull(SUMMARY);
++		if (raw === null) return; // 读不到就一个字不写
++		const have = new Set();
++		for (const line of String(raw).split(/\r?\n/)) {
++			const m = /\[多将\](?:\[补记\])?\s*第\s*(\d+)\s*局上场/.exec(line);
++			if (m) have.add(parseInt(m[1], 10));
++		}
++		const miss = h.rounds.filter(r => r && !have.has(r.round));
++		if (!miss.length) {
++			h.flushed = true;
++			writeSSJSON(KEY_PARTY_HISTORY, h);
++			return;
++		}
++		const stamp = new Date().toISOString();
++		for (const r of miss) {
++			await appendSummary("[多将][补记] 第 " + r.round + " 局上场：" + r.list.join(", ") + "  t=" + stamp);
++		}
++		h.flushed = true;
++		writeSSJSON(KEY_PARTY_HISTORY, h);
++		if (miss.length) console.warn("[将池] 结算补记 " + miss.length + " 个缺失局号 → roster.log");
++	}
+ 	async function tick() {
+ 		// ★ 单飞：tick 里有 await（fetch/读写），重入会让「批次已结束时的旧 tick」又去建备份，
+ 		//   与 restore 互相踩 —— 本轮实测刷出 145 条「已恢复」并反复 saveConfig。
+@@ -961,7 +1178,9 @@ import { lib, game, get } from "noname";
+ 				writeJSON(KEY_OWNER, { t0: t0, tab: TAB_ID, at: Date.now() });
+ 			}
+ 			if (active) state.sawActive = true;
++			if (active) await checkStopFlag(); // P1-D：局间响应 runner 的停止旗
+ 			if (!active) {
++				await flushLedger(); // P1-A：批次结束后补记缺失局号（无并发窗口）
+ 				maybeRestore("批次结束/中止");
+ 				return;
+ 			}
+@@ -1098,6 +1317,10 @@ import { lib, game, get } from "noname";
+ 				current: readSSJSON(KEY_PARTY_GAME),
+ 				counts: readSSJSON(KEY_PARTY_SEEN),
+ 				queue: partyQueue.slice(0),
++				// P1-A 诊断：roster.log 落盘次数 / 待补行数 / 积压丢弃数（对账用）
++				summarySeq: summarySeq,
++				summaryPending: summaryPending.length,
++				summaryDropped: summaryDropped,
+ 			};
+ 		};
+ 		window.__yomiRosterInternals = { computePlan, applyIfNeeded, applyPlan, preflightHero, checkHero, packMap, pinnedHero, loadParty, pickSeats, prepareParty };
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index 6bf8c38b3..fa032ddbf 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -493,7 +493,7 @@ const skills = {
+ 				game.log(victim, "获得了「寒」标记");
+ 			}
+ 		},
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 5, result: { player: 1 } },
+ 	},
+ 	yomi_ba_han_buff: {
+ 		sub: true,
+diff --git a/apps/core/index.html b/apps/core/index.html
+index 431c63efc..d0fc44dc4 100644
+--- a/apps/core/index.html
++++ b/apps/core/index.html
+@@ -186,4 +186,6 @@
+ 	<script type="module" src="./_yomi_roster_tuning.js"></script>
+ 	<script type="module" src="./_yomi_selfheal.js"></script>
+ 	<script type="module" src="./_yomi_hangtrace.js"></script>
++	<!-- dev 专用：终局探针（MVP 自动博弈 AI-Tune → _yomi_test_logs/endgame.jsonl）；只读、非跑批态 no-op -->
++	<script type="module" src="./_yomi_endgame_probe.js"></script>
+ </head>

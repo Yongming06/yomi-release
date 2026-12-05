@@ -1,0 +1,22 @@
+From 37b0de7091c3a5a3583c5b72b0409022bc4c36b7 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 17:26:42 +0800
+Subject: [PATCH 337/350] exp(yomi_ba_yuuka_gym/dir1): qundun order 2->1
+
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index acd0f7dcd..ebe922701 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2831,7 +2831,7 @@ const skillsBatch02 = {
+ 				await next.forResult();
+ 			}
+ 		},
+-		ai: { order: 2, result: { player: 1 } },
++		ai: { order: 1, result: { player: 1 } },
+ 	},
+ 	yomi_ba_qundun_expire: {
+ 		sub: true,

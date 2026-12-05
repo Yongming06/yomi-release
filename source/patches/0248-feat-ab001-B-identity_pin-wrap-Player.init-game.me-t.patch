@@ -1,0 +1,68 @@
+From e3c848d4e856148056e5f49c389ac4d8f9e851ee Mon Sep 17 00:00:00 2001
+From: lead <lead@local>
+Date: Fri, 13 Nov 2026 03:40:01 +0800
+Subject: [PATCH 248/350] =?UTF-8?q?feat(ab001-B):=20identity=5Fpin=20?=
+ =?UTF-8?q?=E4=B8=BB=E8=A7=86=E8=A7=92=E6=AD=A6=E5=B0=86=E5=BC=BA=E5=88=B6?=
+ =?UTF-8?q?=EF=BC=88wrap=20Player.init=20=E2=86=92=20game.me=20=E5=BF=85?=
+ =?UTF-8?q?=E4=B8=BA=E8=AE=A1=E5=88=92=20target=EF=BC=8C=E6=97=A9=E4=BA=8E?=
+ =?UTF-8?q?=E4=B8=BB=E5=85=AC=E4=BD=93=E5=8A=9B=E7=BB=93=E7=AE=97=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/core/_yomi_identity_pin.js | 41 +++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+
+diff --git a/apps/core/_yomi_identity_pin.js b/apps/core/_yomi_identity_pin.js
+index 6d3dd969f..79390a952 100644
+--- a/apps/core/_yomi_identity_pin.js
++++ b/apps/core/_yomi_identity_pin.js
+@@ -409,6 +409,47 @@ import { lib, game, get } from "noname";
+ 	}
+ 
+ 	wrapProtos();
++	wrapInit();
++
++	/** 主视角武将强制：A/B 臂里 `game.me` 必须是计划 target —— 否则「钉身份」钉在别人身上。
++	 *  挂点：`Player.prototype.init`（身份在 `mode/identity.js` step 0 已落位，step 1 才 init 武将），
++	 *  覆写 character 参数即可；且发生在 `identity.js:2484-2489` 主公体力/主公技结算**之前**，
++	 *  所以钉成主公的那几局拿到的仍是真实主公待遇（不是只改显示）。 */
++	function wrapInit() {
++		const protos = [];
++		try {
++			if (lib.element && lib.element.player && typeof lib.element.player.init === "function") protos.push(lib.element.player);
++			if (lib.element && lib.element.Player && lib.element.Player.prototype && typeof lib.element.Player.prototype.init === "function") protos.push(lib.element.Player.prototype);
++		} catch (e) {}
++		const seen = new Set();
++		for (const proto of protos) {
++			if (seen.has(proto)) continue;
++			seen.add(proto);
++			if (proto.__yomiIdentityPinInit) continue;
++			const orig = proto.init;
++			proto.init = function (character, character2) {
++				try {
++					const t = planTargetSync();
++					if (t && this === game.me && character !== t) {
++						console.info("[identity_pin] 主视角武将强制 " + character + " → " + t);
++						character = t;
++						character2 = undefined;
++					}
++				} catch (e) {}
++				return orig.call(this, character, character2);
++			};
++			proto.__yomiIdentityPinInit = true;
++		}
++	}
++
++	/** 同步取计划 target（供 init 钩子用；无计划表 ⇒ null） */
++	function planTargetSync() {
++		try {
++			const p = st.plan || readPlan();
++			if (p && p.ok && p.plan && p.plan.target) return p.plan.target;
++		} catch (e) {}
++		return null;
++	}
+ 	// Phase B 注入通道：localStorage 缺键时，向页面目录采纳 runner 写的 `_yomi_ab_plan.json` 并回写 localStorage。
+ 	// 为何不是 URL 参数：devtools 会把 `?yomiAuto` 从地址栏抹掉，URL 通道不可靠；
+ 	// 文件通道与既有的 `_yomi_stop.flag` / `_yomi_test_logs/*` 走同一条 fs 服务。

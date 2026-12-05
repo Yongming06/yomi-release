@@ -1,7 +1,7 @@
 From 03adb4eecef177d6ab1a86fbc6766ceeb51266d9 Mon Sep 17 00:00:00 2001
 From: yongming <15957439516@163.com>
 Date: Sun, 11 Oct 2026 12:54:13 +0800
-Subject: [PATCH 097/150] fix(BA): jietou v23 - drop noconfirm param, retry
+Subject: [PATCH 097/350] fix(BA): jietou v23 - drop noconfirm param, retry
  with explicit skill id
 
 ---

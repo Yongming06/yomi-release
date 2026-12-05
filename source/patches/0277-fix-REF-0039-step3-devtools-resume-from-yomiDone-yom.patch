@@ -1,0 +1,38 @@
+From 97f5f83174612d22cc17ab31fdd9eda66012de53 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Sat, 14 Nov 2026 03:35:12 +0800
+Subject: [PATCH 277/350] fix(REF-0039 step3/devtools): resume from
+ yomiDone/yomiT0 (sealed-area exemption, 2 sites only)
+
+- :1812 state init reads ?yomiDone= / ?yomiT0= (fallback 0 / Date.now())
+- :1836 URL cleanup also drops yomiDone,yomiT0 (no stale leak into next batch)
+node --check: PASS   diff: +6/-1 (within whitelist)
+---
+ apps/core/_yomi_devtools.js | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 22be7ac6f..f4748b83a 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1809,7 +1809,10 @@ try {
+ 		}
+ 		if (opts.guid) setBatchGuid(opts.guid);
+ 		const guid = ensureBatchGuid();
+-		const st = { total: count, done: 0, t0: Date.now(), guid: guid };
++		const qs = new URLSearchParams(location.search);
++		const st = { total: count,
++			done: Math.max(0, parseInt(qs.get("yomiDone") || "0", 10) || 0),
++			t0: parseInt(qs.get("yomiT0") || "0", 10) || Date.now(), guid: guid };
+ 		saveState(st);
+ 		await appendText(REPORT, "\n===== AUTO MATCH START " + now() + " target " + count + " matches guid=" + guid + " =====\n");
+ 		let packKeys = "?";
+@@ -1831,6 +1834,8 @@ try {
+ 		try {
+ 			const url = new URL(location.href);
+ 			url.searchParams.delete("yomiAuto");
++			url.searchParams.delete("yomiDone");
++			url.searchParams.delete("yomiT0");
+ 			history.replaceState(null, "", url.toString());
+ 		} catch (e) {}
+ 		console.log("[自动对局 v6] yomiAuto=" + n + "，参数已移除");

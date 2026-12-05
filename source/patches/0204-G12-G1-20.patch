@@ -1,0 +1,809 @@
+From 88da06deceb85f4f432d6ac5d7781f669127d691 Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Tue, 3 Nov 2026 17:58:59 +0800
+Subject: [PATCH 204/350] =?UTF-8?q?G12=20=E8=A1=A5=E7=9B=B2=E5=8C=BA?=
+ =?UTF-8?q?=EF=BC=9A=E6=9C=BA=E5=88=B6=E5=86=85=E6=A0=B8=E6=96=B0=E5=A2=9E?=
+ =?UTF-8?q?=E3=80=8C=E8=A2=AB=E5=8F=96=E6=B6=88=E3=80=8D=E5=85=A8=E5=B1=80?=
+ =?UTF-8?q?=E8=A7=82=E6=B5=8B=E5=99=A8=20+=20G1=20=E7=AC=AC=E4=B8=80?=
+ =?UTF-8?q?=E6=89=B9=2020=20=E5=BC=A0=E7=BB=9F=E4=B8=80=E8=AF=8D=E8=A1=A8?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+1) card/yomi_pack_mech.js：新增纯观测全局技能 yomi_wuxie_cancel_watch
+   - trigger: {global:"eventNeutralized"}；filter 只认 event.card.name 以 yomi_ 开头（51 张自制牌自动全覆盖）
+   - 关键考证：useCardToExcluded 用 createEvent(name,false) 创建 ⇒ _triggered 恒 null ⇒ 永不派发 trigger（官方 jsrg 里是死钩子）
+     可行钩子是 neutralize() 里的 eventNeutralized，且被取消的正是 step 12 的逐目标结算事件（带 card/target）
+   - 事件级旗标去重（global 型触发器按座位各派发一次）
+   - game.addGlobalSkill 注册（lib.arenaReady + setTimeout 重试，与 core 的 registerWeizaoWatch 同构）
+
+2) G1 第一批 20 张卡逐分支效果日志（只加 game.log，零触发逻辑改动）
+   游戏王 3 / 炉石 2 / 新三国 6 / 洛克王国 9；多目标牌补【结算·X】，延后结算补【排队】
+   涉及：yugioh / hearthstone / crossover / sanguo_new / meme / rock_kingdom_world
+
+3) _yomi_devtools.js：OUR_EFFECT_TAGS 补【被取消】；探针补观测器注册状态
+
+复验：_Scripts/selfcheck.cmd 八件套全过（214 自测 0 失败）
+G12 实测（10 局 yomiForceAll）：猎马风暴 7 次使用 = 6 生效 + 1 被无懈 ⇒ 真实空打 0/7；换马风波 0/21
+---
+ apps/core/_yomi_devtools.js                   |  7 +-
+ apps/core/card/yomi_pack_crossover.js         | 13 ++-
+ apps/core/card/yomi_pack_hearthstone.js       | 14 ++-
+ apps/core/card/yomi_pack_mech.js              | 92 +++++++++++++++++++
+ apps/core/card/yomi_pack_meme.js              | 14 +--
+ .../core/card/yomi_pack_rock_kingdom_world.js | 44 +++++++--
+ apps/core/card/yomi_pack_sanguo_new.js        | 33 ++++---
+ apps/core/card/yomi_pack_yugioh.js            | 22 ++++-
+ 8 files changed, 200 insertions(+), 39 deletions(-)
+
+diff --git a/apps/core/_yomi_devtools.js b/apps/core/_yomi_devtools.js
+index 7b84b3cc2..cddd4f72c 100644
+--- a/apps/core/_yomi_devtools.js
++++ b/apps/core/_yomi_devtools.js
+@@ -1188,7 +1188,9 @@ try {
+ 	const OUR_TOKENS = OUR_IDS.concat(OUR_NAMES);
+ 	// 【2026-11-03 G1】白名单加统一效果前缀：G1 给 5 张盯防卡补的日志即使只写"分支名"没写卡名，
+ 	//   也必须落进审计文件（否则"效果有没有发生"又看不到了）。
+-	const OUR_EFFECT_TAGS = ["【已生效】", "【已结算】", "【未生效】", "【排队】", "【结算·"];
++	// 【2026-11-03 G12】补第 6 个前缀【被取消】：任意自制卡被【无懈可击】/其它无效效果取消时，
++	//   由机制内核的全局观测器 `yomi_wuxie_cancel_watch` 打一行（这是"零效果"与"被取消"的唯一分界）。
++	const OUR_EFFECT_TAGS = ["【已生效】", "【已结算】", "【未生效】", "【排队】", "【结算·", "【被取消】"];
+ 	const isOurTrace = text => {
+ 		try {
+ 			return /yomi_/.test(text) || OUR_TOKENS.some(k => text.includes(k)) || OUR_EFFECT_TAGS.some(k => text.includes(k));
+@@ -1234,6 +1236,9 @@ try {
+ 	function probeOurSkills() {
+ 		try {
+ 			const watchers = [
++				// 【2026-11-03 G12】机制内核的「被取消」观测器：必须确认它**真的注册进了全局表**，
++				//   否则「日志里没有【被取消】」就无法区分「没人用无懈」和「观察者没挂上」。
++				"yomi_wuxie_cancel_watch",
+ 				"yomi_jiezhe_zouyue_watch",
+ 				"yomi_gezhugong_daoxi_skill",
+ 				"yomi_buqiguaile_watch",
+diff --git a/apps/core/card/yomi_pack_crossover.js b/apps/core/card/yomi_pack_crossover.js
+index 382d827d5..3316d7284 100644
+--- a/apps/core/card/yomi_pack_crossover.js
++++ b/apps/core/card/yomi_pack_crossover.js
+@@ -1117,6 +1117,7 @@ export default {
+ 						card.storage.yomi_fromEquip = true; // 亡语前置条件：本牌确实曾在自己装备区
+ 						card.storage.yomi_hp_owner = player; // 耐久显示归属
+ 						yomi_resetHp(card); // 每次进装备区把耐久重置回卡定义 hp
++						game.log(player, "【已生效】世界之树的嫩枝 → 进入装备区，耐久重置为", yomi_getHp(card));
+ 					}
+ 					// 【P3 修复】弃哪些牌由**玩家自己选**（创作者要求），不再自动弃前两张。
+ 					//   卡面「弃掉你的2张手牌」无「可以」⇒ 弃牌本身强制（forced: true），
+@@ -1145,7 +1146,11 @@ export default {
+ 				if (event.triggername === "phaseJieshuBegin") {
+ 					const tickCard = yomi_getEquipCard(player, "yomi_shijiezhishu_nenzhi");
+ 					if (tickCard && yomi_getHp(tickCard) > 0) {
++						const hpBefore = yomi_getHp(tickCard); // 【G1】纯观测
+ 						await yomi_loseHp(tickCard, player);
++						game.log(player, "【已生效】世界之树的嫩枝 → 结束阶段失去 1 点耐久（", hpBefore, "→", yomi_getHp(tickCard), "）");
++					} else if (tickCard) {
++						game.log(player, "【未生效】世界之树的嫩枝 → 耐久已为 0，本次不再失去");
+ 					}
+ 				}
+ 			},
+@@ -1212,7 +1217,7 @@ export default {
+ 					// 【P2-v3】继承同样改为"待生效"：效果延续到**你下一次摸到的第一张锦囊**，
+ 					//   不再猜牌堆顺序（卡面：「你使用该牌后，你抽到的下一张锦囊牌会继承这些能力」）。
+ 					player.storage.yomi_guard_pending = true;
+-					game.log(player, "的下一张摸到的锦囊牌将继承【伤害+1】");
++					game.log(player, "【已生效】守护者的力量 → 带标记的锦囊已打出，能力继承给下一张摸到的锦囊");
+ 					return;
+ 				}
+ 				// 分支二：待生效状态下玩家摸到锦囊 → 挂给刚摸到的那张
+@@ -1221,7 +1226,7 @@ export default {
+ 					for (const c of trigger.cards || []) {
+ 						if (c?.storage?.yomi_guard) {
+ 							delete c.storage.yomi_guard;
+-							game.log(c, "失去了【伤害+1】（守护者的力量·标记回收）");
++							game.log(c, "【未生效】守护者的力量 → 带标记的锦囊未被打出就离手，标记回收（防随牌泄漏）");
+ 						}
+ 					}
+ 					return;
+@@ -1248,7 +1253,7 @@ export default {
+ 					if (!card.storage.yomi_guard) {
+ 						card.storage.yomi_guard = 1;
+ 						player.storage.yomi_guard_pending = false;
+-						game.log(card, "获得【伤害+1】（守护者的力量）");
++						game.log(card, "【已生效】守护者的力量 → 该锦囊获得【伤害+1】");
+ 					}
+ 				}
+ 			},
+@@ -1274,7 +1279,7 @@ export default {
+ 			async content(event, trigger, player) {
+ 				// 「这张锦囊牌不论有没有伤害，都获得伤害+1」—— 没伤害的锦囊自然无感（不产生伤害事件就不到这里）
+ 				trigger.num += 1;
+-				game.log(trigger.card, "因【守护者的力量】伤害 +1");
++				game.log(trigger.card, "【已生效】守护者的力量 → 伤害 +1");
+ 			},
+ 		},
+ 
+diff --git a/apps/core/card/yomi_pack_hearthstone.js b/apps/core/card/yomi_pack_hearthstone.js
+index fce162c16..ec6773771 100644
+--- a/apps/core/card/yomi_pack_hearthstone.js
++++ b/apps/core/card/yomi_pack_hearthstone.js
+@@ -145,6 +145,7 @@ export default {
+ 			async onLose(event, trigger, player) {
+ 				const card = event.card;
+ 				if (!card) {
++					game.log(player, "【未生效】世界之树的嫩枝 → 离开装备区时取不到牌对象，亡语不结算");
+ 					return;
+ 				}
+ 				// ① 耐久标记无条件清除（任何离场方式）
+@@ -164,6 +165,7 @@ export default {
+ 				//     ～ player.js:11736-11741）；亡语用 `yomi_fromEquip` 做单次保护，且清标发生在 await 之前（同步完成），
+ 				//     所以即便被触发两次也不会重复摸牌。
+ 				if (!card.storage?.yomi_fromEquip) {
++					game.log(player, "【未生效】世界之树的嫩枝 → 本牌不是从装备区离开的，亡语不结算");
+ 					card.storage.yomi_fromEquip = false;
+ 					delete card.storage.hp; // 顺手清掉耐久计数，避免"0 耐久"的牌被洗回复用
+ 					return;
+@@ -176,13 +178,19 @@ export default {
+ 				const loseType = event.getParent("lose")?.type;
+ 				const discarded = loseType === undefined || loseType === "equip" || loseType === "discard";
+ 				game.log(card, "离开装备区（" + (discarded ? "被弃置" : "被拿走/其它：" + loseType) + "）");
++				// 【2026-11-03 G1】亡语分水岭：只有「被弃置」这一支才真摸牌（卡面口径）。
++				if (discarded) {
++					game.log(player, "【已生效】世界之树的嫩枝 → 亡语触发（被弃置）");
++				} else {
++					game.log(player, "【未生效】世界之树的嫩枝 → 非弃置离场（" + loseType + "），亡语不触发");
++				}
+ 				if (!discarded) {
+ 					return;
+ 				}
+ 				card.storage.yomi_fromEquip = false; // 亡语只结算一次（清标在 await 之前，防重复）
+ 				delete card.storage.hp;
+ 				await player.draw(5);
+-				game.log(player, "触发【世界之树的嫩枝】亡语：摸五张牌");
++				game.log(player, "【已生效】世界之树的嫩枝 → 亡语结算：摸 5 张牌");
+ 			},
+ 			// 【2026-10-26 · 只加 ai】防具（耐久 + 亡语摸五张，强）：本体装备都写 ai.basic.equipValue，
+ 			//   不写时 get.equipValue 直接 return 0（get/index.js:6712 起）⇒ AI 几乎不主动装备。
+@@ -231,8 +239,10 @@ export default {
+ 				// 设计：「使用它后，在你**通过摸牌方式得到**下一张锦囊牌时，打上标记」——
+ 				//   这里只置"待生效"标记，真正的打标记由观察器在 `drawAfter`/`gainAfter` 完成
+ 				//   （`yomi_shouhuzhe_liliang_skill`）。
++				// 【2026-11-03 G1】先读旧值再写：判据必须在赋值之前取，否则恒为 true（差点写成假日志）。
++				const alreadyPending = !!player.storage.yomi_guard_pending;
+ 				player.storage.yomi_guard_pending = true;
+-				game.log(player, "的下一张摸到的锦囊牌将获得【伤害+1】");
++				game.log(player, alreadyPending ? "【未生效】守护者的力量 → 已有一张待生效的锦囊，本次不叠加" : "【已生效】守护者的力量 → 下一张摸到的锦囊牌获得【伤害+1】");
+ 				// 观察器（打标记 + 链式继承）与伤害+1 落地体都是**常驻**技能，挂给使用者
+ 				player.addSkill("yomi_shouhuzhe_liliang_skill");
+ 				player.addSkill("yomi_shouhuzhe_liliang_damage");
+diff --git a/apps/core/card/yomi_pack_mech.js b/apps/core/card/yomi_pack_mech.js
+index e7e0854a4..3ea077a30 100644
+--- a/apps/core/card/yomi_pack_mech.js
++++ b/apps/core/card/yomi_pack_mech.js
+@@ -41,6 +41,62 @@ export default {
+ 		...core.skill,
+ 		...reactive.skill,
+ 		...meme.skill,
++
++		// ── 【G12 · 2026-11-03】「被取消」观测器（纯日志，无任何游戏效果）──────────────
++		// 目的：把「被【无懈可击】/其它无效效果取消」从「零效果」里分离出来。
++		//   背景：猎马风暴 19 次使用里 3 次零效果（15.8%）。本卡 `selectTarget:-1` 逐目标结算，
++		//   **被无懈的目标根本不执行 content** ⇒ 逐目标日志天然看不见它，只能在事件层观测。
++		//
++		// 引擎依据（2026-11-03 逐行核实，见交接文档 §G12）：
++		//   ① `useCardToExcluded` **挂不上**：content.ts:10333 用 `game.createEvent(name, false)` 创建；
++		//      gameEvent.ts:32 只有 `trigger && !game.online` 才置 `_triggered = 0`，传 false ⇒
++		//      `_triggered` 恒为 null ⇒ `loop()` 永不调 `trigger()`（官方 jsrg 里那条钩子是死代码）。
++		//   ② 可行钩子是 `global: "eventNeutralized"`：standard.js 的 `wuxie.content` 对
++		//      `triggerEvent` 调 `neutralize()`，gameEvent.ts:693 置 `_neutralized/_neutralize_event`
++		//      并 `trigger("eventNeutralized")`；而 `triggerEvent` 正是 step 12 建的
++		//      **逐目标结算事件**（带 card/target/num/player）⇒ 精确指到「哪个目标被取消」。
++		//   ③ 官方先例：zhanfa.js:353 / sixiang/skill.js:4836 / huicui/skill.js:2981。
++		//
++		// 覆盖面：`event.card.name` 以 `yomi_` 开头 ⇒ 全部 51 张自制牌自动继承（G1 推广无需再改本文件）。
++		// 边界：延时锦囊被无懈走 `phaseJudge` 的 `untrigger("currentOnly") + cancelled` 分支
++		//   （**不调 neutralize**）⇒ 不产生本行；step 12 的 isDead/isOut/removed/ignoreTarget 早退
++		//   也不产生事件 ⇒ 仍属"无痕"，如实测仍有真空打再补 useCardAfter 侧的对账行。
++		yomi_wuxie_cancel_watch: {
++			charlotte: true,
++			silent: true,
++			forced: true,
++			popup: false,
++			nopop: true,
++			log: false,
++			trigger: { global: "eventNeutralized" },
++			filter(event) {
++				// 去重：`global:` 型触发器会被引擎按座位各派发一次（gameEvent.ts:481-586）
++				if (event._yomiCancelLogged) {
++					return false;
++				}
++				const name = event.card && event.card.name;
++				return typeof name === "string" && name.indexOf("yomi_") === 0;
++			},
++			async content(event, trigger, player) {
++				if (trigger._yomiCancelLogged) {
++					return;
++				}
++				trigger._yomiCancelLogged = true;
++				const cardName = get.translation(trigger.card.name);
++				const srcCard = trigger._neutralize_event && trigger._neutralize_event.card;
++				const srcName = srcCard && srcCard.name;
++				const how = srcName === "wuxie" ? "被无懈" : srcName ? "被无效（" + get.translation(srcName) + "）" : "被无效";
++				// 逐目标结算事件 ⇒ 本次只取消了一个目标；整张 useCard 被取消 ⇒ 逐个目标各打一行。
++				const list = trigger.name === "useCard" ? trigger.targets || [] : trigger.target ? [trigger.target] : [];
++				if (!list.length) {
++					game.log("【被取消】" + cardName + " → " + how + "，不结算");
++					return;
++				}
++				for (const target of list) {
++					game.log("【被取消】" + cardName + " →", target, how + "，不结算");
++				}
++			},
++		},
+ 	},
+ 	translate: {
+ 		yomi_pack_mech: "机制内核",
+@@ -49,6 +105,42 @@ export default {
+ 		...core.translate,
+ 		...reactive.translate,
+ 		...meme.translate,
++		// 【G12】观测器技能名（内部载体，charlotte 隐藏；只为了让日志/调试不显示裸 id）
++		yomi_wuxie_cancel_watch: "被取消观测",
++		yomi_wuxie_cancel_watch_info: "内部观测载体：任意自制卡的效果被【无懈可击】或其它无效效果取消时，打一行【被取消】日志。无游戏效果。",
+ 	},
+ 	list: [],
+ };
++
++/* ─────────────────────────────────────────────────────────────────────────
++ * 【G12】把上面的观测器注册成**全局技能**。
++ * 依据：卡包的 `skill` 段只会把技能写进 `lib.skill`，**不会**自动加入 `lib.skill.global`
++ *   ⇒ 必须显式注册（`lib.skill.global` 里的技能才会在任意座位通过 `filterTrigger`）。
++ * ⚠️ 必须用 `game.addGlobalSkill`：它除把技能名加进 `lib.skill.global`，还会把 trigger
++ *   注册进 `lib.hook.globalskill`（game/index.js:6316-6345）；只写 `lib.skill.global.add(name)`
++ *   的话 **trigger 永远不会被触发**（yomi_pack_core.js:520-540 的同款踩坑记录）。
++ * ⚠️ 时机：模块 body 执行时 `lib.skill` 还没并包 ⇒ 走 `lib.arenaReady` + 多次 setTimeout 重试，
++ *   与 yomi_pack_core.js 的 `registerWeizaoWatch` 完全同构（那条路径已实机验证）。
++ * ───────────────────────────────────────────────────────────────────────── */
++function registerCancelWatch() {
++	const name = "yomi_wuxie_cancel_watch";
++	if (!lib.skill || !lib.skill[name]) {
++		return;
++	}
++	if (typeof game.addGlobalSkill === "function") {
++		game.addGlobalSkill(name);
++		return;
++	}
++	const g = lib.skill.global;
++	if (g && typeof g.add === "function") {
++		g.add(name);
++	} else if (Array.isArray(g) && !g.includes(name)) {
++		g.push(name);
++	}
++}
++[0, 300, 1000, 3000, 8000, 15000, 30000].forEach(t => setTimeout(registerCancelWatch, t));
++if (lib.arenaReady && typeof lib.arenaReady.push === "function") {
++	lib.arenaReady.push(registerCancelWatch);
++} else {
++	registerCancelWatch();
++}
+diff --git a/apps/core/card/yomi_pack_meme.js b/apps/core/card/yomi_pack_meme.js
+index ce2dc56d3..eae8ee3d4 100644
+--- a/apps/core/card/yomi_pack_meme.js
++++ b/apps/core/card/yomi_pack_meme.js
+@@ -680,7 +680,7 @@ export default {
+ 				if (!chosen.length) return;
+ 				// 记在这次用牌事件上，等结算完再补——顺序上「先正常结算，再额外结算」更符合直觉
+ 				trigger._yomi_xmh_extra = chosen;
+-				game.log(trigger.card, "因", "#y一对笑面虎，两头乌角鲨。", "将对他们额外结算一次：", chosen);
++				game.log(trigger.card, "【已生效】一对笑面虎，两头乌角鲨。 → 将对他们额外结算一次：", chosen);
+ 			},
+ 		},
+ 
+@@ -899,7 +899,7 @@ export default {
+ 						}
+ 					};
+ 					if (!game.players.some(okTarget)) {
+-						game.log(card, "因", "#y这就不奇怪了", "想额外指定一名目标，但没有合法目标");
++						game.log(card, "【未生效】这就不奇怪了 → 想额外指定一名目标，但没有合法目标");
+ 					} else {
+ 						const pick = await user
+ 							.chooseTarget({
+@@ -915,7 +915,7 @@ export default {
+ 							if (Array.isArray(trigger._targets)) {
+ 								trigger._targets.push(extra);
+ 							}
+-							game.log(card, "因", "#y这就不奇怪了", "额外指定了目标：", extra);
++							game.log(card, "【已生效】这就不奇怪了 → 额外指定了目标：", extra);
+ 						}
+ 					}
+ 				}
+@@ -932,14 +932,14 @@ export default {
+ 				if (choice.indexOf("②") === 0) {
+ 					player.addTempSkill("yomi_buqiguaile_norespond", { player: "phaseJieshuBegin" });
+ 					player.storage.yomi_buqiguaile_norespond = card.name;
+-					game.log(player, "令", card, "不可被响应");
++					game.log(player, "【已生效】这就不奇怪了 → 令", card, "不可被响应");
+ 				}
+ 
+ 				// ③ 不会被无效 → card.storage.nowuxie = true
+ 				//    （消费点 standard.js:4230-4233；先例 yomi_pack_reactive.js:301-311）
+ 				if (choice.indexOf("③") === 0) {
+ 					ensureStorage(card).nowuxie = true;
+-					game.log(player, "令", card, "不会被无效");
++					game.log(player, "【已生效】这就不奇怪了 → 令", card, "不会被无效");
+ 				}
+ 
+ 				// ⑤ 造成任意一种属性伤害（你选定）→ 改 card.nature
+@@ -967,7 +967,7 @@ export default {
+ 					//     判 `evt.hasNature("linked")`，而 damageBegin1 远早于 changeHp ✓。
+ 					trigger.yomi_buqiguaile_nature = nature;
+ 					player.addTempSkill("yomi_buqiguaile_nature", { player: "phaseJieshuBegin" });
+-					game.log(player, "令", card, "改为", nature === "thunder" ? "#y雷" : "#y火", "属性伤害");
++					game.log(player, "【已生效】这就不奇怪了 → 令", card, "改为", nature === "thunder" ? "#y雷" : "#y火", "属性伤害");
+ 				}
+ 
+ 				// ⑥ 成为无来源牌 → 伤害事件 params 键 `nosource: true`
+@@ -977,7 +977,7 @@ export default {
+ 					ensureStorage(card).yomi_buqiguaile_nosource = true;
+ 					player.addTempSkill("yomi_buqiguaile_nosource", { player: "phaseJieshuBegin" });
+ 					player.storage.yomi_buqiguaile_nosource = card.name;
+-					game.log(player, "令", card, "成为无来源牌");
++					game.log(player, "【已生效】这就不奇怪了 → 令", card, "成为无来源牌");
+ 				}
+ 			},
+ 		},
+diff --git a/apps/core/card/yomi_pack_rock_kingdom_world.js b/apps/core/card/yomi_pack_rock_kingdom_world.js
+index 82bfa2000..6aa28d210 100644
+--- a/apps/core/card/yomi_pack_rock_kingdom_world.js
++++ b/apps/core/card/yomi_pack_rock_kingdom_world.js
+@@ -131,7 +131,7 @@ export default {
+ 			async yomiRespondOther(useEvent, player) {
+ 				// ★「以」字规则：必须先弃得出 1 张牌（**手牌或装备区**），否则后续效果不生效
+ 				if (!player.countCards("he")) {
+-					game.log(player, "无牌可弃，【冰雹】后续效果不生效");
++					game.log(player, "【未生效】冰雹 → 手牌与装备区都没有牌可弃，后续效果不生效");
+ 					return;
+ 				}
+ 				const cost = await player
+@@ -143,16 +143,19 @@ export default {
+ 					})
+ 					.forResult();
+ 				if (!cost.bool) {
++					game.log(player, "【未生效】冰雹 → 放弃了弃牌代价，后续效果不生效");
+ 					return;
+ 				}
+ 				respondNeutralize(useEvent, player);
+-				game.log(player, "令", useEvent.card, "失效");
++				game.log(player, "【已生效】冰雹 → 令", useEvent.card, "失效");
+ 				const source = useEvent.player;
+ 				if (!source || !source.isAlive()) {
++					game.log(player, "【未生效】冰雹 → 来源已阵亡，后续效果不生效");
+ 					return;
+ 				}
+ 				// 那之后，若本回合是其的回合：至多再使用一张牌 + 受到1点伤害
+ 				if (_status.currentPhase === source) {
++					game.log(player, "【已生效】冰雹 →", source, "本回合至多再用一张牌，并受到 1 点伤害");
+ 					source.storage.yomi_bingbao_allow = 1;
+ 					source.addTempSkill("yomi_bingbao_limit", { player: "phaseUseEnd" });
+ 					await source.damage(1, player);
+@@ -161,11 +164,12 @@ export default {
+ 			async yomiRespondDamage(useEvent, player) {
+ 				const source = useEvent.player;
+ 				if (!source || !source.isAlive()) {
++					game.log(player, "【未生效】冰雹 → 来源已阵亡，后续效果不生效");
+ 					return;
+ 				}
+ 				// ★「以」字规则：必须先弃得出 1 张牌（**手牌或装备区**），否则后续效果不生效
+ 				if (!player.countCards("he")) {
+-					game.log(player, "无牌可弃，【冰雹】后续效果不生效");
++					game.log(player, "【未生效】冰雹 → 手牌与装备区都没有牌可弃，后续效果不生效");
+ 					return;
+ 				}
+ 				const cost = await player
+@@ -177,10 +181,12 @@ export default {
+ 					})
+ 					.forResult();
+ 				if (!cost.bool) {
++					game.log(player, "【未生效】冰雹 → 放弃了弃牌代价，后续效果不生效");
+ 					return;
+ 				}
+ 				// 「弃牌后」立即视为对触发者使用一张无距离次数限制的普通【杀】
+ 				await player.useCard({ name: "sha" }, source).set("addCount", false);
++				game.log(player, "【已生效】冰雹 → 视为对", source, "使用了一张【杀】（无视距离与次数）");
+ 			},
+ 			ai: {
+ 				basic: { useful: 3.5, value: 8 },
+@@ -213,16 +219,21 @@ export default {
+ 				if (strong) {
+ 					// 让这一张【杀】的伤害变为三倍（一次性加成，结算后自行移除）
+ 					player.storage.yomi_dangtou_banghe_triple = true;
++					game.log(player, "【已生效】当头棒喝 → 目标用过", typeSet.size, "种类型的牌，本次【杀】伤害三倍");
+ 					player.addTempSkill("yomi_dangtou_banghe_buff", { player: "phaseUseEnd" });
+ 				}
+ 				// 视为使用一张普通【杀】；满足条件时改为「不计入次数」
+ 				// （本体写法：在 useCard 事件上设 addCount = false，见 character/key/skill.js:263-266）
++				if (!strong) {
++					game.log(player, "【未生效】当头棒喝 → 目标本回合只用过", typeSet.size, "种类型的牌（<2），伤害不翻三倍");
++				}
+ 				const useEvent = player.useCard({ name: "sha" }, target);
+ 				if (strong) {
+ 					useEvent.addCount = false;
+ 					game.log(useEvent.card, "不计入次数");
+ 				}
+ 				await useEvent;
++				game.log(player, "【结算·当头棒喝】对", target, "的类型数", typeSet.size, "（三倍=" + (strong ? "是" : "否") + "）");
+ 			},
+ 			ai: {
+ 				order: 5,
+@@ -262,9 +273,10 @@ export default {
+ 					damage.num = Math.max(0, Math.floor(damage.num / 2));
+ 				});
+ 				respondGrantVampire(player);
++				game.log(player, "【已生效】等价交换 → 该伤害减半，且", player, "下一张伤害牌获得吸血");
+ 			},
+ 			async yomiRespondOther(useEvent, player) {
+-				game.log(player, "的【等价交换】对非伤害牌无事发生");
++				game.log(player, "【未生效】等价交换 → 应对的是非伤害牌，无事发生");
+ 			},
+ 			ai: {
+ 				basic: { useful: 2.5, value: 5 },
+@@ -656,10 +668,11 @@ export default {
+ 				});
+ 				const gain = responded ? 2 : 1;
+ 				if (responded) {
+-					game.log(player, "本回合已有伤害牌被响应，泥浆铠甲额外获得1点护甲与伤害+1");
++					game.log(player, "【已生效】泥浆铠甲 → 本回合已有伤害牌被响应，走额外档（护甲与伤害各 +2）");
+ 				}
+ 				// 护甲 gain 点；第三参 true 即上限 5（player.js:9204-9212）
+ 				await player.changeHujia(gain, null, true);
++				game.log(player, "【已生效】泥浆铠甲 → 获得", gain, "点护甲，本回合下一张【杀】伤害 +" + gain);
+ 				// 本回合内下一张【杀】伤害 +gain：辅助技能 yomi_nijiang_kaijia_buff（到本回合结束阶段开始前失效）。
+ 				if (!player.hasSkill("yomi_nijiang_kaijia_buff")) {
+ 					player.storage.yomi_nijiang_kaijia_bonus = 0;
+@@ -699,6 +712,7 @@ export default {
+ 				respondModifyDamage(player, useEvent, damage => {
+ 					damage.num = Math.max(0, Math.floor(damage.num / 2));
+ 				});
++				game.log(player, "【已生效】泡沫幻影 → 该伤害减半（向下取整）");
+ 				// ② 你可以将座次调整到任意其它两名角色之间（选一名角色，坐到他与其下家之间）
+ 				if (game.filterPlayer(c => c !== player && c.isAlive()).length < 2) {
+ 					return;
+@@ -712,10 +726,11 @@ export default {
+ 					.forResult();
+ 				if (result.bool && result.targets && result.targets.length) {
+ 					moveSeatAfter(player, result.targets[0]);
++					game.log(player, "【已生效】泡沫幻影 → 座次已调整到", result.targets[0], "与其下家之间");
+ 				}
+ 			},
+ 			async yomiRespondOther(useEvent, player) {
+-				game.log(player, "的【泡沫幻影】对非伤害牌无事发生");
++				game.log(player, "【未生效】泡沫幻影 → 应对的是非伤害牌，无事发生");
+ 			},
+ 			ai: {
+ 				basic: { useful: 2.5, value: 5 },
+@@ -745,7 +760,7 @@ export default {
+ 				delete player.storage.yomi_reshen_ratio;
+ 				player.addTempSkill("yomi_reshen_buff", { player: "phaseJieshuBegin" });
+ 				player.storage.yomi_reshen_buff = ratio;
+-				game.log(player, "令本回合下一张伤害牌的伤害", "#y变为" + ratio + "倍");
++				game.log(player, "【已生效】热身 → 令本回合下一张伤害牌的伤害", "#y变为" + ratio + "倍");
+ 			},
+ 			ai: {
+ 				order: 8,
+@@ -781,6 +796,7 @@ export default {
+ 				}
+ 				const judges = player.getCards("j");
+ 				if (!judges.length) {
++					game.log(player, "【未生效】生日蛋糕 → 判定区没有牌，效果无事可做");
+ 					return;
+ 				}
+ 				// 第一步：选择任意张判定区的牌弃置
+@@ -789,6 +805,7 @@ export default {
+ 					.forResult();
+ 				if (discardCards.bool && discardCards.links && discardCards.links.length) {
+ 					await player.discard(discardCards.links);
++					game.log(player, "【已生效】生日蛋糕 → 弃置了", discardCards.links.length, "张判定牌");
+ 				}
+ 				// 第二步：再选任意张判定区的牌，使其立即额外判定一次（牌不会因此离开判定区）
+ 				const rest = player.getCards("j");
+@@ -807,7 +824,7 @@ export default {
+ 					if (!cardInfo || !cardInfo.effect) {
+ 						continue;
+ 					}
+-					game.log(player, "对", card, "进行了一次额外判定");
++					game.log(player, "【已生效】生日蛋糕 → 对", card, "进行了一次额外判定");
+ 					// ① 判定：与引擎 phaseJudge 一致
+ 					let result;
+ 					if (cardInfo.judge) {
+@@ -878,7 +895,7 @@ export default {
+ 			async content(event, trigger, player) {
+ 				const win = player.storage.yomi_weizao_zhangdan_window;
+ 				if (!win || !win.target) {
+-					game.log(player, "【伪造账单】缺少窗口信息，效果跳过");
++					game.log(player, "【未生效】伪造账单 → 缺少窗口信息，效果跳过");
+ 					return;
+ 				}
+ 				delete player.storage.yomi_weizao_zhangdan_window; // 一次性消费
+@@ -886,10 +903,12 @@ export default {
+ 				const num = win.num;
+ 				const origin = win.origin;
+ 				if (!target || !(num > 0)) {
++					game.log(player, "【未生效】伪造账单 → 窗口数值无效（目标缺失或回复量为 0）");
+ 					return;
+ 				}
+ 				// 代价：本牌已离开手牌（在处理区），还要再弃等量张
+ 				if (player.countCards("he") < num) {
++					game.log(player, "【未生效】伪造账单 → 手牌+装备不足", num, "张，付不起代价");
+ 					return;
+ 				}
+ 				const discardResult = await player
+@@ -906,8 +925,10 @@ export default {
+ 				// 撤销这次回复（recoverBegin 的源事件），并令其流失等量体力
+ 				if (origin) {
+ 					origin.cancel();
++						game.log(player, "【已生效】伪造账单 → 已撤销", target, "的这次回复（", num, "点）");
+ 				}
+ 				await target.loseHp(num);
++				game.log(player, "【已生效】伪造账单 →", target, "改为流失", num, "点体力");
+ 			},
+ 			ai: {
+ 				basic: { useful: 3.5, value: 7 },
+@@ -945,20 +966,23 @@ export default {
+ 				respondModifyDamage(player, useEvent, damage => {
+ 					damage.num = Math.max(0, Math.floor(damage.num / 2));
+ 				});
++				game.log(player, "【已生效】吓退 → 该伤害减半（向下取整）");
+ 				// ② 然后你可令来源弃置装备区内的一张牌
+ 				const source = useEvent.player;
+ 				if (!source || !source.isAlive() || !source.countCards("e")) {
++					game.log(player, "【未生效】吓退 → 来源已阵亡或装备区为空，没有牌可弃");
+ 					return;
+ 				}
+ 				const bool = await player.chooseBool(`吓退：是否令${get.translation(source)}弃置装备区内的一张牌？`).forResult();
+ 				if (!bool.bool) {
+ 					return;
+ 				}
++				game.log(player, "【已生效】吓退 → 令", source, "弃置装备区内的一张牌");
+ 				await player.discardPlayerCard({ target: source, position: "e", forced: true });
+ 			},
+ 			// ── 应对【非伤害类牌】：无事发生 ──
+ 			async yomiRespondOther(useEvent, player) {
+-				game.log(player, "的【吓退】对非伤害牌无事发生");
++				game.log(player, "【未生效】吓退 → 应对的是非伤害牌，无事发生");
+ 			},
+ 			ai: {
+ 				basic: { useful: 2.5, value: 5.5 },
+diff --git a/apps/core/card/yomi_pack_sanguo_new.js b/apps/core/card/yomi_pack_sanguo_new.js
+index c151e5d25..b26356171 100644
+--- a/apps/core/card/yomi_pack_sanguo_new.js
++++ b/apps/core/card/yomi_pack_sanguo_new.js
+@@ -77,7 +77,7 @@ export default {
+ 				//   保留本 content 是为了：① 卡面「不可被响应、不会被无效」的语义
+ 				//   仍然有落点（若将来有技能/视为途径强制使用本牌）；
+ 				//   ② 避免删除后留下 `yomi_buqiguaile_self` 的孤立引用。
+-				game.log(player, "使用了", card, "，其不可被响应、不会被无效");
++				game.log(player, "【已生效】这就不奇怪了 → 本牌不可被响应、不会被无效（临时技能挂到本阶段结束）");
+ 			},
+ 			ai: {
+ 				order(card, player) {
+@@ -164,6 +164,7 @@ export default {
+ 			async content(event, trigger, player) {
+ 				const target = event.target;
+ 				if (!target) {
++					game.log(player, "【未生效】曹氏兵法：战无不胜 → 没有目标，未置入宝物区");
+ 					return;
+ 				}
+ 				// 登记「本局第一个**使用**本牌的角色」：就是**使用这张牌的人**，
+@@ -171,9 +172,9 @@ export default {
+ 				// 只在无记录时登记 ⇒ 后来者（哪怕拿着牌再打一次）不会抢走这个身份。
+ 				if (!game.yomi_caoshibingfa_zhanwubusheng_first) {
+ 					game.yomi_caoshibingfa_zhanwubusheng_first = player;
+-					game.log(player, "是本局第一个使用【曹氏兵法：战无不胜】的角色");
++					game.log(player, "【已生效】曹氏兵法：战无不胜 → 本局第一个使用者登记为", player);
+ 				}
+-				game.log(player, "将", event.card, "置入", target, "的宝物区");
++				game.log(player, "【已生效】曹氏兵法：战无不胜 → 将", event.card, "置入", target, "的宝物区");
+ 				// 把本牌从处理区置入目标角色的宝物区（先登记、后装备，装备一到位效果即可用）。
+ 				// 依据：player.equip(card) 会把牌放进装备区并触发 equip 技能（player.js 装备区 API）。
+ 				await target.equip(event.card);
+@@ -218,10 +219,11 @@ export default {
+ 				const win = player.storage.yomi_gezhugong_daoxi_window;
+ 				delete player.storage.yomi_gezhugong_daoxi_window;
+ 				player.removeSkill("yomi_gezhugong_daoxi_use");
+-				game.log(player, "使用了", "给主公道喜");
++				game.log(player, "【已结算】给主公道喜 → 本牌已使用（响应窗口已消费）");
+ 				const victim = win && win.player;
+ 				const source = win && win.source;
+ 				if (!victim || !source) {
++					game.log(player, "【未生效】给主公道喜 → 窗口信息缺失，效果跳过");
+ 					return;
+ 				}
+ 				// 三方决策（原在观察者技能里，现随窗口一起移到卡content）：
+@@ -229,6 +231,7 @@ export default {
+ 					.chooseBool("给主公道喜", "是否满意？（不满意则" + get.translation(player) + "受到1点伤害）")
+ 					.forResult();
+ 				if (!satisfied.bool) {
++					game.log(player, "【已生效】给主公道喜 → 受礼者不满意，", player, "受到来自", source, "的 1 点伤害");
+ 					await player.damage(1, source);
+ 					return;
+ 				}
+@@ -238,14 +241,17 @@ export default {
+ 					.forResult();
+ 				const choice = control.control;
+ 				if (choice === "对来源造成1点伤害") {
++					game.log(player, "【已生效】给主公道喜 → 受礼者选择：对来源造成 1 点伤害（", source, "）");
+ 					await source.damage(1, victim);
+ 				} else if (choice === "弃置来源区域内的一张牌") {
++					game.log(player, "【已生效】给主公道喜 → 受礼者选择：弃置来源一张牌（可弃牌数", source.countCards("hej"), "）");
+ 					if (source.countCards("hej") > 0) {
+ 						await victim.discardPlayerCard(source, "hej", true);
+ 					}
+ 				} else {
+ 					victim.storage.yomi_gezhugong_daoxi_buff = true;
+ 					victim.addTempSkill("yomi_gezhugong_daoxi_sha", { player: "phaseUseEnd" });
++					game.log(player, "【已生效】给主公道喜 → 受礼者选择：视为对来源使用【杀】（", source, "）");
+ 					const useEvent = victim.useCard({ name: "sha" }, source);
+ 					useEvent.addCount = false;
+ 					await useEvent;
+@@ -270,7 +276,7 @@ export default {
+ 			async content(event, trigger, player) {
+ 				const win = player.storage.yomi_zouyue_window;
+ 				if (!win || !win.trigger) {
+-					game.log(player, "【接着奏乐接着舞】缺少窗口信息，效果跳过");
++					game.log(player, "【未生效】接着奏乐接着舞 → 缺少窗口信息，效果跳过");
+ 					return;
+ 				}
+ 				delete player.storage.yomi_zouyue_window; // 一次性消费（观察者另有 finally 兜底）
+@@ -290,9 +296,11 @@ export default {
+ 					}
+ 					if (useCardEvent && Array.isArray(useCardEvent.excluded)) {
+ 						useCardEvent.excluded.add(player);
++						game.log(player, "【已生效】接着奏乐接着舞 → 已把", player, "从那次出牌的目标列表排除");
+ 					}
+ 				} else {
+ 					origin.cancel();
++					game.log(player, "【已生效】接着奏乐接着舞 → 已取消被响应的判定事件");
+ 				}
+ 				// 把被无效的那张实体牌抓进判定区，充当转化后的【乐不思蜀】。
+ 				// 依据：player.addJudge(card, cards)（player.js:9637），
+@@ -303,6 +311,7 @@ export default {
+ 				//   这里临时置 allowDuplicate，try/finally 保证恢复，无泄漏窗口。
+ 				const victimCard = origin.card;
+ 				if (!victimCard) {
++					game.log(player, "【未生效】接着奏乐接着舞 → 取不到被响应的牌，不转化");
+ 					return;
+ 				}
+ 				// 【必须解包成实体牌 · 第四次修正，方案换成「自造 lebu」】
+@@ -399,9 +408,9 @@ export default {
+ 						converted.storage = {};
+ 					}
+ 					converted.storage.yomiFromZouyue = true;
+-					game.log(player, "的判定区多了一张由本牌转化的", converted);
++					game.log(player, "【已生效】接着奏乐接着舞 → 判定区多了一张由本牌转化的", converted);
+ 				} else {
+-					game.log(player, "【接着奏乐接着舞】转化失败：未取得判定牌对象");
++					game.log(player, "【未生效】接着奏乐接着舞 → 转化失败：未取得判定牌对象");
+ 				}
+ 				// 【识别主依据 · pending 计数】
+ 				//   牌实例上的标签在引擎内部复制链条中会丢（见上），
+@@ -502,16 +511,16 @@ export default {
+ 					isAiSeat = player !== game.me || (typeof player.isUnderControl === "function" && player.isUnderControl(true)) || !!_status.auto;
+ 				} catch (e) {}
+ 				if (isAiSeat) {
+-					game.log(player, "【取证·三军听令】AI 分支：直接结算自伤（不出【杀】、无响应窗口）");
++					game.log(player, "【已生效】三军听令，自刎归天! → AI 分支：直接结算自伤（不出【杀】、无响应窗口）");
+ 					await player.damage(1, player, "nocard");
+-					game.log(player, "【取证·三军听令】AI 分支自伤结算完毕");
++					game.log(player, "【已结算】三军听令，自刎归天! → AI 分支自伤结算完毕");
+ 				} else {
+-					game.log(player, "【取证·三军听令】真人分支：视为对自己使用【杀】（可正常响应/出闪）");
++					game.log(player, "【已生效】三军听令，自刎归天! → 真人分支：视为对自己使用【杀】（可正常响应/出闪）");
+ 					const useEvent = player.useCard({ name: "sha" }, player);
+ 					useEvent.addCount = false; // 无视次数限制
+ 					game.log(useEvent.card, "不计入次数");
+ 					await useEvent;
+-					game.log(player, "【取证·三军听令】视为杀结算完毕");
++					game.log(player, "【已结算】三军听令，自刎归天! → 视为杀结算完毕");
+ 				}
+ 				delete player.storage._yomiSanjunNoAiRespond;
+ 				delete player.storage.yomi_sanjun_tingling_active;
+@@ -618,7 +627,7 @@ export default {
+ 				// 则没有可追加的事件 → 仅提示，不产生额外结算。
+ 				// （这是已知降级：本牌的语义是「对某次既有用牌追加结算」，
+ 				//   脱离那次用牌单独打出没有意义。）
+-				game.log(player, "使用了", event.card, "，但当前没有可额外结算的用牌事件");
++				game.log(player, "【未生效】一对笑面虎，两头乌角鲨。 → 当前没有可额外结算的用牌事件");
+ 			},
+ 			ai: {
+ 				order: 5,
+diff --git a/apps/core/card/yomi_pack_yugioh.js b/apps/core/card/yomi_pack_yugioh.js
+index 25cc0bee7..419a2ef37 100644
+--- a/apps/core/card/yomi_pack_yugioh.js
++++ b/apps/core/card/yomi_pack_yugioh.js
+@@ -31,6 +31,8 @@ export default {
+ 				// 消费窗口（无论后续如何都要关闭，避免窗口泄漏致无限可用）。
+ 				const window = player.storage.yomi_huiliuli_window;
+ 				player.storage.yomi_huiliuli_window = false;
++				// 【2026-11-03 G1】效果日志用：是否真的走到了 window.target.cancel() 这一支（纯观测，不参与判定）。
++				let cancelled = false;
+ 				// 一回合一次：写**回合号**（观察器按同一 key 判定，不依赖任何补齐技能，
+ 				//   避免"复位技能只在 content 里挂 ⇒ 循环依赖"的老问题）。
+ 				//   key 由 `yomiHuiliuliTurnKey()` 统一生成，读写两处必须同源。
+@@ -53,6 +55,7 @@ export default {
+ 						}
+ 					}
+ 					window.target.cancel();
++					cancelled = true;
+ 					// 【2026-10-17 回归修复 · 阻塞】若这次被取消的取牌源自【限一锁鸟】，
+ 					//   必须把它的全局开关一起清掉 —— 否则会出现创作者实测的连锁怪象：
+ 					//     · 灰流丽说「使锁鸟无效」，牌却仍被锁着（那次无中生有摸不到牌）；
+@@ -99,8 +102,12 @@ export default {
+ 				//
+ 				//   若日后确需「额外削一次次数」，那是**另一条独立效果**，
+ 				//   应另立技能/卡面文案，不要塞回这里。
+-				if (window && window.label) {
+-					game.log(player, "使「" + window.label + "」无效");
++				// 【2026-11-03 G1】逐分支效果日志：把「取消成功」与「没东西可取消」分开——
++				//   原来只有一行「使「X」无效」，无法区分「根本没进取消分支」和「取消成功」。
++				if (cancelled) {
++					game.log(player, "【已生效】灰流丽之笑 → 使「" + (window && window.label ? window.label : "一个效果") + "」无效");
++				} else {
++					game.log(player, "【未生效】灰流丽之笑 → 没有可无效的效果（响应窗口已失效）");
+ 				}
+ 			},
+ 		},
+@@ -117,6 +124,7 @@ export default {
+ 				// 比 `.forResult()` 更直接，避免个别引擎分支下取不到 cards 而提前跳出循环。
+ 				// guard 只是防御性上限，防止极端情况下的无限循环（正常最多几十次）。
+ 				let guard = 0;
++				let draws = 0, blacks = 0, hits = 0; // 【G1】效果日志计数（纯观测，不参与判定）
+ 				while (guard++ < 60) {
+ 					const next = player.draw(1);
+ 					await next;
+@@ -126,16 +134,21 @@ export default {
+ 					//   于是「即使摸出黑牌也无法造成伤害」。
+ 					const cards = (next.result && next.result.cards) || next.cards || [];
+ 					if (!cards.length) {
++						game.log(player, "【未生效】狂战士之魂 → 第", draws + 1, "次取牌为空，循环终止");
+ 						break;
+ 					}
+ 					const card = cards[0];
+ 					const isBlack = get.color(card) === "black";
+ 					game.log(player, "狂战士之魂：摸到", card, isBlack ? "（黑色，继续）" : "（非黑色，停止）");
++					draws++;
+ 					if (!isBlack) {
+ 						break;
+ 					}
+ 					await player.discard(cards);
+ 					await target.damage(1, player);
++					blacks++;
++					hits++;
++					game.log(player, "【已生效】狂战士之魂 →", target, "受到 1 点伤害（第", blacks, "次黑色）");
+ 				}
+ 				// 所有重复结束之后，你弃一张牌
+ 				if (player.countCards("he") > 0) {
+@@ -148,6 +161,8 @@ export default {
+ 						})
+ 						.forResult();
+ 				}
++				// 【2026-11-03 G1】一次使用的汇总：本牌是「摸到非黑即停」的循环，逐次日志算不出闭环率。
++				game.log(player, "【结算·狂战士之魂】对", target, "摸", draws, "张 / 黑色", blacks, "张 / 造成", hits, "点伤害");
+ 			},
+ 			ai: {
+ 				order: 8,
+@@ -234,6 +249,7 @@ export default {
+ 				//      若每次覆盖，名单只会剩最后一个目标。
+ 				const cur = event.target;
+ 				if (!cur || !cur.isAlive) {
++					game.log(player, "【未生效】限一锁鸟 → 目标已阵亡/离场，不加入名单");
+ 					return;
+ 				}
+ 				// ⚠️ 名单的清空由**观察器在 useCard 之前**完成，此处只累加。
+@@ -246,7 +262,7 @@ export default {
+ 				}
+ 				_status.yomi_xianyi_active = true;
+ 				_status.yomi_xianyi_targets = list;
+-				game.log(player, "【限一锁鸟】：", cur, "本回合不得从牌堆将牌加入手牌");
++				game.log(player, "【已生效】限一锁鸟 →", cur, "本回合不得从牌堆将牌加入手牌");
+ 			},
+ 		},
+ 	},

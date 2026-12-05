@@ -1,0 +1,77 @@
+From 6ffe00662d78de1799c639775a3a0c6028baff7f Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Thu, 12 Nov 2026 18:12:25 +0800
+Subject: [PATCH 230/350] =?UTF-8?q?fix(roster):=20BUG-001=20=E5=A4=8D?=
+ =?UTF-8?q?=E6=9F=A5=E5=8A=A0=E5=9B=BA=E2=80=94=E2=80=94=E7=97=8A=E6=84=88?=
+ =?UTF-8?q?/=E6=8B=92=E6=81=A2=E5=A4=8D=E5=89=8D=20dumpForbidaiSnapshot=20?=
+ =?UTF-8?q?=E7=95=99=E6=A1=A3=E8=A2=AB=E6=B8=85=E5=8E=9F=E5=80=BC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+ECNU Max 三遍独立审查 PASS-with-notes（中②采纳）：
+- restore 痊愈门与 healIfNeeded 复位前，把被清 forbidai 原值全量落盘
+  _yomi_test_logs/forbidai_polluted-<tag>-<ts>.json（可还原取证）
+- 中①/低③复核为既有门（F3 痊愈门先于精确恢复分支 + F2 无基线跳过）已覆盖，记录在案
+验证：node --check + check_syntax 13/13 + 沙盒测试 v2 17/17
+---
+ apps/core/_yomi_roster_tuning.js | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/apps/core/_yomi_roster_tuning.js b/apps/core/_yomi_roster_tuning.js
+index fe7ff96bc..67d0bb2e6 100644
+--- a/apps/core/_yomi_roster_tuning.js
++++ b/apps/core/_yomi_roster_tuning.js
+@@ -440,6 +440,7 @@ import { lib, game, get, ui } from "noname";
+ 		if (!b || !Array.isArray(b.list)) return false;
+ 		// ★ BUG-001 痊愈：备份本身是历史固化的污染值 → 拒绝按它恢复，直接复位为空基线
+ 		if (b.list.length > MAX_BASELINE) {
++			dumpForbidaiSnapshot(b, "restore"); // 复查加固：被清原值留档
+ 			writeJSON(KEY_BACKUP, null);
+ 			writeJSON(KEY_SAMPLE, null);
+ 			try {
+@@ -493,6 +494,36 @@ import { lib, game, get, ui } from "noname";
+ 		return true;
+ 	}
+ 
++	/** BUG-001 复查加固（中危②）：痊愈/拒恢复前，把被清除的 forbidai 原值全量落盘留档（可还原取证）。
++	 *  尽力而为：失败不影响痊愈主流程。 */
++	function dumpForbidaiSnapshot(b, tag) {
++		try {
++			let cur = [];
++			try {
++				cur = (lib.config.forbidai || []).slice(0);
++			} catch (e) {}
++			const payload = {
++				t: new Date().toISOString(),
++				tag: tag,
++				curLen: cur.length,
++				cur: cur,
++				backupLen: b && Array.isArray(b.list) ? b.list.length : 0,
++				backup: b && Array.isArray(b.list) ? b.list : [],
++			};
++			const name =
++				TLOG + "forbidai_polluted-" + tag + "-" +
++				new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json";
++			fetch("/writeFile", {
++				method: "POST",
++				headers: { "Content-Type": "application/json" },
++				body: JSON.stringify({ path: name, data: Array.from(new TextEncoder().encode(JSON.stringify(payload))) }),
++			}).catch(() => {});
++			return name;
++		} catch (e) {
++			return null;
++		}
++	}
++
+ 	/** BUG-001 痊愈：把被固化循环污染的 forbidai（含备份）复位为空基线。
+ 	 *  只在「武将库已装载 + 非跑批态」时判一次；复位后引擎加载会自动补回 boss/测试标签将（loading.ts:165-180）。 */
+ 	function healIfNeeded() {
+@@ -513,6 +544,7 @@ import { lib, game, get, ui } from "noname";
+ 		const curPolluted = Array.isArray(cur) && cur.length > MAX_BASELINE;
+ 		const backupPolluted = !!(b && Array.isArray(b.list) && b.list.length > MAX_BASELINE);
+ 		if (!curPolluted && !backupPolluted) return;
++		dumpForbidaiSnapshot(b, "heal"); // 复查加固：被清原值留档
+ 		writeJSON(KEY_BACKUP, null);
+ 		writeJSON(KEY_SAMPLE, null);
+ 		try {

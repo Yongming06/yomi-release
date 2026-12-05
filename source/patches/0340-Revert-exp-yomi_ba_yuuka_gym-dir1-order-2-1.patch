@@ -1,0 +1,23 @@
+From 23e78592399bf0c2a4bacf0359e86516f3e3745a Mon Sep 17 00:00:00 2001
+From: yongming <15957439516@163.com>
+Date: Mon, 16 Nov 2026 22:01:58 +0800
+Subject: [PATCH 340/350] Revert "exp(yomi_ba_yuuka_gym/dir1): order 2->1"
+
+This reverts commit baea5a3a88c463d5b41cab41654dd258db63a825.
+---
+ apps/core/character/yomi_char_ba/skill.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/core/character/yomi_char_ba/skill.js b/apps/core/character/yomi_char_ba/skill.js
+index ebe922701..acd0f7dcd 100644
+--- a/apps/core/character/yomi_char_ba/skill.js
++++ b/apps/core/character/yomi_char_ba/skill.js
+@@ -2831,7 +2831,7 @@ const skillsBatch02 = {
+ 				await next.forResult();
+ 			}
+ 		},
+-		ai: { order: 1, result: { player: 1 } },
++		ai: { order: 2, result: { player: 1 } },
+ 	},
+ 	yomi_ba_qundun_expire: {
+ 		sub: true,
