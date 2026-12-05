@@ -49,3 +49,8 @@
 ## 📦 版本号规则
 
 `0.x.y`（测试版）/ `1.x.y`（正式版）；第二位=大版本，第三位=小更新；`-AlphaNN` 表示内部测试版。
+
+## 手机端（Android）
+
+APK 单独发布在 [Yongming06/yomi-android-release](https://github.com/Yongming06/yomi-android-release)：
+当前 **Android 1.0.27（vc27）↔ 游戏 v0.20.4** —— https://github.com/Yongming06/yomi-android-release/releases/tag/android-v1.0.27
