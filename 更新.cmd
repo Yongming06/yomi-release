@@ -8,7 +8,7 @@ rem ============================================================================
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-set "URL=https://github.com/Yongming06/yomi-release/releases/latest/download/yomi-update.zip"
+set "URL=https://github.com/Yongming06/yomi-backup/releases/latest/download/yomi-update.zip"
 set "TMP=%TEMP%\yomi-update.zip"
 echo [update] downloading latest update ...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri '%URL%' -OutFile '%TMP%' -UseBasicParsing } catch { Write-Host 'download failed:' $_; exit 1 }"
