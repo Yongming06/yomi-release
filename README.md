@@ -1,51 +1,30 @@
-[![⬇ 一键下载完整版](https://img.shields.io/badge/%E2%AC%87_%E4%B8%80%E9%94%AE%E4%B8%8B%E8%BD%BD-%E5%AE%8C%E6%95%B4%E7%89%88-2ea44f?style=for-the-badge)](https://github.com/Yongming06/yomi-release/releases/latest/download/yomi-full-win64.zip)
+# 无名杀 · 金阙（Yomi 自制版）
 
-> 👆 **点上面这个绿色按钮 = 直接下载最新版完整包**（约 1.6 GB，免安装，解压双击 `YomiNoname.exe` 即玩）
->
-> 也可以去 [Releases 页面](https://github.com/Yongming06/yomi-release/releases/latest) 自己挑（那里还有「更新包」等文件）
+[最新 Windows 稳定版与更新说明](https://github.com/Yongming06/yomi-release/releases/latest)　·　[直接下载完整包](https://github.com/Yongming06/yomi-release/releases/latest/download/yomi-full-win64.zip)　·　[历史版本](https://github.com/Yongming06/yomi-release/releases)
 
----
+## 第一次玩
 
-# 无名杀 · yomi 自制版
+下载 Windows 64 位完整包 `yomi-full-win64.zip`，解压到一个新的空文件夹，再双击 `YomiNoname.exe`。同一版本同时提供带版号和不带版号的完整包时，下载其中一个即可。
 
-> 本仓库用于**发布与更新**：同学在这里下载游戏、下载更新；源码改动以补丁形式附在 `source/`。
->
-> 🎉 **最新版本：v0.16.0（2026-10-28）** —— **全部自制游戏卡（50 张）通过人工验收**。
-> 本版新增 4 张卡（神行太保陶商之马 / 伊格诺斯之翼 / 死亡是凉爽的夏夜 / 游卡之马），
-> 并把既有卡牌的一批实机问题批量修掉（详见 Releases 里的版本说明）。
+## 有旧版和存档
 
-## 🆕 v0.16.0 亮点（TL;DR）
+**请先退出所有游戏窗口，把旧游戏文件夹备份到另一个位置。** 保留 `yomi-data`、重要录像和手工导出的文件。仅导出设置无法备份录像库和自定义卡面。
 
-- **四张新卡**：距离 -5000 且能取消目标的坐骑；把「回复」变成等量伤害、并让普通【杀】吸血的防具；
-  让濒死角色「休整」一轮、回归还要解濒死的锦囊；装上就「不存在」、专门吞别人坐骑的梗卡坐骑
-- **一批老卡修好**：【接着奏乐接着舞】被无懈后不再生效；【给主公道喜】不再连环弹窗；
-  【这就不奇怪了】可以和别的牌一起打出（且「无视距离与次数」变成技能栏主动技）；
-  【热身】被响应后真的能用；【一对笑面虎】改为**自选两名**各额外结算一次；【折射】加了弃牌代价
-- **更稳**：静态体检 + 无头自测 140 项 + 多轮 20 局自动对局，真实报错 0
-- **更轻**：Cloudflare 隧道退役（联机改为 ZeroTier + Docker 自建服务器）
+1. 先看[最新稳定版说明](https://github.com/Yongming06/yomi-release/releases/latest)，核对自己的版本、允许升级的起始版本和附件。不要用旧目录里的 `更新.cmd` 或 `updater.cmd` 覆盖原版。
+2. 如果当版提供离线增量，且你的原目录完全符合要求，请按当版说明配齐同一次发布的增量 ZIP、`Yomi-Update.cmd` 和 `Yomi-Update.ps1`。更新工具会在原目录旁创建新版。不要自行将增量 ZIP 解压到旧目录。
+3. 如果起始版本不符、原目录改过、升级中断或提示校验失败，保留原目录和备份。可以把完整包解压到另一个空目录单独体验。新目录不会自动合并旧进度。
+4. 升级后先在新版里核对存档槽、设置、录像和自定义卡面。遇到空档先退出，确认实际使用的版本、数据目录和端口。**不要清档、卸载或用空数据覆盖旧存档。**
 
-## 🎮 同学：怎么开始
+需要回退时，先关闭新版，再打开保留的旧版。两个目录的进度不会自动同步。v0.21.0 重开时可能把身份局反贼选将数重设为 3，并开启动画，切换前请记下这两项偏好。
 
-1. 打开本仓库右侧 **Releases** → 下载最新版 `yomi-full-win64.zip`（约 1.6 GB，只需下载一次）
-2. 解压到**任意目录**（免安装）→ 双击 **`YomiNoname.exe`** 开始游戏
-3. 以后想更新：双击游戏目录里的 **`更新.cmd`** —— 它会自动下载最新更新包并覆盖（通常只有几十 MB）✓
+## 版本说明
 
-## 🔄 更新是怎么做到「小」的
-
-- 更新包固定命名为 `yomi-update.zip`，其**永久地址**是：
-  `https://github.com/Yongming06/yomi-release/releases/latest/download/yomi-update.zip`
-- 打包时按 **文件内容哈希** 与上一版比对，**只打包变化过的文件** → 所以更新包通常只有几十 MB ✓
-- `更新.cmd` 只做三件事：下载 → 解压覆盖 → 按清单删除已移除的文件 ✓
+稳定版以 [Releases 最新稳定版](https://github.com/Yongming06/yomi-release/releases/latest) 为准。带 Alpha 或 Beta 后缀的是测试版本。版本变化、已知限制和对应源码请优先查看该次发布的说明与附件。
 
 ## 📜 源码（GPL 3.0）
 
 本程序基于《无名杀》（<https://github.com/libnoname/noname>，GPL 3.0）修改而来，
-**禁止商用**。我们对本体与自制内容（自制卡牌包 / 三个武将包 / 界面与脚本改动）的**全部改动**
-以补丁形式提供在 [`source/patches/`](source/patches/)：
+**禁止商用**。本体和自制内容的历史补丁见 [`source/patches/`](source/patches/)。新版本如附带源码补丁包，请使用与该版本匹配的附件和构建说明。
 
-- 上游基底提交：`fb3f2011d063`
-- 用补丁重建本项目的方法：见 [`source/HOW-TO-BUILD.md`](source/HOW-TO-BUILD.md)
-
-## 📦 版本号规则
-
-`0.x.y`（测试版）/ `1.x.y`（正式版）；第二位=大版本，第三位=小更新；`-AlphaNN` 表示内部测试版。
+- 历史补丁的上游基底提交为 `fb3f2011d063`
+- 重建旧版请参阅 [`source/HOW-TO-BUILD.md`](source/HOW-TO-BUILD.md)
